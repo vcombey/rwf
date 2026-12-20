@@ -91,7 +91,7 @@
     <span class="contract-token" data-type="form" data-link="tags">tags</span>: Option&lt;String&gt;,
 }
 <span class="code-key">use</span> crate::generated::*;
-<span class="code-key">pub fn</span> action&lt;F: RedirectOrJson&lt;PublishedArticle&gt;&gt;(
+<span class="code-key">pub async fn</span> action&lt;F: RedirectOrJson&lt;PublishedArticle&gt;&gt;(
     user: <span class="code-type">SignedIn</span>,
     input: <span class="contract-token contract-input" data-type="request" data-link="request" data-error-label="{{Controller expects ArticleForm|Le contrôleur attend ArticleForm}}">ArticleForm</span>,
 ) -&gt; Action&lt;<span class="contract-token" data-type="response" data-link="operation">CreateArticleResponse</span>&lt;F&gt;&gt; {

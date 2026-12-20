@@ -2,7 +2,7 @@
 use crate::rwf::*;
 use crate::generated::*;
 
-pub fn action(user: SignedIn, slug: ArticleSlug) -> Action<UnfavoriteResponse> {
+pub async fn action(user: SignedIn, slug: ArticleSlug) -> Action<UnfavoriteResponse> {
     sql!("
       WITH
         article AS (SELECT id FROM articles WHERE slug = {slug}),
@@ -11,6 +11,6 @@ pub fn action(user: SignedIn, slug: ArticleSlug) -> Action<UnfavoriteResponse> {
         )
       SELECT id
       FROM article
-    ")?;
+    ").await?;
     Ok(UnfavoriteResponse::Status204)
 }

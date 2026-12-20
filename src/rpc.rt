@@ -70,7 +70,7 @@ fn request(tool: &Tool, args: &Object) -> Option<(String,String)> {
     Some((path,body))
 }
 
-pub fn dispatch(tools: Vec<Tool>, server: &str, input: &crate::channel::Incoming) {
+pub async fn dispatch(tools: Vec<Tool>, server: &str, input: &crate::channel::Incoming) {
     let origin = input.headers.contains_key("origin");
     let json = input.form;
     let accepts = input.accepts;
@@ -116,7 +116,7 @@ pub fn dispatch(tools: Vec<Tool>, server: &str, input: &crate::channel::Incoming
             }
             h.insert("accept".to_string(), "application/json".to_string());
             h.insert("content-type".to_string(), tool.media.to_string());
-            let response = crate::host::dispatch(tool.method, &path, &h, &body, &crate::host::Map::new(), tool.name);
+            let response = crate::host::nested(tool.method, &path, &h, &body, &crate::host::Map::new(), tool.name).await;
             let success = (200..300).contains(&response.status);
             let json_response = crate::host::get(&response.headers, "Content-Type") == "application/json";
             let data = response.body;

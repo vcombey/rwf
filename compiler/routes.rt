@@ -108,9 +108,9 @@ pub fn discover(c: &Contract, sources: &Value, sync:bool) -> Vec<Route> {
             let src = sources
                 .at(&file)
                 .text()
-                .unwrap_or_else(|_| if sync { "pub fn action() {}" } else { panic!("missing {file}") });
+                .unwrap_or_else(|_| if sync { "pub async fn action() {}" } else { panic!("missing {file}") });
             let functions = source::functions(src);
-            let args = functions.get("action").unwrap_or_else(|| panic!("{file}: missing pub fn action"));
+            let args = functions.get("action").unwrap_or_else(|| panic!("{file}: missing pub async fn action"));
             let mut views = Vec::new();
             for ty in args {
                 if ty.ends_with("View") { views.push(checked(ty).to_string()); }
@@ -225,7 +225,7 @@ pub fn missing(c:&Contract,routes:&[Route],src:&Value) -> Value {
         let preview = preview(c,r,routes).0;
         let (generic,_,_,bound)=response(c,r,preview,&mut String::new());
         let variable=if generic {"<F>"} else {""};
-        let action=format!("#![dialect(Rust)]\nuse crate::rwf::*;\nuse crate::generated::*;\n\npub fn action{bound}({}) -> Action<{name}Response{variable}> {{\n    Err(Failure::Unimplemented)\n}}\n",args.join(", "));
+        let action=format!("#![dialect(Rust)]\nuse crate::rwf::*;\nuse crate::generated::*;\n\npub async fn action{bound}({}) -> Action<{name}Response{variable}> {{\n    Err(Failure::Unimplemented)\n}}\n",args.join(", "));
         files.put(&r.file,Value::Text(action));
     }
     files
@@ -518,6 +518,7 @@ pub fn emit(
     let mut views = Strings::new();
     let mut tools = String::new();
     let mut specs = String::new();
+    let mut validations = String::new();
     let mut previews = String::new();
     let mut issues = String::new();
     for (func,n) in [("not_found",404),("error",500)] {
@@ -633,7 +634,7 @@ pub fn emit(
                 variants.push_str(&format!("{field},"));
                 decode.push_str(&format!("{k:?}=>Self::{field},"));
             }
-            let mut hook = "None".to_string();
+
             let functions = source::functions(src.s(&r.file));
             let validate = functions.contains_key("validate");
             if preview || validate {
@@ -647,7 +648,7 @@ pub fn emit(
                     }}
                 }}\n"));
                 if validate {
-                    hook = format!("Some(|ctx,key,value|crate::route_{name}::validate(ctx,{en}::from_name(key),value))");
+                    validations.push_str(&format!("{name:?}=>crate::route_{name}::validate(ctx,{en}::from_name(key),value).await,"));
                 }
                 if functions.contains_key("preview_message") {
                     previews.push_str(&format!("{name:?}=>crate::route_{name}::preview_message({en}::from_name(field)).map(|m|m.code()),"));
@@ -661,7 +662,7 @@ pub fn emit(
             } else {
                 "Submission::Valid(payload)"
             };
-            reads.push_str(&format!("let Some({arg})=crate::input::body::<{t}>(request,&ctx,{name:?},SCHEMA_{t},&[{keys}],{hook},{},&policy) else {{return;}};",r.manual));
+            reads.push_str(&format!("let Some({arg})=crate::input::body::<{t}>(request,&ctx,{name:?},SCHEMA_{t},&[{keys}],{validate},{},&policy).await else {{return;}};",r.manual));
             params.push_str(",payload");
         }
         let (generic, html, api, _) = response(c, r, preview, out);
@@ -673,7 +674,7 @@ pub fn emit(
             _ => "Config",
         };
         let call = |g: &str| {
-            format!("match crate::route_{name}::action{g}(ctx{params}) {{Ok(r)=>r.send(layout),Err(e)=>policy.reject(e,{missing})}}")
+            format!("match crate::route_{name}::action{g}(ctx{params}).await {{Ok(r)=>r.send(layout),Err(e)=>policy.reject(e,{missing})}}")
         };
         let dispatch = if generic {
             format!(
@@ -704,12 +705,13 @@ pub fn emit(
             quote(info.s("title")),
             quote(info.s("version"))
         );
-        arms.push_str(&format!("\"@mcp\"=>{{let mut tools=Vec::new();for t in crate::mcp::tools(){{tools.push(t.spec());}} crate::rpc::dispatch(tools,{server:?},&input);}},"));
+        arms.push_str(&format!("\"@mcp\"=>{{let mut tools=Vec::new();for t in crate::mcp::tools(){{tools.push(t.spec());}} crate::rpc::dispatch(tools,{server:?},&input).await;}},"));
     }
     out.push_str(&format!("pub fn preview_message(op:&str,field:&str)->Option<&'static str>{{match op{{{previews}_=>None}}}}\n"));
     out.push_str(&format!("pub fn issue(op:&str,field:&str,code:&str)->Option<Message>{{match op{{{issues}_=>None}}}}\n"));
     out.push_str(&format!("pub const MCP:bool={}; pub fn routes()->Vec<crate::host::Route>{{use crate::host::Route;vec![{registry}]}}\n",files.contains_key("mcp.rt")));
-    out.push_str("pub fn dispatch(input:crate::channel::Incoming){let name=&input.name;let Ok(user)=<Option<SessionUser> as crate::rows::Column>::column(input.user.clone()) else {return;};let fragment=input.fragment;let json=input.json;let ctx=Context{user,locale:input.locale.clone()};let locale=ctx.locale.clone();let signed=ctx.user.is_some();match name.as_str(){");
+    out.push_str(&format!("pub async fn validate_field(op:&str,ctx:&Context,key:&str,value:&mut String)->Task<Option<Message>>{{match op{{{validations}_=>Ok(None)}}}}\n"));
+    out.push_str("pub async fn dispatch(input:crate::channel::Incoming){let name=&input.name;let Ok(user)=<Option<SessionUser> as crate::rows::Column>::column(input.user.clone()) else {return;};let fragment=input.fragment;let json=input.json;let ctx=Context{user,locale:input.locale.clone()};let locale=ctx.locale.clone();let signed=ctx.user.is_some();match name.as_str(){");
     out.push_str(&arms);
     out.push_str("_=>reply(404,\"error\",String::new())}}\n");
     let mut result = String::from("macro_rules! url {\n");

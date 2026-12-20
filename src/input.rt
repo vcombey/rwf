@@ -6,7 +6,7 @@ use crate::json::{Decode, Object, Value, Parse, INVALID, parse};
 use crate::schema::{keys, required, validate};
 use crate::transport::Request;
 
-type Validator = fn(&Context, &str, &mut String) -> Task<Option<crate::generated::Message>>;
+
 
 fn scalar(spec: &Value, raw: String, form: bool) -> Value {
     match spec.get("type").and_then(|v| v.text().ok()) {
@@ -81,9 +81,9 @@ impl Input {
 
 // Read the complete request before a validation hook can issue a SQL command.
 // Invalid or partial input can never reach an ordinary action.
-pub fn body<T: Decode>(
+pub async fn body<T: Decode>(
     request: Request, ctx: &Context, operation: &str, schema: &str, names: &[&str],
-    validator: Option<Validator>, manual: bool, policy: &crate::errors::Validation,
+    validator: bool, manual: bool, policy: &crate::errors::Validation,
 ) -> Option<Submission<T>> {
     let bad = || { reply(400, "bad", String::new()); None };
     let Ok(spec) = parse(schema) else { return bad(); };
@@ -116,9 +116,9 @@ pub fn body<T: Decode>(
         }
         if let Err(code) = result { issues.push((key.clone(),code.to_string())); }
     }
-    if let Some(check) = validator {
+    if validator {
         for (key, mut text) in callbacks {
-            match check(ctx,key,&mut text) {
+            match crate::generated::validate_field(operation,ctx,key,&mut text).await {
                 Ok(Some(message)) => issues.push((key.clone(),message.code().to_string())),
                 Ok(None) => {
                     let normalized = Value::Text(text);

@@ -3,7 +3,7 @@ use crate::rwf::*;
 use crate::components::feed::{feed, Source};
 use crate::generated::*;
 
-pub fn action(ctx: Visitor, tag: Option<String>, filter: Option<FeedFilter>, page: Option<PageNumber>) -> Action<HomeResponse> {
+pub async fn action(ctx: Visitor, tag: Option<String>, filter: Option<FeedFilter>, page: Option<PageNumber>) -> Action<HomeResponse> {
     let signed = ctx.user.is_some();
     let following = filter.is_some() && signed;
     crate::refresh::home(&ctx.user, following, &tag, true);
@@ -11,7 +11,7 @@ pub fn action(ctx: Visitor, tag: Option<String>, filter: Option<FeedFilter>, pag
         Some(t) if !t.is_empty() => format!("#{t}"),
         _ => String::new(),
     };
-    let posts = feed(ctx.user, Source::Home(tag, following), page)?;
+    let posts = feed(ctx.user, Source::Home(tag, following), page).await?;
     let popular = sql!("
       SELECT coalesce(tag, '') AS label
       FROM articles
@@ -20,7 +20,7 @@ pub fn action(ctx: Visitor, tag: Option<String>, filter: Option<FeedFilter>, pag
       GROUP BY tag
       ORDER BY count(*) DESC, tag
       LIMIT 40
-    ")?;
+    ").await?;
     let mut labels = Vec::new();
     for row in popular { labels.push(row.label); }
     let subscriptions = if signed {

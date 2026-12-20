@@ -2,7 +2,7 @@
 use crate::rwf::*;
 use crate::generated::*;
 
-pub fn action(_config: Config, input: ArticleSearch) -> Action<SearchArticlesResponse> {
+pub async fn action(_config: Config, input: ArticleSearch) -> Action<SearchArticlesResponse> {
     let authors = input.authors.unwrap_or_default();
     let tags = input.tags.unwrap_or_default();
     let articles = sql!(as ArticleHit, "
@@ -16,6 +16,6 @@ pub fn action(_config: Config, input: ArticleSearch) -> Action<SearchArticlesRes
         AND a.created_at < coalesce(to_timestamp({input.untilUnix}::bigint), 'infinity'::timestamptz)
       ORDER BY a.created_at DESC, a.id DESC
       LIMIT 50
-    ")?;
+    ").await?;
     Ok(SearchArticlesResponse::Status200(SearchArticles200Payload { articles }))
 }

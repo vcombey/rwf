@@ -2,7 +2,7 @@
 use crate::rwf::*;
 use crate::generated::*;
 
-pub fn action(user: SignedIn, slug: ArticleSlug, _input: EmptyForm) -> Action<FavoriteResponse> {
+pub async fn action(user: SignedIn, slug: ArticleSlug, _input: EmptyForm) -> Action<FavoriteResponse> {
     sql!("
       WITH
         article AS (SELECT id FROM articles WHERE slug = {slug}),
@@ -13,6 +13,6 @@ pub fn action(user: SignedIn, slug: ArticleSlug, _input: EmptyForm) -> Action<Fa
         )
       SELECT id
       FROM article
-    ")?;
+    ").await?;
     Ok(FavoriteResponse::Status204)
 }

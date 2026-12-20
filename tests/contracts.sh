@@ -21,7 +21,7 @@ cat >filters <<'END'
 use crate::rwf::*;
 use crate::generated::*;
 
-pub fn action(_: Config, tag: Option<Vec<String>>, headers: FiltersHeaders) -> Action<FiltersResponse> {
+pub async fn action(_: Config, tag: Option<Vec<String>>, headers: FiltersHeaders) -> Action<FiltersResponse> {
     assert!(FiltersResponseStatus4XXCode::new(404).is_none());
     assert!(FiltersResponseDefaultCode::new(401).is_none());
     assert!(FiltersResponseDefaultCode::new(200).is_none());

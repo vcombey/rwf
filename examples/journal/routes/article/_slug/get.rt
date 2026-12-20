@@ -11,7 +11,7 @@ pub struct ArticleView {
     pub published: String,
 }
 
-pub fn action<F: Format<ArticleDetails>>(ctx: Context, slug: ArticleSlug) -> Action<ArticleResponse<F>> {
+pub async fn action<F: Format<ArticleDetails>>(ctx: Context, slug: ArticleSlug) -> Action<ArticleResponse<F>> {
     let a = sql!(as ArticleView, r#"
       SELECT
         a.id,
@@ -37,10 +37,10 @@ pub fn action<F: Format<ArticleDetails>>(ctx: Context, slug: ArticleSlug) -> Act
       JOIN users u ON a.author_id = u.id
       WHERE a.slug = {slug}
       LIMIT 1
-    "#)?;
+    "#).await?;
     if !F::json() { crate::refresh::article(&a.article.slug, &a.id, &a.author_id, &ctx.user); }
-    let body = F::respond(a.article, |post| {
-        let comments = sql!("
+    let comments = if F::json() { Vec::new() } else {
+        sql!("
           SELECT
             c.id,
             c.body,
@@ -53,7 +53,9 @@ pub fn action<F: Format<ArticleDetails>>(ctx: Context, slug: ArticleSlug) -> Act
           JOIN users u ON u.id = c.author_id
           WHERE a.slug = {slug}
           ORDER BY c.id DESC
-        ")?;
+        ").await?
+    };
+    let body = F::respond(a.article, |post| {
         for comment in &comments { subscriptions::users::id(&comment.author_id); }
         let signed = ctx.user.is_some();
         let edit = if a.owner {

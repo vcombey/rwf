@@ -15,12 +15,12 @@ awk '{printf "%s\r\n",$0}' >original <<'SAMPLE'
 // html! { <unfinished> }
 /* /* sql!(bad, "SELECT FROM") */ */
 macro_rules! example { () => { html! { <p></p> } }; }
-fn example() {
+async fn example() {
     let literal = r##"html! { <b> } "sql!(bad,""##;
-    let items = sql!(names as Name,"SELECT id,name FROM names WHERE name='café  🐈' AND id=$1", f(1,2))?;
-    sql!("DELETE FROM names WHERE id={user.id} AND value='{not_a_binding}' RETURNING id")?;
-    sql!(as Person,r#"SELECT name AS "person.name" FROM people WHERE id={user.id}"#)?;
-    sql!(remove,"DELETE FROM names WHERE id=$1 RETURNING id", id)?;
+    let items = sql!(names as Name,"SELECT id,name FROM names WHERE name='café  🐈' AND id=$1", f(1,2)).await?;
+    sql!("DELETE FROM names WHERE id={user.id} AND value='{not_a_binding}' RETURNING id").await?;
+    sql!(as Person,r#"SELECT name AS "person.name" FROM people WHERE id={user.id}"#).await?;
+    sql!(remove,"DELETE FROM names WHERE id=$1 RETURNING id", id).await?;
     html!{<ui-list title = {format!("{} > {}", 1, 0)}>for item in items {
         <a href={link(&item)} hx-boost={true}>{item.name}{"   "}</a>
         @{if show { html!{<b>{"}"}</b>} } else { html! {} }}
@@ -68,7 +68,7 @@ done <<'EXPECTED'
 sql!(names as Name, "
       SELECT id, name
 name = 'café  🐈' AND id = $1
-", f(1,2))?;
+", f(1,2)).await?;
 id = {user.id}
 value = '{not_a_binding}'
 sql!(as Person, r#"

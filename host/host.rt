@@ -70,33 +70,36 @@ pub fn cookie<'a>(h: &'a Map, name: &str) -> &'a str {
     }
     ""
 }
-pub fn session(token: &str) -> postgres::Result<Option<(String, String)>> {
+pub async fn session(token: &str) -> postgres::Result<Option<(String, String)>> {
     if token.is_empty() {
         return Ok(None);
     }
-    let rows=postgres::open()?.query("SELECT csrf,coalesce(user_id::text,'') FROM rwf_sessions WHERE token=$1 AND expires_at>now()",&[Some(token.to_string())])?;
+    let mut db = crate::channel::lease().await?;
+    let rows=db.client.query("SELECT csrf,coalesce(user_id::text,'') FROM rwf_sessions WHERE token=$1 AND expires_at>now()",&[Some(token.to_string())]).await?;
+    db.release().await;
     Ok(rows
         .first()
         .map(|r| (r[0].clone().unwrap(), r[1].clone().unwrap())))
 }
-fn rotate(old: &str, user: &str, logout: bool) -> postgres::Result<(String, String)> {
-    let mut db = postgres::open()?;
-    db.query("BEGIN", &[])?;
+async fn rotate(old: &str, user: &str, logout: bool) -> postgres::Result<(String, String)> {
+    let mut db = crate::channel::lease().await?;
+    db.client.query("BEGIN", &[]).await?;
     if !old.is_empty() {
-        db.query(
+        db.client.query(
             "DELETE FROM rwf_sessions WHERE token=$1",
             &[Some(old.to_string())],
-        )?;
+        ).await?;
     }
     let mut csrf = String::new();
     let mut token = String::new();
     if !logout {
         token = crypto::token(32);
         csrf = crypto::token(32);
-        db.query("INSERT INTO rwf_sessions(token,csrf,user_id,expires_at) VALUES($1,$2,$3,now()+interval '1 day')",
-            &[Some(token.clone()),Some(csrf.clone()),if user.is_empty(){None}else{Some(user.to_string())}])?;
+        db.client.query("INSERT INTO rwf_sessions(token,csrf,user_id,expires_at) VALUES($1,$2,$3,now()+interval '1 day')",
+            &[Some(token.clone()),Some(csrf.clone()),if user.is_empty(){None}else{Some(user.to_string())}]).await?;
     }
-    db.query("COMMIT", &[])?;
+    db.client.query("COMMIT", &[]).await?;
+    db.release().await;
     let age = if logout { 0 } else { 86400 };
     Ok((
         csrf,
@@ -181,7 +184,13 @@ pub fn language(h: &Map) -> String {
     result
 }
 const HX: &str = "HX-Request, HX-History-Restore-Request, HX-Boosted, HX-Target";
-pub fn dispatch(
+// Form feedback and MCP re-enter dispatch. Erase only those two futures,
+// keeping the ordinary HTTP path statically dispatched.
+pub fn nested<'a>(method:&'a str,url:&'a str,h:&'a Map,body:&'a str,fields:&'a Map,expected:&'a str)
+    -> std::pin::Pin<Box<dyn std::future::Future<Output=Response> + 'a>> {
+    Box::pin(dispatch(method,url,h,body,fields,expected))
+}
+pub async fn dispatch(
     method: &str,
     url: &str,
     h: &Map,
@@ -214,7 +223,7 @@ pub fn dispatch(
         a.form = media == "application/json";
         a.accepts = json.0 > 0;
         a.body = body.to_string();
-        let mut res = a.run().response;
+        let mut res = a.run().await.response;
         if res.status != 202 {
             res.header("Content-Type", "application/json");
         }
@@ -262,7 +271,7 @@ pub fn dispatch(
                     api,
                     hx && !api,
                     fields,
-                )
+                ).await
                 .unwrap_or_else(|_| Response::new(500))
             };
         if !vary.is_empty() && !res.headers.contains_key("Vary") {
@@ -302,7 +311,7 @@ pub fn dispatch(
         } else if html.0 > 0 {
             let mut error = Action::new(&format!("@{status}"), "", hx, false, &locale, h);
             error.path = path.to_string();
-            let error = error.run();
+            let error = error.run().await;
             let text = if error.response.body.is_empty() {
                 format!("<h1>{msg}</h1>")
             } else {
@@ -341,7 +350,7 @@ fn login_response() -> Response {
     }
 }
 
-fn run(
+async fn run(
     r: &Route,
     h: &Map,
     path: &str,
@@ -356,7 +365,7 @@ fn run(
 ) -> postgres::Result<Response> {
     let mutation = !matches!(r.method, "GET" | "QUERY" | "OPTIONS");
     let token = cookie(h, "rwf_session");
-    let current = if r.session { session(token)? } else { None };
+    let current = if r.session { session(token).await? } else { None };
     let anonymous = current.is_none();
     let (mut csrf, user) = current.unwrap_or_default();
     let login = r.access == "signed" && user.is_empty();
@@ -382,7 +391,7 @@ fn run(
     if !r.media.is_empty() { a.body = body.to_string(); }
     a.check = mutation && r.session && (r.access != "visitor" || !token.is_empty());
     a.views = fields.clone();
-    let a = a.run();
+    let a = a.run().await;
     let mut res = a.response;
     match a.kind.as_str() {
         "csrf" if res.status == 303 => return Ok(login_response()),
@@ -399,7 +408,7 @@ fn run(
                 a.issues,
                 hx || preview.is_some(),
                 res.status,
-            ));
+            ).await);
         }
         "in" | "out" | "location" => {
             let target = res.body.clone();
@@ -412,7 +421,7 @@ fn run(
                 return Ok(Response::new(500));
             }
             if a.kind != "location" {
-                let (_, set) = rotate(token, &a.extra, a.kind == "out")?;
+                let (_, set) = rotate(token, &a.extra, a.kind == "out").await?;
                 res.header("Set-Cookie", &set);
             }
             if hx {
@@ -425,7 +434,7 @@ fn run(
         }
         "html" => {
             if anonymous && r.session && !mutation && r.access != "visitor" {
-                let (new, set) = rotate("", "", false)?;
+                let (new, set) = rotate("", "", false).await?;
                 csrf = new;
                 res.header("Set-Cookie", &set);
             }

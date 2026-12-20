@@ -32,7 +32,7 @@ const languages = {
     string: strings,
     tag: /<\/?[a-z][\w:-]*(?=[\s/>])|\/>/,
     attribute: /\b[\w:-]+(?==)/,
-    keyword: /\b(?:fn|let|if|else|use|mod|match|pub|struct|return|enum|mut|impl|for|in|as|trait|type|const|crate|self|true|false|while|loop|break|continue|where|macro_rules)\b/,
+    keyword: /\b(?:async|await|fn|let|if|else|use|mod|match|pub|struct|return|enum|mut|impl|for|in|as|trait|type|const|crate|self|true|false|while|loop|break|continue|where|macro_rules)\b/,
     type: /\b(?:[A-Z]\w*|str|bool|[iu](?:8|16|32|64|size))\b/,
     function: /\b\w+(?=\s*[(!])/,
     operator: /=>|->|\?|::|&&|\|\|/,

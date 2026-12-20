@@ -6,7 +6,7 @@ use crate::components::feed::{feed, Source};
 
 pub enum Tab { Published, Favorites }
 
-pub fn profile(ctx: Context, username: Username, page: Option<PageNumber>, tab: Tab) -> Task<Html> {
+pub async fn profile(ctx: Context, username: Username, page: Option<PageNumber>, tab: Tab) -> Task<Html> {
     let favorites = matches!(tab, Tab::Favorites);
     let user = sql!("
       SELECT
@@ -18,10 +18,10 @@ pub fn profile(ctx: Context, username: Username, page: Option<PageNumber>, tab: 
         coalesce(u.id = {ctx.user}, false) AS owner
       FROM users u
       WHERE u.username = {username}
-    ")?;
+    ").await?;
     let signed = ctx.user.is_some();
     crate::refresh::profile(&ctx.user, &user.id, favorites);
-    let listing = feed(ctx.user,Source::Profile(username, favorites),page)?;
+    let listing = feed(ctx.user,Source::Profile(username, favorites),page).await?;
     let avatar = if user.image.starts_with("https://") || user.image.starts_with("http://") {
         html! {
           <ui-avatar data-slot="avatar" aria-hidden="true">

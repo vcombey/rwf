@@ -3,7 +3,7 @@ use crate::rwf::*;
 use crate::generated::*;
 use crate::components::fields::*;
 
-pub fn action(ctx: Context, form: RegisterView) -> Action<RegisterPageResponse> {
+pub async fn action(ctx: Context, form: RegisterView) -> Action<RegisterPageResponse> {
     let locale = &ctx.locale;
     Ok(RegisterPageResponse::Status200(html! {
       <form data-rwf-form-error="journal-form-error" action={url!(/register)} method="post">

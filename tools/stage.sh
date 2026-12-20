@@ -42,12 +42,17 @@ case $1 in
         ;;
     *) exit 2 ;;
 esac
-cp "$root/native/postgres.rt" "$out/"
+if [[ $1 == generator ]]; then
+    cp "$root/native/postgres.rt" "$out/pg.rt"
+else
+    cp "$root/native/postgres.rt" "$out/postgres.rt"
+fi
+bash "$root/tools/coil.sh" "$out"
 cat > "$out/BUILD.bazel" <<'BUILD'
-load("@rattle//bazel:rules.bzl", "rattle_binary")
+load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_library")
 rattle_binary(name = "app", root = "main.rt", proved = True,
               const_eval = True,
-              specs = [], proofs = [], srcs = glob(["**/*.rt"]), deps = ["@rattle//library/std"])
+              specs = [], proofs = ["//" + package_name() + "/rwf_host:proofs/Lib.antt"], srcs = glob(["**/*.rt"]), deps = ["//" + package_name() + "/coil_dep:coil", "@rattle//library/std"])
 BUILD
 
 # A project can ship a core-free policy library with checked specifications.
@@ -70,7 +75,18 @@ if [[ $1 == app && ( -e $3/specs || -e $3/proofs ) ]]; then
 load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_library")
 rattle_library(name = "policy", root = "policy.rt", srcs = ["policy.rt"], uses_core = False)
 rattle_binary(name = "app", root = "main.rt", proved = True, const_eval = True,
-              specs = [], proofs = [], srcs = glob(["**/*.rt"], exclude = ["policy.rt"]),
-              deps = [":policy", "@rattle//library/std"])
+              specs = [], proofs = ["//" + package_name() + "/rwf_host:proofs/Lib.antt"], srcs = glob(["**/*.rt"], exclude = ["policy.rt"]),
+              deps = ["//" + package_name() + "/coil_dep:coil", ":policy", "@rattle//library/std"])
 BUILD
 fi
+
+# Ask AnTT to discharge the host's thread-local drop obligations.
+mkdir -p "$out/rwf_host/proofs"
+echo 'exports_files(["proofs/Lib.antt"])' >"$out/rwf_host/BUILD.bazel"
+echo 'pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic' >"$out/rwf_host/proofs/Lib.antt"
+
+# Separate packages keep Coil's proof tactic and the app's policy independent.
+cat >"$out/coil_dep/BUILD.bazel" <<'BUILD'
+load("@rattle//bazel:rules.bzl", "rattle_library")
+rattle_library(name = "coil", visibility = ["//visibility:public"], deps = ["@rattle//library/std"])
+BUILD

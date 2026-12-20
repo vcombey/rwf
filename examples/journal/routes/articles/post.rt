@@ -3,7 +3,7 @@ use crate::rwf::*;
 use crate::generated::*;
 use crate::model::draft::required;
 
-pub fn validate(_ctx: &Context, field: CreateArticleField, value: &mut String) -> Task<Option<Message>> {
+pub async fn validate(_ctx: &Context, field: CreateArticleField, value: &mut String) -> Task<Option<Message>> {
     Ok(match field {
         CreateArticleField::Title => required(value, Message::EnterTitle, true),
         CreateArticleField::Description => required(value, Message::EnterDescription, true),
@@ -22,11 +22,11 @@ pub fn issue(field: CreateArticleField, code: &str) -> Option<Message> {
     }
 }
 
-pub fn action<F: RedirectOrJson<PublishedArticle>>(user: SignedIn, input: ArticleForm) -> Action<CreateArticleResponse<F>> {
+pub async fn action<F: RedirectOrJson<PublishedArticle>>(user: SignedIn, input: ArticleForm) -> Action<CreateArticleResponse<F>> {
     let row = sql!(as PublishedArticle, "
       INSERT INTO articles (slug, author_id, title, description, body, tags)
       VALUES (journal_slug({input.title}), {user.id}, {input.title}, {input.description}, {input.body}, journal_tags(coalesce({input.tags}, '')))
       RETURNING slug
-    ")?;
+    ").await?;
     Ok(CreateArticleResponse::Success(F::select(row, |a| url!(/article/{a.slug}))))
 }

@@ -5,59 +5,103 @@ use crate::rwf::*;
 
 // Compiling these bindings checks their public result types independently of
 // the number of rows that happen to be in the fixture database.
-fn bindings(id: String) -> Task<()> {
-    let _: TotalRow = sql!(total, "SELECT count(*) AS n FROM articles")?;
-    let _: Vec<GroupedRow> = sql!(grouped, "SELECT count(*) AS n FROM articles GROUP BY author_id")?;
-    let _: Option<LookupRow> = sql!(lookup, "SELECT bio FROM users WHERE id=$1", id).optional()?;
-    let _: LatestRow = sql!(latest, "SELECT id FROM articles ORDER BY created_at DESC LIMIT 1")?;
-    let _: Vec<NestedRow> = sql!(nested, "SELECT id FROM users WHERE EXISTS (SELECT 1 FROM articles LIMIT 1)")?;
-    let _: Vec<MatchesRow> = sql!(matches, "SELECT id FROM users WHERE username=$1 OR email=$1", id)?;
-    let _: Vec<MultipleRow> = sql!(multiple, "SELECT id FROM articles LIMIT 2")?;
-    let _: Vec<SeriesRow> = sql!(series, "SELECT generate_series(1,3) AS n")?;
-    let _: Vec<WideRow> = sql!(wide, "DELETE FROM articles WHERE author_id=$1 RETURNING id", id)?;
-    let _: Vec<BatchRow> = sql!(batch, "INSERT INTO follows VALUES ($1,$2), ($2,$1) RETURNING follower", id, id)?;
-    let joined = sql!(join_null, "SELECT a.slug, NULL::integer AS n FROM users u LEFT JOIN articles a ON a.author_id=u.id LIMIT 1")?;
+async fn bindings(id: String) -> Task<()> {
+    let _: TotalRow = sql!(total, "SELECT count(*) AS n FROM articles").await?;
+    let _: Vec<GroupedRow> = sql!(grouped, "SELECT count(*) AS n FROM articles GROUP BY author_id").await?;
+    let _: Option<LookupRow> = sql!(lookup, "SELECT bio FROM users WHERE id=$1", id).await.optional()?;
+    let _: LatestRow = sql!(latest, "SELECT id FROM articles ORDER BY created_at DESC LIMIT 1").await?;
+    let _: Vec<NestedRow> = sql!(nested, "SELECT id FROM users WHERE EXISTS (SELECT 1 FROM articles LIMIT 1)").await?;
+    let _: Vec<MatchesRow> = sql!(matches, "SELECT id FROM users WHERE username=$1 OR email=$1", id).await?;
+    let _: Vec<MultipleRow> = sql!(multiple, "SELECT id FROM articles LIMIT 2").await?;
+    let _: Vec<SeriesRow> = sql!(series, "SELECT generate_series(1,3) AS n").await?;
+    let _: Vec<WideRow> = sql!(wide, "DELETE FROM articles WHERE author_id=$1 RETURNING id", id).await?;
+    let _: Vec<BatchRow> = sql!(batch, "INSERT INTO follows VALUES ($1,$2), ($2,$1) RETURNING follower", id, id).await?;
+    let joined = sql!(join_null, "SELECT a.slug, NULL::integer AS n FROM users u LEFT JOIN articles a ON a.author_id=u.id LIMIT 1").await?;
     let _: Option<String> = joined.slug;
     let _: Option<i32> = joined.n;
     Ok(())
 }
 
-fn setting() -> Task<String> {
-    Ok(sql!("SELECT current_setting('rwf.probe') AS value")?.value)
+async fn setting() -> Task<String> {
+    Ok(sql!("SELECT current_setting('rwf.probe') AS value").await?.value)
 }
 
-fn transactions() -> Task<()> {
-    let probe = sql!("SELECT ARRAY[NULL::text,'NULL','x'] AS labels, COALESCE(NULL::int,42) AS n, COALESCE(NULL::int,NULL::int) AS none")?;
+async fn transactions() -> Task<()> {
+    let probe = sql!("SELECT ARRAY[NULL::text,'NULL','x'] AS labels, COALESCE(NULL::int,42) AS n, COALESCE(NULL::int,NULL::int) AS none").await?;
     let values:Vec<Option<String>> = probe.labels;
     assert_eq!(values, vec![None,Some("NULL".to_string()),Some("x".to_string())]);
     let n:i32 = probe.n;
     assert_eq!(n,42);
     assert_eq!(probe.none,None);
-    sql!("SELECT set_config('rwf.probe', 'initial', false) AS value")?;
-    let cancelled: Task<()> = transaction(|| {
-        sql!("SELECT set_config('rwf.probe', 'first', false) AS value")?;
-        assert_eq!(setting()?, "first");
-        let inner: Task<()> = transaction(|| {
-            sql!("SELECT set_config('rwf.probe', 'second', false) AS value")?;
-            assert_eq!(setting()?, "second");
+    sql!("SELECT set_config('rwf.probe', 'initial', false) AS value").await?;
+    let cancelled: Task<()> = transaction(async {
+        sql!("SELECT set_config('rwf.probe', 'first', false) AS value").await?;
+        assert_eq!(setting().await?, "first");
+        let inner: Task<()> = transaction(async {
+            sql!("SELECT set_config('rwf.probe', 'second', false) AS value").await?;
+            assert_eq!(setting().await?, "second");
             Err(Failure::Missing)
-        });
+        }).await;
         assert!(matches!(inner,Err(Failure::Missing)));
-        assert_eq!(setting()?, "first");
+        assert_eq!(setting().await?, "first");
         Err(Failure::Missing)
-    });
+    }).await;
     assert!(matches!(cancelled, Err(Failure::Missing)));
-    assert_eq!(setting()?, "initial");
-    transaction(|| {
-        sql!("SELECT set_config('rwf.probe', 'commit', false) AS value")?;
+    assert_eq!(setting().await?, "initial");
+    transaction(async {
+        sql!("SELECT set_config('rwf.probe', 'commit', false) AS value").await?;
         Ok(())
-    })?;
-    assert_eq!(setting()?, "commit");
+    }).await?;
+    assert_eq!(setting().await?, "commit");
     Ok(())
 }
 
-pub fn test() {
-    assert!(crate::channel::scope(transactions).0.is_ok());
+async fn isolated(value: String) -> Task<()> {
+    sql!("SELECT set_config('rwf.probe', {value}, false) AS value").await?;
+    crate::channel::handle().yield_now().await;
+    assert_eq!(setting().await?,value);
+    Ok(())
+}
+async fn concurrency() {
+    use crate::channel::{handle,scope};
+    let h=handle();
+    let mut lease=crate::channel::lease().await.unwrap();
+    let timed=h.timeout(std::time::Duration::from_millis(50),
+        lease.client.query("SELECT pg_sleep(0.4)", &[])).await;
+    assert!(timed.is_none());
+    assert!(lease.client.query("SELECT 1", &[]).await.is_err());
+    lease.release().await;
+    println!("PASS a cancelled exchange cannot be reused");
+    let left=h.spawn(scope(isolated("left".to_string())));
+    let right=h.spawn(scope(isolated("right".to_string())));
+    assert!(left.await.0.is_ok());
+    assert!(right.await.0.is_ok());
+    let (sender,receiver)=h.channel();
+    let blocked=h.spawn(scope(transaction(async move {
+        let lock=sql!("SELECT pg_backend_pid() AS pid").await?.pid;
+        sql!("SELECT pg_advisory_xact_lock({lock}::int::bigint) IS NULL AS held").await?;
+        assert!(sender.send(lock));
+        handle().sleep(std::time::Duration::from_secs(60)).await;
+        Ok(())
+    })));
+    let lock=receiver.receive().await.unwrap();
+    blocked.abort();
+    let result:Task<()> = scope(async {
+        for _ in 0..100 {
+            if sql!("SELECT pg_try_advisory_xact_lock({lock}::int::bigint) AS free").await?.free {
+                return Ok(());
+            }
+            handle().yield_now().await;
+        }
+        Err(Failure::Database)
+    }).await.0;
+    assert!(result.is_ok());
+    println!("PASS interleaved tasks keep their own SQL state and cancellation releases transaction locks");
+}
+
+pub async fn test() {
+    concurrency().await;
+    assert!(crate::channel::scope(transactions()).await.0.is_ok());
     println!("PASS transaction commit, rollback and nested savepoint");
     assert!(matches!(statement("total").unwrap().2, Cardinality::ExactlyOne));
     assert!(matches!(statement("lookup").unwrap().2, Cardinality::AtMostOne));
@@ -68,13 +112,13 @@ pub fn test() {
     assert!(matches!(failed.optional(), Err(Failure::Database)));
 
     // Simulate a unique key dropped after generation. Check before COMMIT.
-    let mut db = postgres::open().unwrap();
-    db.query("CREATE TEMP TABLE targets (id int NOT NULL)", &[]).unwrap();
-    db.query("INSERT INTO targets VALUES (1), (1)", &[]).unwrap();
+    let mut db = postgres::connect(crate::channel::handle()).await.unwrap();
+    db.query("CREATE TEMP TABLE targets (id int NOT NULL)", &[]).await.unwrap();
+    db.query("INSERT INTO targets VALUES (1), (1)", &[]).await.unwrap();
     let sql = "DELETE FROM targets WHERE id=1 RETURNING id";
-    let desc = db.prepare(sql).unwrap();
-    let sig = postgres::signature(&mut db, &desc).unwrap();
-    assert!(db.checked(sql, &sig, Cardinality::AtMostOne, &[]).is_err());
-    assert_eq!(db.query("SELECT id FROM targets", &[]).unwrap().len(), 2);
+    let desc = db.prepare(sql).await.unwrap();
+    let sig = postgres::signature(&mut db, &desc).await.unwrap();
+    assert!(db.checked(sql, &sig, Cardinality::AtMostOne, &[]).await.is_err());
+    assert_eq!(db.query("SELECT id FROM targets", &[]).await.unwrap().len(), 2);
     println!("PASS TypedSQL cardinality, optional rows and rollback");
 }

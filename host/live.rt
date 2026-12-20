@@ -4,7 +4,8 @@ use crate::host::*;
 use crate::{crypto, http, postgres};
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
-use std::net::TcpStream;
+use coil::TcpStream;
+use std::sync::atomic::{AtomicBool,AtomicUsize,Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -98,7 +99,7 @@ fn relevant(keys: &[(String, String)], changes: &[String]) -> bool {
     }
     false
 }
-fn replay(
+async fn replay(
     h: &Map,
     key: &str,
     stamp: &str,
@@ -127,7 +128,7 @@ fn replay(
         )
     };
     let token = cookie(h, "rwf_session");
-    if !token.is_empty() && session(token).map_err(|_| "retry")?.is_none() {
+    if !token.is_empty() && session(token).await.map_err(|_| "retry")?.is_none() {
         return Err("auth");
     }
     if !refresh {
@@ -139,7 +140,7 @@ fn replay(
     if frag {
         headers.insert("hx-request".to_string(), "true".to_string());
     }
-    let r = dispatch("GET", &url, &headers, "", &Map::new(), "");
+    let r = dispatch("GET", &url, &headers, "", &Map::new(), "").await;
     if r.status == 404 {
         return Err("gone");
     }
@@ -233,7 +234,7 @@ fn subscribe(text: &str, subs: &mut Subs) -> Result<Option<String>, ()> {
     );
     Ok(Some(parts[0].to_string()))
 }
-fn send(
+async fn send(
     h: &Map,
     subs: &mut Subs,
     id: &str,
@@ -243,7 +244,7 @@ fn send(
     let Some((key, stamp)) = subs.get(id).cloned() else {
         return true;
     };
-    let text = match replay(h, &key, &stamp, changes) {
+    let text = match replay(h, &key, &stamp, changes).await {
         Ok(None) => return true,
         Ok(Some((next, html))) => {
             subs.insert(id.to_string(), (key, next.clone()));
@@ -256,7 +257,69 @@ fn send(
     };
     out.write_all(&frame(1, text.as_bytes())).is_ok()
 }
-pub fn socket(req: http::Request, mut stream: TcpStream) {
+// One process-wide LISTEN connection. A slow subscriber falling behind the
+// bounded log replays its own snapshot instead of silently missing a change.
+static CLIENTS: AtomicUsize = AtomicUsize::new(0);
+static STARTED: AtomicBool = AtomicBool::new(false);
+static READY: AtomicBool = AtomicBool::new(false);
+static LOG: Mutex<(u64,Vec<String>)> = Mutex::new((0, Vec::new()));
+struct Client;
+impl Drop for Client {
+    fn drop(&mut self) { CLIENTS.fetch_sub(1,Ordering::Relaxed); }
+}
+fn publish(changes:Vec<String>) {
+    let mut log=LOG.lock().unwrap();
+    for change in changes {
+        if log.1.len() >= 512 { log.1.remove(0); }
+        log.1.push(change);
+        log.0 += 1;
+    }
+}
+fn since(cursor:&mut u64) -> Option<Vec<String>> {
+    let log=LOG.lock().unwrap();
+    let count=(log.0-*cursor) as usize;
+    *cursor=log.0;
+    if count>log.1.len() { None } else { Some(log.1[log.1.len()-count..].to_vec()) }
+}
+async fn listen() {
+    let h=crate::channel::handle();
+    loop {
+        if let Ok(mut db)=postgres::connect(h.clone()).await {
+            if db.query("LISTEN rwf_rattle",&[]).await.is_ok() {
+                {
+                    let mut log=LOG.lock().unwrap();
+                    log.1.clear();
+                    log.0+=1;
+                }
+                READY.store(true,Ordering::Release);
+                while let Ok(changes)=db.pending().await { publish(changes); }
+                READY.store(false,Ordering::Release);
+            }
+        }
+        h.sleep(Duration::from_millis(500)).await;
+    }
+}
+async fn write(stream:&TcpStream, data:&[u8]) -> bool {
+    let h=crate::channel::handle();
+    matches!(h.timeout(Duration::from_secs(10),stream.write_all(data)).await,Some(Ok(())))
+}
+async fn frame_body(stream:&TcpStream, first:u8) -> Option<(u8,Vec<u8>)> {
+    let mut bytes=vec![first,0];
+    if !stream.read_exact(&mut bytes[1..]).await.ok()? { return None; }
+    let mut n=(bytes[1]&127) as usize;
+    if n==127 {return None;}
+    if n==126 {
+        bytes.resize(4,0);
+        if !stream.read_exact(&mut bytes[2..]).await.ok()? {return None;}
+        n=u16::from_be_bytes([bytes[2],bytes[3]]) as usize;
+        if n>256 {return None;}
+    }
+    let from=bytes.len();
+    bytes.resize(from+4+n,0);
+    if !stream.read_exact(&mut bytes[from..]).await.ok()? {return None;}
+    receive(&mut bytes.as_slice())
+}
+pub async fn socket(req: http::Request, stream: TcpStream) {
     let h = &req.h;
     let host = get(h, "host");
     let key = get(h, "sec-websocket-key");
@@ -273,82 +336,67 @@ pub fn socket(req: http::Request, mut stream: TcpStream) {
             .split(',')
             .any(|v| v.trim() == "rwf3")
     {
-        http::write(&mut stream, Response::new(403), false, None);
+        let mut bytes=Vec::new();
+        http::write(&mut bytes, Response::new(403), false, None);
+        write(&stream,&bytes).await;
         return;
     }
-    let Ok(mut db) = postgres::open() else {
-        return;
-    };
-    if db.query("LISTEN rwf_rattle", &[]).is_err() {
+    let count=CLIENTS.fetch_add(1,Ordering::Relaxed);
+    let _guard=Client;
+    if count >= 512 {
+        let mut bytes=Vec::new();
+        http::write(&mut bytes,Response::new(503),false,None);
+        write(&stream,&bytes).await;
         return;
     }
+    let runtime=crate::channel::handle();
+    if !STARTED.swap(true,Ordering::AcqRel) { drop(runtime.spawn(listen())); }
+    for _ in 0..100 {
+        if READY.load(Ordering::Acquire) {break;}
+        runtime.sleep(Duration::from_millis(20)).await;
+    }
+    if !READY.load(Ordering::Acquire) {return;}
+    let mut cursor=LOG.lock().unwrap().0;
     let response=format!("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Protocol: rwf3\r\nSec-WebSocket-Accept: {}\r\n\r\n",crypto::accept(key));
-    if stream.write_all(response.as_bytes()).is_err() {
-        return;
-    }
-    let mut subs = Subs::new();
-    let mut last = Instant::now();
+    if !write(&stream,response.as_bytes()).await {return;}
+    let mut subs=Subs::new();
+    let mut last=Instant::now();
+    let deadline=runtime.deadline(Duration::from_millis(150));
     loop {
-        if stream
-            .set_read_timeout(Some(Duration::from_millis(150)))
-            .is_err()
-        {
-            break;
-        }
-        match stream.peek(&mut [0u8; 1]) {
-            Ok(0) => break,
+        let mut first=[0u8;1];
+        let mut out=Vec::new();
+        deadline.reset(Duration::from_millis(150));
+        match stream.read_by(&mut first,&deadline).await {
+            Ok(0) => return,
             Ok(_) => {
-                let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
-                let Some((op, data)) = receive(&mut stream) else {
-                    break;
-                };
+                let Some(Some((op,data)))=runtime.timeout(Duration::from_secs(5),frame_body(&stream,first[0])).await else {break;};
                 match op {
-                    8 => {
-                        let _ = stream.write_all(&frame(8, &[]));
-                        return;
-                    }
-                    9 => {
-                        if stream.write_all(&frame(10, &data)).is_err() {
-                            break;
-                        }
-                    }
+                    8 => {write(&stream,&frame(8,&data)).await;return;}
+                    9 => out=frame(10,&data),
                     10 => {}
                     1 => {
-                        let Ok(text) = String::from_utf8(data) else {
-                            break;
-                        };
-                        match subscribe(&text, &mut subs) {
+                        let Ok(text)=String::from_utf8(data) else {break;};
+                        match subscribe(&text,&mut subs) {
                             Err(()) => break,
                             Ok(None) => {}
-                            Ok(Some(id)) => {
-                                if !send(h, &mut subs, &id, None, &mut stream) {
-                                    return;
-                                }
-                            }
+                            Ok(Some(id)) => if !send(h,&mut subs,&id,None,&mut out).await {return;},
                         }
                     }
                     _ => break,
                 }
             }
-            Err(e)
-                if matches!(
-                    e.kind(),
-                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
-                ) => {}
+            Err(e) if e==coil::TIMED_OUT => {}
             Err(_) => return,
         }
-        let Ok(changes) = db.pending() else {
-            return;
-        };
-        if !changes.is_empty() || last.elapsed().as_secs() >= 30 {
-            let ids: Vec<String> = subs.keys().cloned().collect();
+        let changes=since(&mut cursor);
+        if changes.as_ref().map_or(true,|v|!v.is_empty()) || last.elapsed().as_secs()>=30 {
+            let ids:Vec<String>=subs.keys().cloned().collect();
             for id in ids {
-                if !send(h, &mut subs, &id, Some(&changes), &mut stream) {
-                    return;
-                }
+                if !send(h,&mut subs,&id,changes.as_deref(),&mut out).await {return;}
             }
-            last = Instant::now();
+            last=Instant::now();
         }
+        if !out.is_empty() && !write(&stream,&out).await {return;}
     }
-    let _ = stream.write_all(&frame(8, &1008u16.to_be_bytes()));
+    write(&stream,&frame(8,&1008u16.to_be_bytes())).await;
 }

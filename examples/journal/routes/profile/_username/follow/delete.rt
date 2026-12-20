@@ -2,10 +2,10 @@
 use crate::rwf::*;
 use crate::generated::*;
 
-pub fn action(user: SignedIn, username: Username) -> Action<UnfollowResponse> {
+pub async fn action(user: SignedIn, username: Username) -> Action<UnfollowResponse> {
     sql!("
       DELETE FROM follows
       WHERE follower = {user.id} AND followed = (SELECT id FROM users WHERE username = {username})
-    ")?;
+    ").await?;
     Ok(UnfollowResponse::Status204)
 }

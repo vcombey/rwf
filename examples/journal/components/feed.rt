@@ -42,7 +42,7 @@ pub enum Source {
     Profile(Username, bool),
 }
 
-pub fn feed(user_id: Option<UserId>, source: Source, page: Option<PageNumber>) -> Task<Html> {
+pub async fn feed(user_id: Option<UserId>, source: Source, page: Option<PageNumber>) -> Task<Html> {
     let (author, favorites, tag, following) = match source {
         Source::Home(tag, following) => (None, false, tag, following),
         Source::Profile(name, favorites) => (Some(name), favorites, None, false),
@@ -82,7 +82,7 @@ pub fn feed(user_id: Option<UserId>, source: Source, page: Option<PageNumber>) -
         AND (NOT {following} OR EXISTS (SELECT 1 FROM follows WHERE follower = {user_id} AND followed = u.id))
       ORDER BY a.created_at DESC, a.id DESC
       LIMIT 11 OFFSET {offset}::int
-    ")?;
+    ").await?;
     let tag = if tag.is_empty() { None } else { Some(tag) };
     let feed = if following { Some(FeedFilter::following()) } else { None };
     let link = |page: PageNumber| match &author {

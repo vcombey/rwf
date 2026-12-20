@@ -2,9 +2,9 @@
 use crate::rwf::*;
 use crate::generated::*;
 
-pub fn action<F: RedirectOrJson<()>>(user: SignedIn, slug: ArticleSlug) -> Action<DeleteArticleResponse<F>> {
+pub async fn action<F: RedirectOrJson<()>>(user: SignedIn, slug: ArticleSlug) -> Action<DeleteArticleResponse<F>> {
     sql!("
       DELETE FROM articles WHERE slug = {slug} AND author_id = {user.id} RETURNING id
-    ")?;
+    ").await?;
     Ok(DeleteArticleResponse::Success(F::select((), |_| url!(/))))
 }

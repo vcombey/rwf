@@ -2,7 +2,7 @@
 use crate::rwf::*;
 use crate::generated::*;
 
-pub fn action(_config: Config) -> Action<HomeResponse> {
+pub async fn action(_config: Config) -> Action<HomeResponse> {
     let name = String::from("Rattle");
     Ok(HomeResponse::Status200(html! {
       <h1>{"RWF"}</h1>

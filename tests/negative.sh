@@ -4,6 +4,7 @@ tests=$(cd "$(dirname "$0")" && pwd -P)
 dir=$(mktemp -d "${TMPDIR:-/tmp}/rwf-negative-XXXXXXXX")
 trap 'rm -r "$dir"' EXIT
 (cd "$1" && find . -name "*.rt" -type f -print0 | tar -cf - --null -T -) | tar -xf - -C "$dir"
+cp -R "$1/coil_dep" "$dir/"
 cd "$dir"
 cp main.rt original
 sed '/^fn main() { host::main(); }$/d' original >main.rt

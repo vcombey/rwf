@@ -18,7 +18,7 @@ pub struct Request {
     pub h: Map,
     pub body: String,
 }
-pub fn read(reader: &mut impl Read) -> Result<Request, u32> {
+fn parse_head(reader: &mut impl Read) -> Result<(Request,usize), u32> {
     let mut buf = Vec::new();
     let mut byte = [0u8; 1];
     while !buf.ends_with(b"\r\n\r\n") {
@@ -71,14 +71,37 @@ pub fn read(reader: &mut impl Read) -> Result<Request, u32> {
     if len > 1048576 {
         return Err(413);
     }
-    let mut data = vec![0u8; len];
-    reader.read_exact(&mut data).map_err(|_| 400u32)?;
-    Ok(Request {
-        method: start[0].to_string(),
-        url: start[1].to_string(),
-        h,
-        body: String::from_utf8(data).map_err(|_| 400u32)?,
-    })
+    Ok((Request { method: start[0].to_string(), url: start[1].to_string(), h, body: String::new() },len))
+}
+pub fn read(reader: &mut impl Read) -> Result<Request,u32> {
+    let (mut req,len) = parse_head(reader)?;
+    let mut data = vec![0u8;len];
+    reader.read_exact(&mut data).map_err(|_|400u32)?;
+    req.body = String::from_utf8(data).map_err(|_|400u32)?;
+    Ok(req)
+}
+async fn incoming(stream: &coil::TcpStream) -> Result<Request,u32> {
+    let mut data = Vec::new();
+    let mut chunk = [0u8;4096];
+    loop {
+        let start = data.len().saturating_sub(3);
+        let n = stream.read(&mut chunk).await.map_err(|_|400u32)?;
+        if n == 0 { return Err(400); }
+        data.extend_from_slice(&chunk[..n]);
+        if let Some(i) = data[start..].windows(4).position(|w|w==b"\r\n\r\n") {
+            let offset = start+i+4;
+            let (mut req,len) = parse_head(&mut &data[..offset])?;
+            let mut body = data[offset..].to_vec();
+            let have = body.len().min(len);
+            body.resize(len,0);
+            if have < len && !stream.read_exact(&mut body[have..]).await.map_err(|_|400u32)? {
+                return Err(400);
+            }
+            req.body = String::from_utf8(body).map_err(|_|400u32)?;
+            return Ok(req);
+        }
+        if data.len() >= 32768 { return Err(431); }
+    }
 }
 pub fn write(out: &mut impl Write, mut r: Response, head: bool, bytes: Option<Vec<u8>>) {
     let data = bytes.unwrap_or_else(|| std::mem::take(&mut r.body).into_bytes());
@@ -122,7 +145,7 @@ pub fn write(out: &mut impl Write, mut r: Response, head: bool, bytes: Option<Ve
     }
     let _ = out.flush();
 }
-pub fn respond(req: Request, out: &mut impl Write) {
+pub async fn respond(req: Request, out: &mut impl Write) {
     let start=std::time::Instant::now();
     let head = req.method == "HEAD";
     let path = req.url.split('?').next().unwrap();
@@ -170,7 +193,7 @@ pub fn respond(req: Request, out: &mut impl Write) {
             return;
         }
     }
-    let mut r = dispatch(&req.method, &req.url, &req.h, &req.body, &Map::new(), "");
+    let mut r = dispatch(&req.method, &req.url, &req.h, &req.body, &Map::new(), "").await;
     if !head && req.method == "GET" {
         crate::live::capture(&req, &mut r);
     }
@@ -178,55 +201,86 @@ pub fn respond(req: Request, out: &mut impl Write) {
     r.elapsed_ms=start.elapsed().as_millis();
     write(out, r, head, None);
 }
+use std::time::Duration;
+const LOCAL: [u8;4] = [127,0,0,1];
+async fn client(stream: coil::TcpStream, slot: Option<Permit>) {
+    let h = crate::channel::handle();
+    let mut out = Vec::new();
+    let Some(slot) = slot else {
+        write(&mut out,Response::new(503),false,None);
+        let _ = h.timeout(Duration::from_millis(100),stream.write_all(&out)).await;
+        return;
+    };
+    match h.timeout(Duration::from_secs(30),incoming(&stream)).await {
+        None => return,
+        Some(Ok(req)) if req.url == "/_rwf/live" => {
+            drop(slot);
+            return crate::live::socket(req,stream).await;
+        }
+        Some(Ok(req)) => respond(req,&mut out).await,
+        Some(Err(n)) => write(&mut out,Response::new(n),false,None),
+    }
+    let _ = h.timeout(Duration::from_secs(30),stream.write_all(&out)).await;
+    drop(slot);
+}
+async fn accept(listener:coil::TcpListener, h:coil::Handle) {
+    loop {
+        match listener.accept().await {
+            Ok(stream) => {
+                drop(h.spawn(client(stream,permit())));
+                // Yield even with a full accept backlog.
+                h.yield_now().await;
+            }
+            Err(_) => h.sleep(Duration::from_millis(10)).await,
+        }
+    }
+}
+pub fn run<F: std::future::Future>(future:F) -> F::Output {
+    let rt = coil::Runtime::new().unwrap();
+    crate::channel::run(rt, 8, future)
+}
 pub fn main() {
     let mode = std::env::args().nth(1).unwrap_or_default();
     if mode == "--request" {
         let mut out = std::io::stdout();
         match read(&mut std::io::stdin()) {
-            Ok(req) => respond(req, &mut out),
+            Ok(req) => run(respond(req, &mut out)),
             Err(n) => write(&mut out, Response::new(n), false, None),
         }
     } else if mode == "--serve" {
         let requested=std::env::args().nth(2).unwrap_or_else(|| "auto".to_string());
-        let bind = |port:u16| std::net::TcpListener::bind(std::net::SocketAddr::from(([127,0,0,1],port)));
-        let listener = if requested=="auto" {
-            bind(8000).or_else(|_| bind(0))
-        } else {
-            bind(requested.parse::<u16>().expect("invalid port"))
+        let rt = coil::Runtime::new().unwrap();
+        let h = rt.handle();
+        let workers=std::env::var("RWF_WORKERS").ok().and_then(|s|s.parse::<usize>().ok())
+            .unwrap_or_else(||std::thread::available_parallelism().map(|n|n.get()).unwrap_or(1).min(4));
+        assert!(workers>0 && workers<=16, "RWF_WORKERS must be in 1..=16");
+        let slots=32/workers;
+        // Probe exclusively first so separate applications cannot share a port.
+        let bind = |port:u16| {
+            if port != 0 && workers>1 { drop(h.listen_on(LOCAL,port,false)?); }
+            h.listen_on(LOCAL,port,workers>1)
         };
+        let listener = if requested=="auto" { bind(8000).or_else(|_|bind(0)) }
+            else { bind(requested.parse::<u16>().expect("invalid port")) };
         let listener=listener.unwrap_or_else(|_| {
             eprintln!("Cannot listen on 127.0.0.1:{requested}");
             std::process::exit(1)
         });
-        let port=listener.local_addr().unwrap().port();
+        let port=listener.port();
+        assert!(port!=0);
+        for _ in 1..workers {
+            std::thread::spawn_detached(move || {
+                let other=coil::Runtime::new().unwrap();
+                let worker=other.handle();
+                let sock=worker.listen_on(LOCAL,port,true).unwrap();
+                crate::channel::run(other, slots, accept(sock,worker));
+            });
+        }
         if let Some(ready)=std::env::args().nth(3) {
             std::fs::write(ready, format!("{port}\n")).unwrap();
         }
-        println!("RWF http://127.0.0.1:{port}");
-        loop {
-            let Ok((mut stream, _)) = listener.accept() else {
-                continue;
-            };
-            let Some(slot)=permit() else {
-                let _=stream.set_write_timeout(Some(std::time::Duration::from_millis(100)));
-                write(&mut stream, Response::new(503), false, None);
-                continue;
-            };
-            std::thread::spawn_detached(move || {
-                let _permit=slot;
-                let timeout = Some(std::time::Duration::from_secs(30));
-                if stream.set_read_timeout(timeout).is_err()
-                    || stream.set_write_timeout(timeout).is_err()
-                {
-                    return;
-                }
-                match read(&mut stream) {
-                    Ok(req) if req.url == "/_rwf/live" => crate::live::socket(req, stream),
-                    Ok(req) => respond(req, &mut stream),
-                    Err(n) => write(&mut stream, Response::new(n), false, None),
-                }
-            });
-        }
+        println!("RWF http://127.0.0.1:{port} ({workers} Coil workers)");
+        crate::channel::run(rt, slots, accept(listener,h));
     } else {
         eprintln!("Use rwf dev or app --request");
     }

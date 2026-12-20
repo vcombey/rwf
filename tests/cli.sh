@@ -108,9 +108,19 @@ for url in 'postgres://local:password@localhost/test' 'postgres://external/db' '
     if DATABASE_URL=$url "$cli" check --app hello 2>log; then exit 1; fi
 done
 DATABASE_URL='postgresql://j%6Furnal@localhost:5432/journal' "$cli" build --out result --app hello 2>log
-[[ -x result/app && -f result/openapi.json ]]
+[[ -x result/app && -f result/openapi.json && -s result/COIL-LICENSE ]]
 "$cli" generate --app hello --out generated
 [[ -f generated/model/account/login.rt && -e generated/openapi.json && ! -e generated/source.json ]]
+[[ -s generated/coil_dep/src/lib.rs && -s generated/coil_dep/proofs/Lib.antt && -s generated/coil_dep/BUILD.bazel ]]
+[[ -s generated/rwf_host/proofs/Lib.antt ]]
+cmp generated/coil_dep/LICENSE result/COIL-LICENSE
+# Never trust a cache hit until the archive has been checked.
+mkdir bad-cache
+rev=$(sed -n 's/^rev=//p' "${cli%/*}/tools/coil.sh")
+printf 'corrupt' >"bad-cache/coil-$rev.tar.gz"
+if RWF_ASSET_CACHE="$dir/bad-cache" "$cli" check --app hello 2>log; then exit 1; fi
+grep -q 'Coil checksum mismatch' log
+echo 'PASS runtime source staging, license and corrupted cache rejection'
 echo 'PASS build and dev require both verdicts, map diagnostics and reject remote database URLs'
 : >events.labels
 : >events

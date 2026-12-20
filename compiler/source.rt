@@ -82,9 +82,12 @@ pub fn functions(src: &str) -> std::collections::BTreeMap<String,Vec<String>> {
     let mut i = 0;
     while i < t.len() {
         if matches!(at(&t,i),"{"|"("|"[") { i = close(&t,i)+1; continue; }
-        if at(&t,i) != "pub" || at(&t,i+1) != "fn" { i += 1; continue; }
-        let name = at(&t,i+2);
-        i += 3;
+        if at(&t,i) != "pub" { i += 1; continue; }
+        i += 1;
+        if at(&t,i) == "async" { i += 1; }
+        if at(&t,i) != "fn" { continue; }
+        let name = at(&t,i+1);
+        i += 2;
         if at(&t,i) == "<" { i = close(&t,i)+1; }
         assert!(at(&t,i) == "(", "missing argument list for {name}");
         let end = close(&t,i);
