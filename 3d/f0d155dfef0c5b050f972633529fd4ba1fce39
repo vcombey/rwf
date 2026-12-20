@@ -1,0 +1,71 @@
+compiler/cardinality.rt
+  s_323bf4acccd724::t_2593a8890d4478 14,93-95,125,128-131,133-138
+compiler/contract.rt
+  s_323bf4acccd724::t_8f08141107ed93 140,145,150,222-232,238-241,268,275-279,400
+compiler/routes.rt
+  s_323bf4acccd724::t_75b61b41edb2c3 118-135,139,141,206-208,210,243-245,251,257,280-285,302-305,315-384,425-429,477-485,500-501,509-524,655
+compiler/sqlgen.rt
+  s_323bf4acccd724::t_71d0b631fb5d03 227-229
+examples/journal/model/draft.rt
+  s_323bf4acccd724::t_406587aad055c1 5
+examples/journal/proofs/Lib.antt
+  s_323bf4acccd724::t_4b997dbdf3581a 4,14-28
+examples/journal/routes/article/_slug/get.rt
+  s_323bf4acccd724::t_bcdc637b98d821 23
+examples/journal/routes/editor/_slug/get.rt
+  s_323bf4acccd724::t_931b2d13e48c6d 7
+examples/journal/routes/editor/_slug/post.rt
+  s_323bf4acccd724::t_fc9ed742700c86 26,36-41
+examples/journal/specs/Lib.antt
+  s_323bf4acccd724::t_be589a74394d77 7-12
+examples/journal/specs/policy.rt
+  s_323bf4acccd724::t_5cfb7c56c9d3c8 7-20
+host/channel.rt
+  s_323bf4acccd724::t_b3023b14a60203 6-7,58-70,72,75,77-79,82-85,143-148
+host/host.rt
+  s_323bf4acccd724::t_a3046bb8fc98d9 102-111,299-301
+src/bindings.rt
+  s_323bf4acccd724::t_c75c7a9b9c56fe 70,84-85
+src/encoding.rt
+  s_323bf4acccd724::t_c2ac4ce46724d0 4,31
+src/input.rt
+  s_323bf4acccd724::t_125c2c3a045976 29-40
+src/json.rt
+  s_323bf4acccd724::t_9b59b7726fb1a2 217-233
+src/rows.rt
+  s_323bf4acccd724::t_2a17c6aaa8453e 45-50,55,67-68,84,86
+src/rpc.rt
+  s_323bf4acccd724::t_65b6c3ed64d8a6 65-66
+src/rwf.rt
+  s_323bf4acccd724::t_cb6b52b1cd81a6 88
+src/schema.rt
+  s_323bf4acccd724::t_2c570bbb83f02a 84-89,109,117-120
+src/transport.rt
+  s_323bf4acccd724::t_c5fedcb8627424 37,40,88,98,100
+tests/contracts.sh
+  s_323bf4acccd724::t_64d99d7c5d207b 1-65
+tests/native.sh
+  s_323bf4acccd724::t_c5e1648d4dd90c 82-86
+tests/native_cardinality.rt
+  s_323bf4acccd724::t_ae211dbe20cfb0 30-35
+tests/native_json.rt
+  s_323bf4acccd724::t_0a6d57775e9d66 22-31
+tests/policies.sh
+  s_323bf4acccd724::t_8361aedbf2d6db 1-23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3df0d155dfef0c5b050f972633529fd4ba1fce39",
+  "prompts": {},
+  "sessions": {
+    "s_323bf4acccd724": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28db6-cb53-7a63-a974-de9257774f77",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    }
+  }
+}
