@@ -2,6 +2,6 @@
 use crate::rwf::*;
 use crate::generated::*;
 
-pub fn action(_config: Config) -> Action<SwaggerResponse> {
+pub async fn action(_config: Config) -> Action<SwaggerResponse> {
     Ok(SwaggerResponse::Status200(swagger()))
 }

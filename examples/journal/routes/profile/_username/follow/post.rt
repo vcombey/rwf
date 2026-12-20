@@ -2,11 +2,11 @@
 use crate::rwf::*;
 use crate::generated::*;
 
-pub fn action(user: SignedIn, username: Username, _input: EmptyForm) -> Action<FollowResponse> {
+pub async fn action(user: SignedIn, username: Username, _input: EmptyForm) -> Action<FollowResponse> {
     sql!("
       INSERT INTO follows (follower, followed)
       SELECT {user.id}, id FROM users WHERE username = {username} AND id <> {user.id}
       ON CONFLICT DO NOTHING
-    ")?;
+    ").await?;
     Ok(FollowResponse::Status204)
 }

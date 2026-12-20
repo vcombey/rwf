@@ -102,12 +102,12 @@ impl Row {
     }
 }
 
-pub fn query<T>(
+pub async fn query<T>(
     name: &str, params: Vec<Option<String>>, width: u32,
     decode: impl Fn(&mut Row) -> Task<T>,
 ) -> Task<Vec<T>> {
     let mut rows = Vec::new();
-    for mut cells in crate::channel::query(name, &params)? {
+    for mut cells in crate::channel::query(name, &params).await? {
         if cells.len() != width as usize { return Err(Failure::Database); }
         cells.reverse();
         let mut row = Row { cells };

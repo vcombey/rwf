@@ -8,10 +8,10 @@ pub fn issue(field: LoginField, code: &str) -> Option<Message> {
     } else { None }
 }
 
-pub fn action(ctx: Context, input: Credentials) -> Action<LoginResponse> {
+pub async fn action(ctx: Context, input: Credentials) -> Action<LoginResponse> {
     let account = sql!("
       SELECT id, password_hash FROM users WHERE email = lower(trim({input.email}))
-    ").optional()?;
+    ").await.optional()?;
     if let Some(user) = account {
         if verify_password(&input.password,&user.password_hash) {
             return Ok(LoginResponse::Status303(Redirect::SignIn(user.id,url!(/))));

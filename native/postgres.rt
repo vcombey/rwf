@@ -1,8 +1,7 @@
 #![dialect(Rust)]
 
 // PostgreSQL v3, text formats. The peer must be a dedicated loopback instance.
-use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpStream};
+use coil::{Handle, TcpStream};
 use std::time::Duration;
 
 pub type Result<T> = std::result::Result<T, &'static str>;
@@ -88,23 +87,18 @@ fn append(out: &mut Vec<u8>, tag: u8, data: &[u8]) -> Result<()> {
 }
 
 pub struct Database {
+    handle: Handle,
     socket: TcpStream,
     pub transaction: u8,
     pub notifications: Vec<(String, String)>,
 }
 
 impl Database {
-    pub fn connect(port: u16, database: &str, user: &str) -> Result<Self> {
-        let socket = TcpStream::connect(SocketAddr::from(([127, 0, 0, 1], port)))
-            .map_err(|_| "PostgreSQL connection failed")?;
-        let timeout = Some(Duration::from_secs(10));
-        socket
-            .set_read_timeout(timeout)
-            .map_err(|_| "read timeout")?;
-        socket
-            .set_write_timeout(timeout)
-            .map_err(|_| "write timeout")?;
+    pub async fn connect(handle: Handle, port: u16, database: &str, user: &str) -> Result<Self> {
+        let socket = handle.timeout(Duration::from_secs(10),handle.connect([127,0,0,1],port)).await
+            .ok_or("PostgreSQL connection timeout")?.map_err(|_| "PostgreSQL connection failed")?;
         let mut db = Self {
+            handle,
             socket,
             transaction: 0,
             notifications: Vec::new(),
@@ -125,10 +119,10 @@ impl Database {
         }
         let mut packet = Vec::new();
         append(&mut packet, 0, &data)?;
-        db.write(&packet)?;
+        db.write(&packet).await?;
         let mut authenticated = false;
         loop {
-            let (kind, mut frame) = db.next()?;
+            let (kind, mut frame) = db.next().await?;
             match kind {
                 b'R' => {
                     if frame.word()? != 0 {
@@ -146,31 +140,46 @@ impl Database {
         }
     }
 
-    fn write(&mut self, packet: &[u8]) -> Result<()> {
-        self.socket
-            .write_all(packet)
-            .map_err(|_| "PostgreSQL write failed")
+    async fn write(&mut self, packet: &[u8]) -> Result<()> {
+        self.handle.timeout(Duration::from_secs(10),self.socket.write_all(packet)).await
+            .ok_or("PostgreSQL write timeout")?.map_err(|_| "PostgreSQL write failed")
     }
 
-    fn next(&mut self) -> Result<(u8, Frame)> {
+    // A failed or cancelled exchange may leave a partial frame on the wire.
+    // Only ReadyForQuery can make this connection usable again.
+    async fn exchange(&mut self, packet: &[u8]) -> Result<()> {
+        if self.transaction == 0 { return Err("incomplete PostgreSQL exchange"); }
+        self.transaction = 0;
+        self.write(packet).await
+    }
+
+    async fn read(&self, bytes: &mut [u8]) -> Result<()> {
+        match self.handle.timeout(Duration::from_secs(10),self.socket.read_exact(bytes)).await {
+            Some(Ok(true)) => Ok(()),
+            _ => Err("PostgreSQL short read or timeout"),
+        }
+    }
+
+    async fn next(&mut self) -> Result<(u8, Frame)> {
         let mut header = [0u8; 5];
-        self.socket
-            .read_exact(&mut header)
-            .map_err(|_| "PostgreSQL read failed")?;
+        self.read(&mut header).await?;
+        self.payload(header).await
+    }
+    async fn payload(&self, header: [u8;5]) -> Result<(u8,Frame)> {
         let n = u32::from_be_bytes([header[1], header[2], header[3], header[4]]) as usize;
         if n < 4 || n > LIMIT + 4 {
             return Err("invalid PostgreSQL length");
         }
         let mut bytes = vec![0u8; n - 4];
-        self.socket
-            .read_exact(&mut bytes)
-            .map_err(|_| "PostgreSQL short read")?;
+        self.read(&mut bytes).await?;
         Ok((header[0], Frame { bytes, pos: 0 }))
     }
 
     fn ready(&mut self, frame: &mut Frame) -> Result<()> {
-        self.transaction = frame.take(1)?[0];
-        frame.finish()
+        let status = frame.take(1)?[0];
+        frame.finish()?;
+        self.transaction = status;
+        Ok(())
     }
 
     fn notify(&mut self, frame: &mut Frame) -> Result<()> {
@@ -187,7 +196,7 @@ impl Database {
 
     // The unnamed statement is always described before it is bound. Drain errors
     // through ReadyForQuery so a failed statement cannot desynchronise the next.
-    pub fn prepare(&mut self, sql: &str) -> Result<Description> {
+    pub async fn prepare(&mut self, sql: &str) -> Result<Description> {
         let mut parse = vec![0];
         string(&mut parse, sql)?;
         parse.extend_from_slice(&[0, 0]);
@@ -195,7 +204,7 @@ impl Database {
         append(&mut packet, b'P', &parse)?;
         append(&mut packet, b'D', &[b'S', 0])?;
         append(&mut packet, b'S', &[])?;
-        self.write(&packet)?;
+        self.exchange(&packet).await?;
         let mut desc = Description {
             params: Vec::new(),
             fields: Vec::new(),
@@ -203,7 +212,7 @@ impl Database {
         let mut failed = false;
         let mut described = false;
         loop {
-            let (kind, mut frame) = self.next()?;
+            let (kind, mut frame) = self.next().await?;
             match kind {
                 b'1' | b'N' | b'S' => {}
                 b'A' => self.notify(&mut frame)?,
@@ -244,7 +253,7 @@ impl Database {
         }
     }
 
-    pub fn execute(&mut self, desc: &Description, params: &[Cell]) -> Result<Rows> {
+    pub async fn execute(&mut self, desc: &Description, params: &[Cell]) -> Result<Rows> {
         if desc.params.len() != params.len() {
             return Err("wrong PostgreSQL parameter count");
         }
@@ -269,13 +278,13 @@ impl Database {
         append(&mut packet, b'B', &bind)?;
         append(&mut packet, b'E', &[0, 0, 0, 0, 0])?;
         append(&mut packet, b'S', &[])?;
-        self.write(&packet)?;
+        self.exchange(&packet).await?;
         let mut rows = Vec::new();
         let mut failed = false;
         let mut complete = false;
         let mut total = 0usize;
         loop {
-            let (kind, mut frame) = self.next()?;
+            let (kind, mut frame) = self.next().await?;
             match kind {
                 b'2' | b'N' | b'S' => {}
                 b'A' => self.notify(&mut frame)?,
@@ -318,29 +327,29 @@ impl Database {
         }
     }
 
-    pub fn query(&mut self, sql: &str, params: &[Cell]) -> Result<Rows> {
-        let desc = self.prepare(sql)?;
-        self.execute(&desc, params)
+    pub async fn query(&mut self, sql: &str, params: &[Cell]) -> Result<Rows> {
+        let desc = self.prepare(sql).await?;
+        self.execute(&desc, params).await
     }
 }
 
-pub fn open() -> Result<Database> {
+pub async fn connect(handle: Handle) -> Result<Database> {
     let get = |key: &str, default: &str| std::env::var(key).unwrap_or_else(|_| default.to_string());
     let host = get("PGHOST", "127.0.0.1");
     if host != "127.0.0.1" && host != "localhost" {
         return Err("loopback PostgreSQL required");
     }
     let user = get("PGUSER", &get("USER", "postgres"));
-    Database::connect(
+    Database::connect(handle,
         get("PGPORT", "5432")
             .parse()
             .map_err(|_| "invalid PGPORT")?,
         &get("PGDATABASE", &user),
         &user,
-    )
+    ).await
 }
 
-pub fn origin(db: &mut Database, f: &Field) -> Result<(String, bool)> {
+pub async fn origin(db: &mut Database, f: &Field) -> Result<(String, bool)> {
     if f.table == 0 || f.column == 0 {
         return Ok((String::new(), false));
     }
@@ -348,7 +357,7 @@ pub fn origin(db: &mut Database, f: &Field) -> Result<(String, bool)> {
     let rows = db.query(
         sql,
         &[Some(f.table.to_string()), Some(f.column.to_string())],
-    )?;
+    ).await?;
     let row = rows.first().ok_or("column disappeared")?;
     Ok((
         row[0].clone().ok_or("unnamed column")?,
@@ -356,28 +365,28 @@ pub fn origin(db: &mut Database, f: &Field) -> Result<(String, bool)> {
     ))
 }
 
-pub fn signature(db: &mut Database, desc: &Description) -> Result<String> {
+pub async fn signature(db: &mut Database, desc: &Description) -> Result<String> {
     let mut sig = format!("{:?}", desc.params);
     for f in &desc.fields {
-        let (source, nullable) = origin(db, f)?;
+        let (source, nullable) = origin(db, f).await?;
         sig.push_str(&format!("|{}:{}:{}:{}", f.name, f.oid, source, nullable));
     }
     Ok(sig)
 }
 
 impl Database {
-    pub fn checked(&mut self, sql: &str, expected: &str, count: Cardinality, params: &[Cell]) -> Result<Rows> {
-        self.query("BEGIN", &[])?;
-        let result = self.checked_inner(sql, expected, count, params);
-        self.query(if result.is_ok() { "COMMIT" } else { "ROLLBACK" }, &[])?;
+    pub async fn checked(&mut self, sql: &str, expected: &str, count: Cardinality, params: &[Cell]) -> Result<Rows> {
+        self.query("BEGIN", &[]).await?;
+        let result = self.checked_inner(sql, expected, count, params).await;
+        self.query(if result.is_ok() { "COMMIT" } else { "ROLLBACK" }, &[]).await?;
         result
     }
-    pub(crate) fn checked_inner(&mut self, sql: &str, expected: &str, count: Cardinality, params: &[Cell]) -> Result<Rows> {
-        let desc = self.prepare(sql)?;
-        if signature(self, &desc)? != expected {
+    pub(crate) async fn checked_inner(&mut self, sql: &str, expected: &str, count: Cardinality, params: &[Cell]) -> Result<Rows> {
+        let desc = self.prepare(sql).await?;
+        if signature(self, &desc).await? != expected {
             return Err("TypedSQL schema changed");
         }
-        let rows = self.query(sql, params)?;
+        let rows = self.query(sql, params).await?;
         match count {
             Cardinality::ExactlyOne if rows.len() != 1 => Err("expected exactly one row"),
             Cardinality::AtMostOne if rows.len() > 1 => Err("expected at most one row"),
@@ -387,27 +396,16 @@ impl Database {
 }
 
 impl Database {
-    // Let the existing frame decoder drain asynchronous notifications through
-    // ReadyForQuery only when the socket has bytes waiting.
-    pub fn pending(&mut self) -> Result<Vec<String>> {
-        self.socket
-            .set_read_timeout(Some(Duration::from_millis(1)))
-            .map_err(|_| "timeout")?;
-        let peek = self.socket.peek(&mut [0u8; 1]);
-        self.socket
-            .set_read_timeout(Some(Duration::from_secs(10)))
-            .map_err(|_| "timeout")?;
-        match peek {
-            Ok(0) => return Err("connection closed"),
-            Ok(_) => {
-                self.query("SELECT 1", &[])?;
+    // The listener owns this socket. Never cancel a partial frame and reuse it.
+    pub async fn pending(&mut self) -> Result<Vec<String>> {
+        if self.notifications.is_empty() {
+            let mut header = [0u8;5];
+            if !self.socket.read_exact(&mut header).await.map_err(|_|"notification read")? {
+                return Err("notification connection closed");
             }
-            Err(e)
-                if matches!(
-                    e.kind(),
-                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
-                ) => {}
-            Err(_) => return Err("notification read"),
+            let (tag, mut frame) = self.payload(header).await?;
+            if tag != b'A' { return Err("unexpected notification"); }
+            self.notify(&mut frame)?;
         }
         let mut changes = Vec::new();
         for (name, data) in std::mem::take(&mut self.notifications) {

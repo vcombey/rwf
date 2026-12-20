@@ -45,6 +45,8 @@ for ((i=0;i<64;i++)); do
     exec {fd}<>"/dev/tcp/127.0.0.1/$port"
     fds+=("$fd")
 done
+# Let all worker loops accept the backlog before the overflow probe.
+sleep 0.3
 exec 8<>"/dev/tcp/127.0.0.1/$port"
 read -r -t 5 status <&8
 exec 8>&-

@@ -184,7 +184,7 @@ pub fn decorate(s: &str, csrf: &str) -> String {
     html
 }
 
-pub fn feedback(
+pub async fn feedback(
     r: &Route,
     h: &Map,
     path: &str,
@@ -228,7 +228,7 @@ pub fn feedback(
             headers.insert(key.to_string(), s.clone());
         }
     }
-    let mut rendered = dispatch("GET", &page, &headers, "", &views, "");
+    let mut rendered = nested("GET", &page, &headers, "", &views, "").await;
     if rendered.status != 200 {
         return rendered;
     }

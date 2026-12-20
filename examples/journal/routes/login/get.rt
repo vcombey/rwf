@@ -3,7 +3,7 @@ use crate::rwf::*;
 use crate::generated::*;
 use crate::components::fields::*;
 
-pub fn action(ctx: Context, form: LoginView) -> Action<AccountResponse> {
+pub async fn action(ctx: Context, form: LoginView) -> Action<AccountResponse> {
     let locale = &ctx.locale;
     Ok(AccountResponse::Status200(html! {
       <head><title>{msg_sign_in(locale)}</title></head>

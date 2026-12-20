@@ -459,8 +459,8 @@
         ],
         "file": "examples/journal/routes/article/_slug/comments/_comment/delete.rt",
         "detail": [
-          "SignedIn supplies the account. The DELETE checks all three identifiers at once. RWF recognizes the comment’s primary key. If RETURNING yields no row, sql!(…)? ends the action with 404.",
-          "SignedIn fournit le compte. Le DELETE vérifie les trois identifiants ensemble. RWF reconnaît la clé primaire du commentaire. Si RETURNING ne renvoie aucune ligne, sql!(…)? termine l’action avec une 404."
+          "SignedIn supplies the account. The DELETE checks all three identifiers at once. RWF recognizes the comment’s primary key. The action handles absence with sql!(…).await.optional()? and returns 404 through the checked deletion policy.",
+          "SignedIn fournit le compte. Le DELETE vérifie les trois identifiants ensemble. RWF reconnaît la clé primaire du commentaire. L’action gère l’absence avec sql!(…).await.optional()? et applique la règle de suppression vérifiée pour renvoyer 404."
         ],
         "tips": [
           [
@@ -663,8 +663,8 @@
         ],
         "file": "examples/journal/routes/articles/query.rt",
         "detail": [
-          "The four arguments correspond to the placeholders in order. Empty author and tag arrays remove those restrictions. The upper timestamp is exclusive. Each row must fit ArticleHit.",
-          "Les quatre arguments suivent l’ordre des paramètres SQL. Des listes vides lèvent les filtres auteur et tag. La borne supérieure de temps est exclue. Chaque ligne doit correspondre à ArticleHit."
+          "Write <code>.await</code> explicitly on the SQL future. The four named values become separate parameters. Empty author and tag arrays remove those restrictions. The upper timestamp is exclusive. Each row must fit ArticleHit.",
+          "Écrivez explicitement <code>.await</code> sur la requête SQL. Les quatre valeurs nommées deviennent des paramètres distincts. Des listes vides lèvent les filtres auteur et tag. La borne supérieure de temps est exclue. Chaque ligne doit correspondre à ArticleHit."
         ],
         "tips": [
           [
@@ -672,8 +672,8 @@
             "Vérifiez les alias des colonnes et appliquez les migrations avant la génération."
           ],
           [
-            "RWF infers how many rows the SQL can return. This search returns a Vec<ArticleHit>. A lookup by primary key or a LIMIT 1 returns a single row with sql!(…)? and an Option with sql!(…).optional()?. A missing required row gives 404 if declared, otherwise 500.",
-            "RWF déduit le nombre de lignes possibles du SQL. Cette recherche renvoie un Vec<ArticleHit>. Avec une recherche par clé primaire ou un LIMIT 1, sql!(…)? donne une ligne et sql!(…).optional()? donne une Option. Si une ligne requise manque, l’action renvoie 404 si le contrat le prévoit, sinon 500."
+            "RWF infers how many rows the SQL can return. This search returns a Vec<ArticleHit>. A lookup by primary key or a LIMIT 1 returns a single row with sql!(…).await? and an Option with sql!(…).await.optional()?. A missing required row gives 404 if declared, otherwise 500.",
+            "RWF déduit le nombre de lignes possibles du SQL. Cette recherche renvoie un Vec<ArticleHit>. Avec une recherche par clé primaire ou un LIMIT 1, sql!(…).await? donne une ligne et sql!(…).await.optional()? donne une Option. Si une ligne requise manque, l’action renvoie 404 si le contrat le prévoit, sinon 500."
           ]
         ]
       },
@@ -723,8 +723,8 @@
         ],
         "file": "examples/journal/routes/article/_slug/comments/post.rt",
         "detail": [
-          "The slug is unique, so the INSERT can add at most one comment. If the article is missing, SELECT yields no rows, the INSERT writes nothing and sql!(…)? returns 404.",
-          "Le slug est unique, donc l’INSERT peut ajouter au plus un commentaire. Si l’article manque, le SELECT ne renvoie aucune ligne, l’INSERT n’écrit rien et sql!(…)? renvoie une 404."
+          "The slug is unique, so the INSERT can add at most one comment. If the article is missing, SELECT yields no rows, the INSERT writes nothing and sql!(…).await? returns 404.",
+          "Le slug est unique, donc l’INSERT peut ajouter au plus un commentaire. Si l’article manque, le SELECT ne renvoie aucune ligne, l’INSERT n’écrit rien et sql!(…).await? renvoie une 404."
         ],
         "tips": [
           [

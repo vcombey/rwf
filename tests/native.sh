@@ -53,7 +53,7 @@ entry() {
 printf '\n' >>live.rt
 cat "$tests/native_live.rt" >>live.rt
 cat "$tests/native_forms.rt" >>forms.rt
-entry 'live::test(); forms::test();'
+entry 'http::run(live::test()); forms::test();'
 bash "$tests/compile.sh" live_test
 ./live_test
 
@@ -120,7 +120,7 @@ mv updated openapi.input.json
 jq --rawfile tests "$tests/native_cardinality.rt" '.["cardinality.rt"] = $tests' source.json >updated
 mv updated source.json
 "$generator"
-entry 'cardinality::test(); test();'
+entry 'http::run(cardinality::test()); test();'
 cat "$tests/native_json.rt" >>main.rt
 bash "$tests/compile.sh" json_test
 ./json_test

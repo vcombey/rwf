@@ -29,6 +29,7 @@ Run from the repository root. These tests write to the database. Use fresh dispo
 - `bash tests/native.sh` checks generation, HTTP responses, notifications, JSON and the starter offline. Its fast test binaries skip proofs and never serve requests.
 - `./rwf generate --app examples/journal --out ../modules` followed by `bash tests/negative.sh ../modules` exercises invalid programs and URL encoding.
 - `./rwf build --app examples/journal --out ../journal-app` followed by `(cd ../journal-app && bash ../rwf/tests/native_host.sh ./app)` replays HTTP against the verified executable when the checkout is named `rwf`.
+- From a verified Journal build directory with a dedicated, idle fixture database, export `PGDATABASE` and run `bash ../rwf/tests/load.sh "$PWD/app"` then `bash ../rwf/tests/async.sh "$PWD/app"`. The first test briefly locks the articles table. The second opens 70 WebSockets and checks that they share one PostgreSQL listener.
 - With a verified server running on a fresh fixture database, run `bash tests/native_browser.sh http://127.0.0.1:8000` in a second terminal.
 
 The launcher uses Bazel targets with `proved = True`. The scope of those checks depends on the upstream Rattle libraries and compiler settings. No production security guarantee is implied.

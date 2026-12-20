@@ -1,0 +1,24 @@
+#![dialect(Rust)]
+// Generation is sequential. Run the same wire implementation as the server.
+use crate::pg;
+pub use pg::{Cardinality, Cell, Description, Field, Result, Rows};
+pub struct Database { client: pg::Database, runtime: coil::Runtime }
+pub fn open() -> Result<Database> {
+    let runtime = coil::Runtime::new().map_err(|_| "cannot start generator IO")?;
+    let client = runtime.block_on(pg::connect(runtime.handle()))?;
+    Ok(Database { client, runtime })
+}
+impl Database {
+    pub fn prepare(&mut self, sql: &str) -> Result<Description> {
+        self.runtime.block_on(self.client.prepare(sql))
+    }
+    pub fn query(&mut self, sql: &str, params: &[Cell]) -> Result<Rows> {
+        self.runtime.block_on(self.client.query(sql, params))
+    }
+}
+pub fn origin(db: &mut Database, f: &Field) -> Result<(String, bool)> {
+    db.runtime.block_on(pg::origin(&mut db.client, f))
+}
+pub fn signature(db: &mut Database, desc: &Description) -> Result<String> {
+    db.runtime.block_on(pg::signature(&mut db.client, desc))
+}

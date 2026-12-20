@@ -2,6 +2,6 @@
 use crate::rwf::*;
 use crate::generated::*;
 
-pub fn action(_ctx: Context, _input: EmptyForm) -> Action<LogoutResponse> {
+pub async fn action(_ctx: Context, _input: EmptyForm) -> Action<LogoutResponse> {
     Ok(LogoutResponse::Status303(Redirect::SignOut(url!(/))))
 }

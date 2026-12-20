@@ -13,7 +13,7 @@ Build a full-stack web application in [Rattle](https://github.com/anthropics/rat
 In [the starter](starter/routes/hello/_name/get.rt), a browser gets an HTML greeting and an API client gets the same name in JSON. The [OpenAPI contract](starter/openapi.yaml) defines the operation, path parameter and response.
 
 ```rust
-pub fn action<F: Format<Greeting>>(_config: Config, name: String) -> Action<HelloResponse<F>> {
+pub async fn action<F: Format<Greeting>>(_config: Config, name: String) -> Action<HelloResponse<F>> {
     let body = F::respond(Greeting { name }, |g| {
         Ok(html! {
           <h1>
@@ -59,13 +59,13 @@ Visit [the greeting](http://127.0.0.1:8000/hello/Ada) and edit `routes/hello/_na
 
 `sql!` infers the result shape during generation. For example, [Journal](examples/journal/routes/article/_slug/get.rt) loads an article and a list of comments with the same macro.
 
-| Query | Result of `sql!(…)?` |
+| Query | Result of `sql!(…).await?` |
 | --- | --- |
 | Ungrouped `count(*)` | One row |
 | Lookup by a single-column primary or unique key, or literal `LIMIT 1` | One row, or an early return if missing |
 | List, grouped aggregate or unknown bound | `Vec<Row>`, possibly empty |
 
-Missing rows give 404 when the operation declares it, otherwise 500. Use `sql!(…).optional()?` to handle absence as `None`, as in [login](examples/journal/routes/login/post.rt). SQL failures still propagate. Nullable columns keep their own `Option`.
+Missing rows give 404 when the operation declares it, otherwise 500. Use `sql!(…).await.optional()?` to handle absence as `None`, as in [login](examples/journal/routes/login/post.rt). SQL failures still propagate. Nullable columns keep their own `Option`.
 
 The generator reads PostgreSQL’s analyzed query tree from a temporary SQL function and rolls back its creation. It never runs the application statement during inference. It also checks writes with `RETURNING`. Use an explicit `LIMIT 1` when you want a single result from a join. At runtime RWF checks the inferred bound before committing.
 
@@ -77,8 +77,14 @@ sql!("
   WHERE id = {comment} AND author_id = {user.id}
     AND article_id = (SELECT id FROM articles WHERE slug = {slug})
   RETURNING id
-")?;
+").await?;
 ```
+
+## Async execution
+
+Actions and validation hooks use `pub async fn`. A `sql!` invocation produces a future. Write `.await?` for a required result or `.await.optional()?` to handle a missing row. The macro never inserts an await. Await transaction blocks explicitly too, for example `transaction(async { save().await?; Ok(()) }).await?`.
+
+[Coil](https://github.com/chalfel/coil/tree/b17639719b347418ea6d995b7e6d2e515918bb8e) drives nonblocking HTTP, WebSocket and PostgreSQL traffic on Linux. The first build downloads its pinned Rattle sources and checks their SHA-256. Cache them with `RWF_ASSET_CACHE`. Each worker runs a separate event loop and connection pool. Set `RWF_WORKERS=1` to exercise concurrent tasks on one thread. The default is the available parallelism capped at four.
 
 ## Commands
 

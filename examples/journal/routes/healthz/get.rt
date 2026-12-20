@@ -2,6 +2,6 @@
 use crate::rwf::*;
 use crate::generated::*;
 
-pub fn action(_config: Config) -> Action<HealthResponse> {
+pub async fn action(_config: Config) -> Action<HealthResponse> {
     Ok(HealthResponse::Status200(String::from("ok")))
 }

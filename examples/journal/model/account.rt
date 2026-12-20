@@ -2,22 +2,22 @@
 use crate::rwf::*;
 use crate::generated::*;
 
-pub fn username(value: &mut String, owner: &Option<UserId>) -> Task<Option<Message>> {
+pub async fn username(value: &mut String, owner: &Option<UserId>) -> Task<Option<Message>> {
     *value = value.trim().to_string();
     let Ok(name) = Username::new(value.clone()) else { return Ok(Some(Message::UsernameInvalid)); };
     let current = owner.clone();
     let conflict = sql!("
       SELECT id FROM users WHERE username = {name} AND id IS DISTINCT FROM {current}::uuid LIMIT 1
-    ").optional()?;
+    ").await.optional()?;
     Ok(if conflict.is_some() { Some(Message::UsernameTaken) } else { None })
 }
 
-pub fn email(value: &str, owner: &Option<UserId>) -> Task<Option<Message>> {
+pub async fn email(value: &str, owner: &Option<UserId>) -> Task<Option<Message>> {
     let current = owner.clone();
     let address = value.trim().to_string();
     let conflict = sql!("
       SELECT id FROM users WHERE email = lower({address}) AND id IS DISTINCT FROM {current}::uuid LIMIT 1
-    ").optional()?;
+    ").await.optional()?;
     Ok(if conflict.is_some() { Some(Message::EmailTaken) } else { None })
 }
 
@@ -29,8 +29,8 @@ pub fn image(value: &str) -> Option<Message> {
 
 // Validation is a snapshot. Another request can commit before this write.
 // Recheck both owners, excluding the current user for a settings update.
-pub fn conflict(name: &AccountUsername, address: &Email, owner: &Option<UserId>) -> Task<Message> {
-    if let Some(error) = username(&mut name.to_string(), owner)? { return Ok(error); }
-    if let Some(error) = email(address, owner)? { return Ok(error); }
+pub async fn conflict(name: &AccountUsername, address: &Email, owner: &Option<UserId>) -> Task<Message> {
+    if let Some(error) = username(&mut name.to_string(), owner).await? { return Ok(error); }
+    if let Some(error) = email(address, owner).await? { return Ok(error); }
     Err(Failure::Database)
 }

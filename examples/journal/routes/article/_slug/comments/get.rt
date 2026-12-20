@@ -2,7 +2,7 @@
 use crate::rwf::*;
 use crate::generated::*;
 
-pub fn action(_user: SignedIn, slug: ArticleSlug, form: CommentView) -> Action<CommentPageResponse> {
+pub async fn action(_user: SignedIn, slug: ArticleSlug, form: CommentView) -> Action<CommentPageResponse> {
     Ok(CommentPageResponse::Status200(html! {
       <head><title>{"Write a comment"}</title></head>
       <a href={url!(/article/{slug})}>{"Back to article"}</a>

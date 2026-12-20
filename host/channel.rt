@@ -3,8 +3,8 @@
 use crate::host::{Map, Response};
 use crate::rwf::{Failure, Task};
 use crate::{crypto, generated, postgres};
-use std::sync::Mutex;
-use std::thread::{current as thread, ThreadId};
+use std::cell::RefCell;
+use std::future::{Future,poll_fn};
 
 pub struct Incoming {
     pub name: String,
@@ -34,8 +34,8 @@ impl Incoming {
             csrf: String::new(), login: false, accepts: false,
         }
     }
-    pub fn run(self) -> Action {
-        scope(|| generated::dispatch(self)).1
+    pub async fn run(self) -> Action {
+        scope(generated::dispatch(self)).await.1
     }
     pub fn csrf_status(&self, supplied: &str) -> u32 {
         let token = if supplied.is_empty() { crate::host::get(&self.headers, "x-csrf-token") } else { supplied };
@@ -50,39 +50,85 @@ pub struct Action {
     pub response: Response,
     pub kind: String,
     pub extra: String,
-    db: Option<postgres::Database>,
+    db: Option<Lease>,
     depth: u32,
     aborted: bool,
 }
 
-// Dropping a TCP connection is partial in Rattle. Do it inside the action,
-// never in a thread-local destructor. Hold the lock only for ownership transfers.
-// An inner MCP invocation pushes a new action for the same thread.
-static ACTIVE: Mutex<Vec<(ThreadId,Action)>> = Mutex::new(Vec::new());
-fn push(action:Action) {
-    ACTIVE.lock().unwrap().push((thread().id(),action));
+// Each Coil reactor stays on one thread. Only the current poll can see its
+// action. Pending tasks own their state, including nested transactions.
+struct Pool {
+    handle: coil::Handle,
+    slots: coil::Semaphore,
+    idle: Vec<postgres::Database>,
 }
-fn take() -> Action {
-    let id = thread().id();
-    let mut active = ACTIVE.lock().unwrap();
-    let pos = active.iter().rposition(|(owner,_)| *owner==id).expect("outside an action");
-    active.remove(pos).1
+// TLS may only drop total values. Keep one emptyable slot per worker for
+// its process lifetime. The reference itself has no socket destructor.
+struct Slots {
+    pool: RefCell<Option<Pool>>,
+    active: RefCell<Option<Action>>,
 }
-pub fn scope<T>(run: impl FnOnce() -> T) -> (T, Action) {
-    push(Action {
+std::thread_local! {
+    static SLOTS: &'static Slots = Box::leak(Box::new(Slots {
+        pool: RefCell::new(None), active: RefCell::new(None),
+    }));
+}
+fn slots() -> &'static Slots { SLOTS.with(|s| *s) }
+pub fn run<F: Future>(runtime: coil::Runtime, limit: usize, future: F) -> F::Output {
+    let handle = runtime.handle();
+    let permits = handle.semaphore(limit);
+    let worker = slots();
+    assert!(worker.pool.replace(Some(Pool { handle, slots: permits, idle: Vec::new() })).is_none());
+    let result = runtime.block_on(future);
+    drop(worker.active.take());
+    drop(worker.pool.take());
+    result
+}
+pub fn handle() -> coil::Handle {
+    slots().pool.borrow().as_ref().unwrap().handle.clone()
+}
+pub struct Lease {
+    pub client: postgres::Database,
+    _slot: coil::Permit,
+}
+pub async fn lease() -> postgres::Result<Lease> {
+    let permits = slots().pool.borrow().as_ref().unwrap().slots.clone();
+    let slot = permits.acquire().await;
+    let idle = slots().pool.borrow_mut().as_mut().unwrap().idle.pop();
+    let client = match idle {
+        Some(db) => db,
+        None => postgres::connect(handle()).await?,
+    };
+    Ok(Lease { client, _slot: slot })
+}
+impl Lease {
+    // Only a complete, idle exchange may return to the pool. Cancelling an
+    // in-flight operation drops the socket and returns its permit.
+    pub async fn release(mut self) {
+        if self.client.transaction == b'I' && self.client.query("DISCARD ALL", &[]).await.is_ok() {
+            slots().pool.borrow_mut().as_mut().unwrap().idle.push(self.client);
+        }
+    }
+}
+
+pub async fn scope<F: Future>(future: F) -> (F::Output, Action) {
+    let mut action = Some(Action {
         fields: Map::new(), issues: Vec::new(), response: Response::new(500),
         kind: String::new(), extra: String::new(), db: None, depth: 0, aborted: false,
     });
-    let value = run();
-    let mut result = take();
-    result.db = None;
+    let mut future = Box::pin(future);
+    let value = poll_fn(|cx| {
+        let outer = slots().active.replace(action.take());
+        let status = future.as_mut().poll(cx);
+        action = slots().active.replace(outer);
+        status
+    }).await;
+    let mut result = action.unwrap();
+    if let Some(db) = result.db.take() { db.release().await; }
     (value,result)
 }
 pub fn current<T>(f: impl FnOnce(&mut Action) -> T) -> T {
-    let mut action = take();
-    let result = f(&mut action);
-    push(action);
-    result
+    f(slots().active.borrow_mut().as_mut().expect("outside an action"))
 }
 pub fn finish(status: u32, kind: &str, body: String, extra: String) {
     current(|a| {
@@ -93,50 +139,48 @@ pub fn finish(status: u32, kind: &str, body: String, extra: String) {
     });
 }
 
-impl Action {
-    fn connection(&mut self) -> postgres::Result<&mut postgres::Database> {
-        if self.db.is_none() { self.db = Some(postgres::open()?); }
-        Ok(self.db.as_mut().unwrap())
-    }
-    fn execute(&mut self, name: &str, params: &[postgres::Cell]) -> postgres::Result<postgres::Rows> {
-        let (sql, sig, count) = generated::statement(name).ok_or("unknown statement")?;
-        if self.depth == 0 { self.connection()?.checked(sql, sig, count, params) }
-        else { self.connection()?.checked_inner(sql, sig, count, params) }
-    }
-    fn command(&mut self, sql: &str) -> Task<()> {
-        let result = self.connection().and_then(|db| db.query(sql, &[]));
-        if result.is_err() { self.aborted = true; return Err(Failure::Database); }
-        Ok(())
+async fn connection() -> Task<Lease> {
+    match current(|a|a.db.take()) {
+        Some(db) => Ok(db),
+        None => lease().await.map_err(|_|Failure::Database),
     }
 }
-pub fn query(name: &str, params: &[postgres::Cell]) -> Task<postgres::Rows> {
-    current(|a| a.execute(name, params).map_err(|why| {
-        if a.depth > 0 { a.aborted = true; }
+pub async fn query(name: &str, params: &[postgres::Cell]) -> Task<postgres::Rows> {
+    let (sql,sig,count) = generated::statement(name).ok_or(Failure::Database)?;
+    let mut db = connection().await?;
+    let nested = current(|a|a.depth > 0);
+    let result = if nested { db.client.checked_inner(sql,sig,count,params).await }
+        else { db.client.checked(sql,sig,count,params).await };
+    current(|a| {
+        if nested && result.is_err() { a.aborted = true; }
+        a.db = Some(db);
+    });
+    result.map_err(|why| {
         eprintln!("TypedSQL {name}: {why}");
         Failure::Database
-    }))
-}
-pub fn transaction<T>(run: impl FnOnce() -> Task<T>) -> Task<T> {
-    current(|a| {
-        if a.aborted { return Err(Failure::Database); }
-        a.command(if a.depth == 0 { "BEGIN" } else { "SAVEPOINT rwf_nested" })?;
-        a.depth += 1;
-        Ok(())
-    })?;
-    let result = run();
-    current(|a| {
-        a.depth -= 1;
-        let failed = a.aborted;
-        a.aborted = false;
-        let rollback = result.is_err() || failed;
-        if a.depth == 0 {
-            a.command(if rollback { "ROLLBACK" } else { "COMMIT" })?;
-        } else {
-            if rollback { a.command("ROLLBACK TO SAVEPOINT rwf_nested")?; }
-            a.command("RELEASE SAVEPOINT rwf_nested")?;
-        }
-        if failed { Err(Failure::Database) } else { result }
     })
+}
+async fn command(sql: &str) -> Task<()> {
+    let mut db = connection().await?;
+    let ok = db.client.query(sql,&[]).await.is_ok();
+    current(|a| { a.db = Some(db); if !ok { a.aborted = true; } });
+    if ok { Ok(()) } else { Err(Failure::Database) }
+}
+pub async fn transaction<T>(body: impl Future<Output=Task<T>>) -> Task<T> {
+    if current(|a|a.aborted) { return Err(Failure::Database); }
+    let outer = current(|a|a.depth == 0);
+    command(if outer { "BEGIN" } else { "SAVEPOINT rwf_nested" }).await?;
+    current(|a|a.depth += 1);
+    let result = body.await;
+    let failed = current(|a| { a.depth -= 1; std::mem::replace(&mut a.aborted,false) });
+    let rollback = result.is_err() || failed;
+    if outer {
+        command(if rollback { "ROLLBACK" } else { "COMMIT" }).await?;
+    } else {
+        if rollback { command("ROLLBACK TO SAVEPOINT rwf_nested").await?; }
+        command("RELEASE SAVEPOINT rwf_nested").await?;
+    }
+    if failed { Err(Failure::Database) } else { result }
 }
 
 pub(crate) fn reply(code:u32, kind:&str, body:String) { finish(code,kind,body,String::new()); }

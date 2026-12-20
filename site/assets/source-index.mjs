@@ -2,7 +2,7 @@
 // This is a static index. Don't guess a target from a globally unique spelling.
 import { api, framework } from './framework.mjs'
 
-const declaration = /^(?:pub(?:\(crate\))? )?(?:fn|struct|enum|type|trait|const|mod|macro_rules!)\s+(\w+)/
+const declaration = /^(?:pub(?:\(crate\))? )?(?:async )?(?:fn|struct|enum|type|trait|const|mod|macro_rules!)\s+(\w+)/
 const sqlStart = /\bsql!\([^"]*?"/
 
 function define(file, line, start, name) {

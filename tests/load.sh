@@ -14,7 +14,7 @@ connections() {
     psql -XAtq -c "SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid() AND backend_type='client backend' $1"
 }
 [[ $(connections '') == 0 ]]
-"$app" --serve auto "$tmp/port" >"$tmp/log" 2>&1 &
+RWF_WORKERS=1 "$app" --serve auto "$tmp/port" >"$tmp/log" 2>&1 &
 pid=$!
 for ((i=0;i<150;i++)); do [[ ! -s $tmp/port ]] || break; sleep .1; done
 port=$(cat "$tmp/port")
@@ -43,6 +43,17 @@ wait "$locker"
 for job in "${jobs[@]}"; do wait "$job"; done
 echo "12 parallel requests, $peak blocked database connections"
 [[ $peak == 12 ]]
+# One worker multiplexed these requests. Idle leases are reset for reuse.
+[[ $(connections "AND state='idle'") == 12 ]]
+[[ $(connections "AND state LIKE 'idle in transaction%'") == 0 ]]
+exec 7<>"/dev/tcp/127.0.0.1/$port"
+printf 'GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&7
+cat <&7 >"$tmp/reuse"
+grep -q '^HTTP/1.1 200' "$tmp/reuse"
+[[ $(connections '') == 12 ]]
+kill "$pid"
+wait "$pid" || :
+pid=
 for ((i=0;i<100;i++)); do [[ $(connections '') != 0 ]] || break; sleep .04; done
 [[ $(connections '') == 0 ]]
-echo 'PASS all 12 responses returned 200 and the database connections were released'
+echo 'PASS one worker multiplexed 12 requests, reused an idle lease and released the pool at shutdown'
