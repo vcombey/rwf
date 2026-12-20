@@ -1,0 +1,45 @@
+DESIGN.md
+  s_323bf4acccd724::t_f89c38fc0c4118 30,40-43,46,48,50
+compiler/routes.rt
+  s_323bf4acccd724::t_4654aa4649d94d 444,446-447,449,553,556,572,577
+host/channel.rt
+  s_323bf4acccd724::t_a92d7aaa6f8520 4,7-44,52-54,56-57,59-77,80-82,84-87,89-91,95-100,102-119,121-122
+host/host.rt
+  s_323bf4acccd724::t_5380a5a0dcbf29 18,200-202,361-367
+native/postgres.rt
+  s_323bf4acccd724::t_55c8acec7fc52c 375
+src/errors.rt
+  s_323bf4acccd724::t_e75333c8d407b9 28
+src/input.rt
+  s_323bf4acccd724::t_618e9b46d1737f 89,100
+src/rows.rt
+  s_323bf4acccd724::t_5e07e77a3ed079 3,104-105,108-110,112
+src/rpc.rt
+  s_323bf4acccd724::t_e7aae33c6c151d 5,70-75,110-119
+src/rwf.rt
+  s_323bf4acccd724::t_3897f9a7e60d67 45,50,53,78,81,83-84,86,89
+src/transport.rt
+  s_323bf4acccd724::t_12b3e54430c696 3-4,46-52,77
+src/wire.rt
+  s_323bf4acccd724::t_8826526d20d8de 3
+tests/native_cardinality.rt
+  s_323bf4acccd724::t_d085beca2a7c70 25-52,54-55
+tests/native_host.sh
+  s_323bf4acccd724::t_b4af5f5dc2f174 38,93-111
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "609298cd28d84b8763a4183bfd01cfbe2e110ebd",
+  "prompts": {},
+  "sessions": {
+    "s_323bf4acccd724": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28db6-cb53-7a63-a974-de9257774f77",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    }
+  }
+}
