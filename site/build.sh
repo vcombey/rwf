@@ -26,9 +26,12 @@ cp browser/rwf-{htmx,layout}.mjs "$out/assets/"
     cp "$tmp/package/dist/morphdom-esm.js" "$out/assets/morphdom.mjs"
     cp "$tmp/package/LICENSE" "$out/assets/morphdom.LICENSE.txt"
 )
-find src host compiler native examples starter -type f \( -name '*.rt' -o -name '*.yaml' -o -name '*.sql' -o -name '*.antt' -o -name 'messages.mf2.json' \) | LC_ALL=C sort |
-while IFS= read -r file; do jq -Rsc --arg file "$file" '{($file):.}' <"$file"; done |
+list="$out/sources.list"
+find src host compiler native examples starter -type f \( -name '*.rt' -o -name '*.yaml' -o -name '*.sql' -o -name '*.antt' -o -name '*.mjs' -o -name 'README.md' -o -name 'messages.mf2.json' \) | LC_ALL=C sort > "$list"
+COPYFILE_DISABLE=1 tar -czf "$out/assets/journal.tar.gz" -T "$list"
+while IFS= read -r file; do jq -Rsc --arg file "$file" '{($file):.}' <"$file"; done < "$list" |
 jq -sc 'add' > "$out/assets/source.json"
+unlink "$list"
 for locale in en fr; do
     jq -c --arg lang "$locale" '[.[].pages[] | {slug, title:.title[if $lang=="fr" then 1 else 0 end], intro:.intro[if $lang=="fr" then 1 else 0 end]}]' site/guide.json >"$out/assets/$locale.json"
     jq -cn --rawfile shell site/templates/document.html --rawfile landing site/templates/index.html \

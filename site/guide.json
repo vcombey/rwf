@@ -1,7 +1,7 @@
 [
   {
     "name": [
-      "Getting started",
+      "Getting Started",
       "Premiers pas"
     ],
     "pages": [
@@ -52,7 +52,7 @@
       {
         "slug": "journal",
         "title": [
-          "Your first project",
+          "Your First Project",
           "Votre premier projet"
         ],
         "intro": [
@@ -60,8 +60,8 @@
           "Lancez Journal, publiez un article et suivez un commentaire du navigateur à PostgreSQL."
         ],
         "section": [
-          "1. Load the demo data",
-          "1. Charger les données de démonstration"
+          "Load the demo data",
+          "Charger les données de démonstration"
         ],
         "sample": "cd examples/journal\npsql -X -v ON_ERROR_STOP=1 -1 \\\n  -f Migrations/000_journal_schema.sql \\\n  -f refresh.sql -f Fixtures.sql\nrwf dev --port 8000",
         "detail": [
@@ -72,8 +72,8 @@
           {
             "id": "write",
             "title": [
-              "2. Publish an article",
-              "2. Publier un article"
+              "Publish an article",
+              "Publier un article"
             ],
             "file": "examples/journal/routes/articles/post.rt",
             "detail": [
@@ -84,8 +84,8 @@
           {
             "id": "comment",
             "title": [
-              "3. Add a comment",
-              "3. Ajouter un commentaire"
+              "Add a comment",
+              "Ajouter un commentaire"
             ],
             "file": "examples/journal/routes/article/_slug/comments/post.rt",
             "detail": [
@@ -96,8 +96,8 @@
           {
             "id": "live",
             "title": [
-              "4. Watch the second tab",
-              "4. Observer le second onglet"
+              "Watch the second tab",
+              "Observer le second onglet"
             ],
             "file": "examples/journal/refresh.rt",
             "lines": [
@@ -151,11 +151,12 @@
           ]
         ]
       }
-    ]
+    ],
+    "id": "getting-started"
   },
   {
     "name": [
-      "Core concepts",
+      "Core Concepts",
       "Concepts essentiels"
     ],
     "pages": [
@@ -407,11 +408,12 @@
           ]
         ]
       }
-    ]
+    ],
+    "id": "core-concepts"
   },
   {
     "name": [
-      "Common features",
+      "Common Features",
       "Fonctionnalités courantes"
     ],
     "pages": [
@@ -468,32 +470,6 @@
         ]
       },
       {
-        "slug": "sessions",
-        "title": [
-          "Sessions",
-          "Sessions"
-        ],
-        "intro": [
-          "End the session from a POST action.",
-          "Terminez la session depuis une action POST."
-        ],
-        "section": [
-          "Sign out",
-          "Déconnexion"
-        ],
-        "file": "examples/journal/routes/logout/post.rt",
-        "detail": [
-          "The redirect carries the sign-out instruction and the typed destination. Follow it and open a protected editor route to check that it requests authentication again.",
-          "La redirection porte l’instruction de déconnexion et la destination typée. Suivez-la puis ouvrez l’éditeur pour vérifier que la connexion est de nouveau requise."
-        ],
-        "tips": [
-          [
-            "Send the form with the same cookie jar you used for login.",
-            "Envoyez le formulaire avec les cookies du navigateur connecté."
-          ]
-        ]
-      },
-      {
         "slug": "json",
         "title": [
           "JSON and MCP",
@@ -532,8 +508,35 @@
             "Si la réponse est en HTML, vérifiez Accept. Content-Type décrit le corps de la requête."
           ]
         ]
+      },
+      {
+        "slug": "sessions",
+        "title": [
+          "Sessions",
+          "Sessions"
+        ],
+        "intro": [
+          "End the session from a POST action.",
+          "Terminez la session depuis une action POST."
+        ],
+        "section": [
+          "Sign out",
+          "Déconnexion"
+        ],
+        "file": "examples/journal/routes/logout/post.rt",
+        "detail": [
+          "The redirect carries the sign-out instruction and the typed destination. Follow it and open a protected editor route to check that it requests authentication again.",
+          "La redirection porte l’instruction de déconnexion et la destination typée. Suivez-la puis ouvrez l’éditeur pour vérifier que la connexion est de nouveau requise."
+        ],
+        "tips": [
+          [
+            "Send the form with the same cookie jar you used for login.",
+            "Envoyez le formulaire avec les cookies du navigateur connecté."
+          ]
+        ]
       }
-    ]
+    ],
+    "id": "common-features"
   },
   {
     "name": [
@@ -541,36 +544,6 @@
       "Interface"
     ],
     "pages": [
-      {
-        "slug": "htmx",
-        "title": [
-          "HTMX fragments",
-          "Fragments HTMX"
-        ],
-        "intro": [
-          "Post a comment and keep the article in place.",
-          "Publiez un commentaire sans quitter l’article."
-        ],
-        "section": [
-          "Handle an empty success response",
-          "Traiter une réponse vide"
-        ],
-        "file": "examples/journal/routes/article/_slug/comments/get.rt",
-        "lines": [
-          8,
-          25
-        ],
-        "detail": [
-          "The form disables history changes and swaps. On 204 the browser clears the body field. A validation error keeps the text available for correction.",
-          "Le formulaire désactive la modification de l’historique et le remplacement du contenu. Sur 204 le navigateur vide le champ body. Une erreur de validation conserve le texte à corriger."
-        ],
-        "tips": [
-          [
-            "A 204 contains no new list. Check the live connection if a saved comment is missing.",
-            "Un 204 ne contient aucune liste. Vérifiez la connexion temps réel si le commentaire enregistré manque."
-          ]
-        ]
-      },
       {
         "slug": "auto-refresh",
         "title": [
@@ -606,6 +579,36 @@
         ]
       },
       {
+        "slug": "htmx",
+        "title": [
+          "HTMX fragments",
+          "Fragments HTMX"
+        ],
+        "intro": [
+          "Post a comment and keep the article in place.",
+          "Publiez un commentaire sans quitter l’article."
+        ],
+        "section": [
+          "Handle an empty success response",
+          "Traiter une réponse vide"
+        ],
+        "file": "examples/journal/routes/article/_slug/comments/get.rt",
+        "lines": [
+          8,
+          25
+        ],
+        "detail": [
+          "The form disables history changes and swaps. On 204 the browser clears the body field. A validation error keeps the text available for correction.",
+          "Le formulaire désactive la modification de l’historique et le remplacement du contenu. Sur 204 le navigateur vide le champ body. Une erreur de validation conserve le texte à corriger."
+        ],
+        "tips": [
+          [
+            "A 204 contains no new list. Check the live connection if a saved comment is missing.",
+            "Un 204 ne contient aucune liste. Vérifiez la connexion temps réel si le commentaire enregistré manque."
+          ]
+        ]
+      },
+      {
         "slug": "assets",
         "title": [
           "Static assets",
@@ -635,11 +638,12 @@
           ]
         ]
       }
-    ]
+    ],
+    "id": "frontend"
   },
   {
     "name": [
-      "Going further",
+      "Going Further",
       "Aller plus loin"
     ],
     "pages": [
@@ -825,11 +829,12 @@
           ]
         ]
       }
-    ]
+    ],
+    "id": "going-further"
   },
   {
     "name": [
-      "Operations",
+      "Production",
       "Exploitation"
     ],
     "pages": [
@@ -889,6 +894,7 @@
           ]
         ]
       }
-    ]
+    ],
+    "id": "production"
   }
 ]

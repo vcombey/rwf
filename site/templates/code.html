@@ -1,9 +1,22 @@
-<div class="wrap explorer">
-  <div class="eyebrow">{{Source explorer|Explorateur de code}}</div>
-  <h1>RWF <em>Code</em></h1>
-  <div class="workbench">
-    <aside><input type="search" id="filter" placeholder="{{Find a file…|Chercher un fichier…}}" aria-label="{{Find a file|Chercher un fichier}}"><nav id="tree"></nav></aside>
-    <div class="panel"><div class="bar"><span id="filename"></span><a id="github" href="https://github.com/vcombey/rwf">GitHub ↗</a></div>
-    <pre tabindex="0"><code id="source"></code></pre></div>
-  </div>
-</div>
+<!DOCTYPE html>
+<html lang="@locale">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Journal · RWF</title>
+  <link rel="icon" href="@root/assets/mark.png">
+  <link rel="stylesheet" href="@root/assets/explorer.css">
+  <script type="module" src="@root/assets/explorer.mjs"></script>
+</head>
+<body>
+  <aside id="files" aria-label="{{Journal files|Fichiers de Journal}}">
+    <input type="search" placeholder="{{Find files or code|Chercher un fichier ou du code}}" aria-label="{{Find files or code|Chercher un fichier ou du code}}">
+    <div class="source-tree" aria-busy="true">{{Loading files…|Chargement des fichiers…}}</div>
+    <a class="archive" download="journal.tar.gz" href="@root/assets/journal.tar.gz">journal.tar.gz</a>
+  </aside>
+  <main>
+    <button type="button" aria-controls="files" class="source-toggle">{{Files|Fichiers}}</button>
+    <pre tabindex="0" aria-label="{{Journal source code|Code source de Journal}}"><code></code></pre>
+  </main>
+</body>
+</html>

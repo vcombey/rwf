@@ -10,6 +10,35 @@ const javascript = {
   operator: /=>|===|!==|\?\?|\?\.|&&|\|\|/,
 }
 const languages = {
+  js: javascript,
+  json: { string: strings, number },
+  yaml: {
+    comment: /^ *#.*/,
+    attribute: /[\w$-]+(?=:)/,
+    string: strings,
+    keyword: /\b(?:true|false|required|null)\b/,
+    number,
+  },
+  sql: {
+    comment: /--.*/,
+    string: strings,
+    keyword: /\b(?:SELECT|INSERT|INTO|DELETE|FROM|WHERE|UPDATE|RETURNING|LIMIT|OFFSET|AND|AS|ORDER BY|GROUP BY|OR|EXISTS|JOIN|ON|SET|VALUES|CREATE|TABLE|NOT|NULL|IS|IN|CROSS|LEFT|WITH|CASE|WHEN|THEN|ELSE|END|DESC|ASC|REFERENCES|PRIMARY KEY|DEFAULT)\b/,
+    parameter: /\$\d+/,
+    function: /\b[a-z_]\w*(?=\()/,
+    number,
+  },
+  rt: {
+    comment: /\/\/.*/,
+    string: strings,
+    tag: /<\/?[a-z][\w:-]*(?=[\s/>])|\/>/,
+    attribute: /\b[\w:-]+(?==)/,
+    keyword: /\b(?:fn|let|if|else|use|mod|match|pub|struct|return|enum|mut|impl|for|in|as|trait|type|const|crate|self|true|false|while|loop|break|continue|where|macro_rules)\b/,
+    type: /\b(?:[A-Z]\w*|str|bool|[iu](?:8|16|32|64|size))\b/,
+    function: /\b\w+(?=\s*[(!])/,
+    operator: /=>|->|\?|::|&&|\|\|/,
+    number,
+  },
+
   html: {
     comment: /<!--[\s\S]*?-->/,
     string: strings,
@@ -29,7 +58,7 @@ for (const [language, rules] of Object.entries(languages)) {
 }
 
 // Keep code as text nodes, including markup examples displayed in HTML chapters.
-function tokenize(source, language, fragment) {
+export function tokenize(source, language, fragment) {
   const regex = patterns.get(language)
   if (!regex) {
     fragment.append(source)
@@ -51,7 +80,14 @@ function tokenize(source, language, fragment) {
 export function highlightExamples(root) {
   for (const code of root.querySelectorAll('pre code[data-language]')) {
     const fragment = document.createDocumentFragment()
-    tokenize(code.textContent, code.dataset.language, fragment)
+    const lang = code.dataset.language
+    if (lang === 'rt') {
+      const parts = code.textContent.split(/(\b(?:sql|one)!\([^"]*?")((?:\\.|[^"\\])*)"/g)
+      parts.forEach((part, i) => {
+        tokenize(part, i % 3 === 2 ? 'sql' : lang, fragment)
+        if (i % 3 === 2) fragment.append('"')
+      })
+    } else tokenize(code.textContent, lang, fragment)
     code.replaceChildren(fragment)
   }
 }

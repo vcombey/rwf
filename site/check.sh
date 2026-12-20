@@ -18,8 +18,13 @@ for page in index.html fr/index.html; do
         }
     done
 done
+for page in code/index.html fr/code/index.html; do
+    grep -q 'class="source-tree"' "$page"
+    grep -q 'assets/explorer.mjs' "$page"
+done
+diff -u <(jq -r 'keys[]' assets/source.json) <(tar -tzf assets/journal.tar.gz)
 find . -name index.html | while read -r page; do
-    if grep -Eq '@(lang|root|other|locale|body|title|chapters|count)|\{\{[^{}]*\|[^{}]*\}\}' "$page"; then
+    if grep -Eq '@(lang|root|other|locale|body|library|title|chapters|count)|\{\{[^{}]*\|[^{}]*\}\}' "$page"; then
         echo "Unexpanded marker in $page" >&2
         exit 1
     fi
@@ -36,7 +41,7 @@ find . -name index.html | while read -r page; do
         if [[ $link == *'#'* ]]; then
             id=${link#*#}
             if [[ $target == */code/index.html && $id == */* ]]; then
-                jq -e --arg file "$id" 'has($file)' assets/source.json >/dev/null || fail
+                jq -e --arg file "${id%:*}" 'has($file)' assets/source.json >/dev/null || fail
             else
                 grep -Fq "id=\"$id\"" "$target" || fail
             fi

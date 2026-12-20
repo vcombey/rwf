@@ -1,134 +1,124 @@
-const $ = selector => document.querySelector(selector)
-const all = selector => [...document.querySelectorAll(selector)]
-const {base, locale} = document.documentElement.dataset
-const lang = document.documentElement.lang
-const french = lang === 'fr'
+import { highlightExamples } from './guide-syntax.mjs';
+import { mountLanding } from './landing.mjs';
 
-function syncLocale() {
-  const link = $('.locale')
-  link.hash = location.hash
-  link.search = location.search
-}
-syncLocale()
-addEventListener('hashchange', syncLocale)
+function initializeStaticSearch(root, signal) {
+  const query = new URLSearchParams(location.search).get('q') ?? '';
 
-async function data(name) {
-  const response = await fetch(base + 'assets/' + name + '.json')
-  if (!response.ok) throw new Error(response.statusText)
-  return response.json()
-}
+  for (const region of root.querySelectorAll('[data-static-search]')) {
+    const entries = Array.from(region.querySelectorAll('[data-search-text]'), element => ({
+      element,
+      text: element.dataset.searchText.toLowerCase(),
+    }));
+    const empty = region.querySelector('[data-search-empty]');
+    const count = region.querySelector('[data-search-count]');
+    const input = region.querySelector('input[name="q"]');
+    const search = input ?? document.querySelector('.mast input[name="q"]');
 
-function highlight(el, source) {
-  const tokens = /(\/\/[^\n]*|"(?:\\.|[^"\\])*"|\b(?:fn|let|if|else|use|mod|match|pub|struct|return|enum|mut|impl|for|in|SELECT|WHERE|INSERT|FROM|LIMIT|JOIN|RETURNING|DELETE|UPDATE|ORDER BY|AND)\b|\b[A-Z]\w*|\b\w+!|\b\w+(?=\())/g
-  const parts = source.split(tokens)
-  el.replaceChildren()
-  parts.forEach((text, i) => {
-    if (i % 2 === 0) return el.append(text)
-    const token = document.createElement('span')
-    token.className = text.startsWith('//') ? 'muted' : text.startsWith('"') ? 'str'
-      : text.endsWith('!') || parts[i+1]?.startsWith('(') ? 'func'
-      : /^[A-Z][a-z]/.test(text) ? 'ty' : 'kw'
-    if (token.className === 'str' && /^"\s*(SELECT|INSERT|DELETE|UPDATE|WITH)\b/.test(text)) {
-      const words = text.split(/(\b(?:SELECT|INSERT INTO|DELETE FROM|FROM|WHERE|UPDATE|RETURNING|LIMIT|OFFSET|AND|AS|ORDER BY|OR|EXISTS|JOIN|ON|SET|VALUES)\b|\$\d+)/g)
-      words.forEach((word, j) => {
-        if (j % 2 === 0) return token.append(word)
-        const part = document.createElement('span')
-        part.className = word.startsWith('$') ? 'ty' : 'kw'
-        part.textContent = word
-        token.append(part)
-      })
-    } else token.textContent = text
-    el.append(token)
-  })
-}
-for (const code of all('.prose pre code')) highlight(code, code.textContent)
-
-async function search() {
-  const input = $('.searchbox input')
-  const results = $('[data-results]')
-  const items = await data(lang)
-  const fold = s => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
-  const params = new URLSearchParams(location.search)
-  input.value = params.get('q') || ''
-  function show() {
-    const q = fold(input.value.trim())
-    results.replaceChildren()
-    if (!q && !location.pathname.includes('/recherche/')) return
-    const matches = items.map(item => {
-      const title = fold(item.title)
-      const score = item.slug.startsWith(q) || title.startsWith(q) ? 0 : title.includes(q) ? 1
-        : item.slug.includes(q) ? 2 : fold(item.intro).includes(q) ? 3 : 4
-      return {item, score}
-    }).filter(m => m.score < 4).sort((a,b) => a.score - b.score)
-    for (const {item} of matches) {
-      const link = document.createElement('a')
-      link.href = locale + 'chapitres/' + item.slug + '/'
-      link.textContent = item.title
-      const desc = document.createElement('small')
-      desc.textContent = item.intro
-      link.append(desc)
-      results.append(link)
-      if (!q && results.children.length >= 3) break
-    }
-    if (!results.children.length) results.textContent = french ? 'Aucun résultat' : 'No results'
-  }
-  input.addEventListener('input', () => {
-    const url = new URL(location.href)
-    if (input.value) url.searchParams.set('q', input.value)
-    else url.searchParams.delete('q')
-    history.replaceState({}, '', url)
-    syncLocale()
-    show()
-  })
-  input.addEventListener('keydown', e => {
-    if (e.key === 'Enter') results.querySelector('a')?.click()
-  })
-  show()
-}
-if ($('.searchbox')) search()
-
-function explorer(files) {
-  const tree = $('#tree')
-  const filter = $('#filter')
-  const paths = Object.keys(files)
-  const first = 'examples/journal/routes/get.rt'
-  function show() {
-    const fragment = location.hash.slice(1)
-    const path = paths.includes(fragment) ? fragment : first
-    $('#filename').textContent = path
-    $('#github').href = 'https://github.com/vcombey/rwf/blob/main/'+path
-    highlight($('#source'), files[path])
-    $('#source').parentElement.scrollTo(0,0)
-    tree.replaceChildren()
-    let directory
-    for (const file of paths) {
-      if (!file.toLowerCase().includes(filter.value.toLowerCase())) continue
-      const item = document.createElement('a')
-      item.href = '#'+file
-      const split = file.lastIndexOf('/')
-      const parent = file.slice(0, split)
-      if (parent !== directory) {
-        const heading = document.createElement('div')
-        heading.className = 'folder'
-        for (const segment of parent.split('/')) {
-          if (heading.childElementCount) heading.append('/', document.createElement('wbr'))
-          heading.append(Object.assign(document.createElement('span'), {textContent:segment}))
-        }
-        tree.append(heading)
-        directory = parent
+    function filter(value) {
+      const term = value.trim().toLowerCase();
+      let matches = 0;
+      for (const { element, text } of entries) {
+        element.hidden = !text.includes(term);
+        if (!element.hidden) matches++;
       }
-      item.textContent = file.slice(split + 1)
-      item.title = file
-      item.setAttribute('aria-label', file)
-      if (file === path) item.setAttribute('aria-current','page')
-      tree.append(item)
+      empty.hidden = matches !== 0;
+      if (count) count.textContent = matches + (document.documentElement.lang === 'fr' ? ' chapitre' : ' chapter') + (matches === 1 ? '' : 's');
     }
-    const active = tree.querySelector('[aria-current]')
-    if (active && !filter.value) tree.scrollTop = active.offsetTop - tree.offsetTop - 65
-    if (!tree.childElementCount) tree.textContent = french ? 'Aucun fichier' : 'No files'
+
+    if (search) search.value = query;
+    filter(query);
+    search?.addEventListener('input', () => filter(search.value), {signal});
   }
-  addEventListener('hashchange', show)
-  filter.addEventListener('input', show)
-  show()
 }
-if ($('#tree')) data('source').then(explorer)
+
+function mountGuide(signal) {
+  // The search form can wrap onto a second line on narrow screens.
+  const mast = document.querySelector('.mast');
+  if (mast) {
+    const syncMastHeight = () => document.documentElement.style.setProperty('--mast-height', mast.offsetHeight + 'px');
+    syncMastHeight();
+    const observer = new ResizeObserver(syncMastHeight);
+    observer.observe(mast);
+    signal.addEventListener('abort', () => observer.disconnect(), {once: true});
+  }
+
+  const menu = document.querySelector('.library details');
+  const narrow = matchMedia('(max-width: 48rem)');
+  function sizeMenu() {
+    if (menu) menu.open = !narrow.matches;
+  }
+  sizeMenu();
+  narrow.addEventListener('change', sizeMenu, {signal});
+
+  const language = document.querySelector('.guide-language');
+  if (language) {
+    function preserveSection() {
+      language.hash = window.location.hash;
+    }
+    preserveSection();
+    window.addEventListener('hashchange', preserveSection, {signal});
+    // Boosted links capture their initial href. Use the chapter and anchor now displayed.
+    language.addEventListener('htmx:configRequest', ({detail}) => {
+      detail.path = language.pathname + language.search + language.hash;
+    }, {signal});
+  }
+
+  const guidePage = document.querySelector('#guide-page');
+  const chapterLinks = document.querySelectorAll('.library a[href]');
+  const search = mast?.querySelector('input[name="q"]');
+  // Resolve the site root from the asset URL to keep the static export's base path.
+  const guideRoot = new URL('../', import.meta.url);
+  const french = document.documentElement.lang === 'fr';
+
+  function updateChapterSelection() {
+    const path = location.pathname.replace(/\/$/, '');
+    for (const link of chapterLinks) {
+      const active = link.pathname.replace(/\/$/, '') === path;
+      link.setAttribute('aria-current', active ? 'page' : 'false');
+    }
+  }
+
+  let searchController;
+  signal.addEventListener('abort', () => searchController?.abort(), {once: true});
+  function updateGuidePage() {
+    if (!guidePage) return;
+    highlightExamples(guidePage);
+    updateChapterSelection();
+    if (language) {
+      const localeRoot = new URL(french ? 'fr/' : '', guideRoot);
+      const alternateRoot = new URL(french ? '' : 'fr/', guideRoot);
+      const path = location.pathname.slice(localeRoot.pathname.length);
+      language.href = new URL(path + location.search + location.hash, alternateRoot).href;
+    }
+    if (search && search.value === search.defaultValue) {
+      search.defaultValue = new URLSearchParams(location.search).get('q') ?? '';
+      search.value = search.defaultValue;
+    }
+    searchController?.abort();
+    searchController = new AbortController();
+    initializeStaticSearch(guidePage, searchController.signal);
+  }
+
+  updateGuidePage();
+  document.addEventListener('htmx:afterSwap', event => {
+    if (event.target === guidePage && event.detail.xhr) updateGuidePage();
+  }, {signal});
+}
+
+let current;
+function mountPage() {
+  current?.abort();
+  current = new AbortController();
+  if (document.querySelector('.site-header')) {
+    initializeStaticSearch(document, current.signal);
+    mountLanding(current.signal);
+  } else {
+    mountGuide(current.signal);
+  }
+}
+
+mountPage();
+document.addEventListener('htmx:afterSwap', ({detail}) => {
+  if (detail.target === document.body) mountPage();
+});
+document.addEventListener('htmx:historyRestore', mountPage);

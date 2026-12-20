@@ -1,0 +1,133 @@
+#!/usr/bin/env bash
+# Exercise the actual static export over HTTP, including GitHub Pages prefixes.
+set -euo pipefail
+base=${1:?Pass a site URL including its project prefix}
+base=${base%/}
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/rwf-site-XXXXXXXX")
+source "$(dirname "$0")/../tools/chromium.sh"
+trap 'chrome_stop; rm -r "$tmp"' EXIT
+chrome_start
+cdp Page.enable
+cdp Runtime.enable
+cdp Network.enable
+cdp Emulation.setEmulatedMedia '{"features":[{"name":"prefers-reduced-motion","value":"reduce"}]}'
+
+wait_for() {
+    local until=$((SECONDS+20))
+    while (( SECONDS < until )); do
+        evaluate "Boolean($1)"
+        if jq -e '.result.result.value==true' "$tmp/response" >/dev/null; then return; fi
+        sleep .1
+    done
+    evaluate '[location.href,document.body?.innerText.slice(0,180)]'
+    jq '.result.result.value' "$tmp/response" >&2
+    echo "Timed out waiting for $1" >&2
+    return 1
+}
+
+visit() {
+    local url=$base$1
+    cdp Page.navigate "$(jq -nc --arg url "$url" '{$url}')"
+    wait_for "location.href === '$url' && document.readyState === 'complete'"
+}
+width() {
+    cdp Emulation.setDeviceMetricsOverride "{\"width\":$1,\"height\":844,\"deviceScaleFactor\":1,\"mobile\":false}"
+}
+
+width 1280
+visit /
+wait_for "document.querySelector('#code-link') && window.htmx"
+evaluate "document.querySelector('#code-link').click()"
+wait_for "document.querySelector('.source-tree [aria-current]')"
+evaluate "$(cat <<'JS'
+(async () => {
+    const assert = (ok, why) => { if (!ok) throw Error(why) }
+    const find = selector => document.querySelector(selector)
+    const text = () => find('.selected .source-text')?.textContent || ''
+    const token = name => Array.from(document.querySelectorAll('.source-text a')).find(a => a.textContent === name)
+    const next = action => new Promise((resolve,reject) => {
+        const timeout = setTimeout(() => reject(Error('Navigation from ' + location.hash)), 4000)
+        addEventListener('hashchange', () => { clearTimeout(timeout); resolve() }, {once:true})
+        action()
+    })
+    const files = await (await fetch(new URL('source.json', find('script[type=module]').src))).json()
+    const {sourceIndex} = await import(new URL('source-index.mjs', find('script[type=module]').src))
+    const index = sourceIndex(files)
+    let links = 0
+    for (const [path, file] of index) {
+        assert(find('[data-path="' + path + '"]'), 'Missing file ' + path)
+        if (file.defs.has('action') && path.includes('/routes/')) {
+            assert(file.defs.get('action').uses.length, 'Missing operation ' + path)
+        }
+        file.tokens.forEach((row, i) => {
+            let end = 0
+            for (const t of row) {
+                assert(t.start >= end && file.lines[i].slice(t.start,t.start+t.name.length) === t.name, path + ':' + (i+1))
+                end = t.start + t.name.length
+                if (!t.target) continue
+                links++
+                const target = index.get(t.target.path)
+                assert(target, 'Broken link from ' + path)
+                if (!t.target.line) continue
+                assert(target.tokens[t.target.line-1].some(part => part.symbol === t.target), 'Wrong definition in ' + target.path)
+                assert(t.target.uses.some(use => use.path === path && use.line === i+1), 'No reverse reference ' + path)
+            }
+        })
+    }
+    assert(find('[aria-current]').getClientRects().length, 'Active file hidden')
+    assert(find('pre .syntax-keyword') && find('pre .syntax-tag'), 'Missing highlighting')
+    assert(token('articles')?.hash.includes('Migrations/000_journal_schema.sql:'), 'Missing table')
+    await next(() => token('url').click())
+    assert(text().trim() === '/:', 'Wrong path for URL macro')
+    await next(() => history.back())
+    assert(token('sql') && token('html') && token('url'), 'Missing macro links')
+    await next(() => token('feed').click())
+    assert(text().includes('fn feed('), 'Wrong component')
+    const callers = find('.selected button.source-callers')
+    callers.click()
+    const menu = find('.source-references:popover-open')
+    assert(menu?.querySelectorAll('a').length > 1, 'Missing callers')
+    await next(() => menu.querySelector('a').click())
+    assert(text().includes('feed(') && !menu.matches(':popover-open'), 'Wrong reference')
+    await next(() => history.back())
+    assert(text().includes('fn feed('), 'Broken browser history')
+    const input = find('input')
+    input.value = 'routes/register/post.rt'
+    input.dispatchEvent(new Event('input'))
+    await next(() => input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'})))
+    await next(() => token('Registration').click())
+    assert(text().trim() === 'Registration:', 'Wrong schema')
+    await next(() => { location.hash = 'routes/login/get.rt:15' })
+    assert(text().includes('form.email'), 'Journal alias')
+    assert(token('msg_email_label')?.hash.includes('messages.mf2.json:'), 'Missing translation')
+    await next(() => token('account_field').click())
+    assert(text().includes('fn account_field('), 'Wildcard import')
+    assert(!find('pre form, pre input'), 'Rendered source as markup')
+    return {files:index.size, links}
+})()
+JS
+)"
+jq '.result.result.value' "$tmp/response"
+cdp Page.reload
+wait_for "document.querySelector('.selected')?.textContent.includes('fn account_field(')"
+width 320
+evaluate "document.querySelector('.source-toggle').click()"
+wait_for "document.querySelector('aside').offsetWidth"
+evaluate "document.querySelector('[data-path=\"examples/journal/routes/articles/post.rt\"]').click()"
+wait_for "document.querySelector('pre .syntax-parameter') && !document.querySelector('aside').offsetWidth && document.querySelector('pre').scrollWidth <= innerWidth+1"
+
+visit /fr/chapitres/journal/
+wait_for "document.querySelector('#write') && document.body.scrollWidth <= innerWidth"
+visit /fr/guide/
+wait_for "document.querySelector('.library details:not([open])')"
+width 1280
+wait_for "document.querySelector('.library details[open]') && window.htmx"
+evaluate "document.querySelector('.library a[href$=\"/journal/\"]').click()"
+wait_for "document.querySelector('#write') && document.querySelector('.guide-language').pathname.endsWith('/chapitres/journal/')"
+evaluate "document.querySelector('#write a').click()"
+wait_for "document.querySelector('[aria-current]')?.dataset.path==='examples/journal/routes/articles/post.rt'"
+if grep -q 'Runtime.exceptionThrown' "$tmp/events"; then
+    jq -r 'select(.method=="Runtime.exceptionThrown") | .params.exceptionDetails.exception.description' "$tmp/events" >&2
+    exit 1
+fi
+echo 'Site navigation passed.'

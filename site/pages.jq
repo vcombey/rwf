@@ -1,51 +1,65 @@
 # Keep both languages on the same set of routes and section anchors.
 def tr: if $locale=="fr" then .[1] else .[0] end;
 def translate: gsub("\\{\\{(?<english>[^{}|]+)\\|(?<french>[^{}|]+)\\}\\}"; if $locale=="fr" then .french else .english end);
-def nav($current):
-  "<nav class=\"side\" aria-label=\"Guide\">" +
-  ([ $groups[] as $group | "<h3>"+($group.name|tr)+"</h3>"+
-    ([$group.pages[] | "<a href=\"@lang/chapitres/"+.slug+"/\""+
-        (if .slug==$current then " aria-current=\"page\"" else "" end)+">"+(.title|tr)+"</a>"]|join(""))]|join(""))+"</nav>";
-def search: "<div class=\"searchbox\"><input type=\"search\" placeholder=\"{{Search the guide…|Rechercher dans le guide…}}\" aria-label=\"{{Search|Recherche}}\"></div><div class=\"results\" data-results aria-live=\"polite\"></div>";
-def block($code): "<pre><code>"+($code|@html)+"</code></pre>";
-def example($page):
-  if $page.file then
-    ($files[0][$page.file] // error($page.file)) as $source |
-    "<a class=\"file\" href=\"@lang/code/#"+$page.file+"\">"+$page.file+" ↗</a>" +
-    block(if $page.lines then ($source|split("\n")|.[$page.lines[0]-1:$page.lines[1]]|join("\n")) else $source end)
-  else block($page.sample) end;
-def chapter($page):
-  "<div class=\"wrap manual\">" + nav($page.slug) + "<article class=\"prose\"><a class=\"eyebrow\" href=\"@lang/guide/\">← Guide</a><h1>"+($page.title|tr)+"</h1>"+
-  "<p class=\"intro\">"+($page.intro|tr)+"</p>" +
-  "<h2 id=\"example\">"+($page.section|tr)+"</h2>" + example($page) +
-  "<p>"+($page.detail|tr)+"</p>" +
-  ([$page.steps[]? | "<h2 id=\""+.id+"\">"+(.title|tr)+"</h2>"+example(.)+"<p>"+(.detail|tr)+"</p>"]|join("")) +
-  "<h2 id=\"troubleshooting\">{{Troubleshooting|Dépannage}}</h2><ul>"+([$page.tips[]|"<li>"+tr+"</li>"]|join(""))+"</ul>" +
-  "<div class=\"chapter-nav\">" +
-  ([ $groups[].pages[].slug] as $order | ($order | index($page.slug)) as $i |
-    if $i>0 then "<a href=\"@lang/chapitres/"+$order[$i-1]+"/\">← {{Previous|Précédent}}</a>" else "<span></span>" end +
-    if $i<($order|length)-1 then "<a href=\"@lang/chapitres/"+$order[$i+1]+"/\">{{Next|Suivant}} →</a>" else "<a href=\"@lang/guide/\">Guide ↑</a>" end) +
-  "</div></article></div>";
+def numbered($i;$title): (($i+1)|tostring)+". "+$title;
+def stages:
+  [$groups|to_entries[] | .key as $i | .value |
+    {id:.id, name:numbered($i;(.name|tr)), pages:.pages}];
+def link: "<a href=\"@lang/chapitres/"+.slug+"/\">"+(.title|tr|@html)+"</a>";
+def library:
+  [stages[] | "<div class=\"nav-group\"><h3>"+.name+"</h3><ul>"+
+    ([.pages[] | "<li>"+link+"</li>"]|join(""))+"</ul></div>"]|join("");
+def outline($title;$items):
+  "<aside class=\"outline\"><nav aria-label=\""+$title+"\"><h2>"+$title+"</h2><ul>"+
+    ([$items[]|"<li><a href=\"#"+.id+"\">"+.name+"</a></li>"]|join(""))+"</ul></nav></aside>";
 def guide:
-  "<div class=\"wrap guide\"><div class=\"eyebrow\">Rattle Web Framework</div><h1>{{Developer guide|Guide de développement}}</h1>" + search +
-  "<div class=\"directory\">" + ([ $groups[]|"<section><h2>"+(.name|tr)+"</h2>"+
-     ([.pages[]|"<a href=\"@lang/chapitres/"+.slug+"/\">"+(.title|tr)+"<span>↗</span></a>"]|join(""))+"</section>"]|join(""))+"</div></div>";
+  "<main id=\"contenu\"><h1>{{RWF Guide|Guide RWF}}</h1>"+
+  "<p class=\"lede\">{{RWF is a full-stack web framework for Rattle. Follow the learning path below to build your first app, then jump into any feature guide for design details and reference.|RWF est un framework web full-stack pour Rattle. Suivez le parcours ci-dessous pour créer votre première application, puis consultez les guides thématiques pour les choix de conception et la documentation de référence.}}</p>"+
+  "<div class=\"guide-actions\">"+($groups[0].pages[0]|link|sub("<a ";"<a class=\"start\" "))+
+    ($groups[0].pages[1]|link|sub("<a ";"<a class=\"start-secondary\" "))+"</div>"+
+  "<div class=\"stages\">"+([stages[]|"<section class=\"stage\" id=\""+.id+"\"><h2>"+.name+"</h2><ul>"+
+    ([.pages[]|"<li>"+link+"<p>"+(.intro|tr)+"</p></li>"]|join(""))+"</ul></section>"]|join(""))+"</div></main>"+
+  outline("{{Learning Path|Parcours}}";stages);
+def example:
+  (if .file then ($files[0][.file] // error(.file)) as $source |
+    "<a hx-boost=\"false\" href=\"@lang/code/#"+.file+
+      (if .lines then ":"+(.lines[0]|tostring) else "" end)+"\">"+.file+" ↗</a>"+
+    "<pre><code data-language=\""+(.file|split(".")|last)+"\">"+
+    ((if .lines then .lines as $span | $source|split("\n")|.[$span[0]-1:$span[1]]|join("\n") else $source end)|@html)
+  else "<pre><code>"+(.sample|@html) end)+"</code></pre>";
+def pager($slug):
+  [$groups[].pages[]] as $pages | ($pages|map(.slug)|index($slug)) as $i |
+  "<nav class=\"pager\" aria-label=\"{{Chapter navigation|Navigation entre chapitres}}\"><div>"+
+    (if $i>0 then "<small>{{Previous|Précédent}}</small>"+($pages[$i-1]|link) else "" end)+
+    "</div><div>"+(if $i+1<($pages|length) then "<small>{{Next|Suivant}}</small>"+($pages[$i+1]|link) else "" end)+
+  "</div></nav>";
+def chapter($page):
+  ([$page+{id:"example",title:$page.section},$page.steps[]?] | to_entries |
+    map(.key as $i|.value|.name=numbered($i;(.title|tr)))) as $parts |
+  "<main id=\"contenu\"><a class=\"context\" href=\"@lang/guide/\">{{RWF Guide|Guide RWF}}</a>"+
+  "<h1>"+($page.title|tr)+"</h1><p class=\"lede\">"+($page.intro|tr)+"</p>"+
+  ([$parts[]|"<section id=\""+.id+"\"><h2>"+.name+"</h2>"+example+"<p>"+(.detail|tr)+"</p></section>"]|join(""))+
+  "<section id=\"troubleshooting\"><h2>{{Troubleshooting|Dépannage}}</h2><ul>"+([$page.tips[]|"<li>"+tr+"</li>"]|join(""))+"</ul></section>"+
+  pager($page.slug)+"</main>"+outline("{{On this page|Sur cette page}}";$parts+[{id:"troubleshooting",name:"{{Troubleshooting|Dépannage}}"}]);
 def chapter_results:
   [$groups[].pages[] |
     ([.slug, (.title|tr), (.intro|tr), (.section|tr), (.detail|tr), (.tips[]|tr),
       (.steps[]? | (.title|tr), (.detail|tr))] | join(" ") | gsub("<[^>]+>";" ") | @html) as $terms |
     "<li data-search-text=\""+$terms+"\"><a href=\"@lang/chapitres/"+.slug+"/\">"+
       (.title|tr|@html)+"</a><p>"+(.intro|tr|@html)+"</p></li>"] | join("\n");
+def search:
+  "<main id=\"contenu\"><section data-static-search><h1>{{Search|Recherche}}</h1><ul class=\"results\">"+
+  chapter_results+"</ul><p data-search-empty hidden>{{No chapters found.|Aucun chapitre trouvé.}}</p></section></main><aside class=\"outline\"></aside>";
 def render($path;$title;$body):
   (if $locale=="fr" then "/fr" else "" end) as $prefix |
   (if $locale=="fr" then "" else "/fr" end) as $other |
-  (if $path=="" then $body else $shell|sub("@body";$body) end |
+  (if $path=="" or $path=="code/" then $body else $shell|sub("@library";library)|sub("@body";$body) end |
     translate|gsub("@title";$title)|gsub("@locale";$locale)|
     gsub("@other";$base+$other+"/"+$path)|gsub("@lang";$base+$prefix)|gsub("@root";$base)) as $result |
   {path:($prefix+"/"+$path+"index.html"), body:$result};
 
 render("";"RWF — The Singularity Framework";($landing|sub("@chapters";chapter_results)|sub("@count";([$groups[].pages[]]|length|tostring)))),
 render("guide/";"Guide · RWF";guide),
-render("recherche/";"RWF · "+(["Search","Recherche"]|tr);guide),
+render("recherche/";"RWF · "+(["Search","Recherche"]|tr);search),
 render("code/";"Code · RWF";$explorer),
 ( $groups[].pages[]| . as $page | render("chapitres/"+.slug+"/";(.title|tr)+" · RWF";chapter($page)))
