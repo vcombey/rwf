@@ -34,6 +34,51 @@ width() {
     cdp Emulation.setDeviceMetricsOverride "{\"width\":$1,\"height\":844,\"deviceScaleFactor\":1,\"mobile\":false}"
 }
 
+check_prompt() {
+    width "$1"
+    visit "$2"
+    wait_for "document.querySelector('[aria-controls=agent-dialog]')?.offsetWidth"
+    evaluate "$(cat <<'JS'
+(async () => {
+    const assert = (ok, why) => { if (!ok) throw Error(why) }
+    const open = document.querySelector('[aria-controls=agent-dialog]')
+    const dialog = document.getElementById('agent-dialog')
+    const copy = dialog.querySelector('#copy-prompt')
+    const prompt = dialog.querySelector('textarea')
+    const status = dialog.querySelector('[role=status]')
+    open.click()
+    assert(dialog.open && dialog.scrollWidth <= dialog.clientWidth, 'Dialog layout')
+    const guide = new URL('agent.md', document.querySelector('#code-link').href.replace(/(fr\/)?code\/$/, ''))
+    assert(prompt.value.includes(guide.href) && !prompt.value.includes('@guide'), 'Agent URL')
+    const response = await fetch(guide)
+    assert(response.ok && (await response.text()).includes('rwf new --out'), 'Unusable guide')
+    let copied
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+        async writeText(text) { copied = text }
+    }})
+    copy.click()
+    await Promise.resolve()
+    assert(copied === prompt.value && status.textContent, 'Copy failed')
+    dialog.querySelector('.agent-close').click()
+    assert(!dialog.open, 'Close failed')
+    open.click()
+    assert(!status.textContent, 'Stale confirmation')
+    navigator.clipboard.writeText = async () => { throw Error('Denied') }
+    copy.click()
+    await Promise.resolve()
+    assert(document.activeElement === prompt && prompt.selectionStart === 0 &&
+        prompt.selectionEnd === prompt.value.length && status.textContent, 'Manual copy failed')
+    dialog.close()
+    delete navigator.clipboard
+    return copied
+})()
+JS
+)"
+    jq -r '.result.result.value' "$tmp/response"
+}
+
+check_prompt 320 /fr/
+check_prompt 1280 /
 width 1280
 visit /
 wait_for "document.querySelector('#code-link') && window.htmx"

@@ -1,0 +1,13 @@
+# Rattle Web Framework
+
+RWF helps developers and their coding agents build web applications in Rattle.
+
+## Language
+
+**Starter**:
+The minimal RWF project a developer can adapt into their first site.
+_Avoid_: Journal, demo site
+
+**Journal**:
+The example publishing application that demonstrates RWF features together.
+_Avoid_: Starter

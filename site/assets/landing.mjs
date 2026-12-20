@@ -1,6 +1,30 @@
 import { mountHorizon } from './horizon.mjs'
 import { highlightExamples } from './guide-syntax.mjs'
 
+function mountAgentDialog(signal, fr) {
+  const dialog = document.getElementById('agent-dialog')
+  if (!dialog?.showModal) return
+  const open = document.querySelector('[aria-controls="agent-dialog"]')
+  const prompt = dialog.querySelector('textarea')
+  const status = dialog.querySelector('[role="status"]')
+  prompt.value = prompt.defaultValue.replace('@guide', dialog.querySelector('a').href)
+  open.hidden = false
+  open.addEventListener('click', () => {
+    status.textContent = ''
+    dialog.showModal()
+  }, {signal})
+  dialog.querySelector('#copy-prompt').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(prompt.value)
+      status.textContent = fr ? 'Prompt copié !' : 'Prompt copied!'
+    } catch {
+      prompt.focus()
+      prompt.select()
+      status.textContent = fr ? 'Copiez le texte sélectionné.' : 'Copy the selected text manually.'
+    }
+  }, {signal})
+}
+
 export function mountLanding(signal) {
   // Keep the links shared before the explorer moved to its own page.
   function redirectCodeLink() {
@@ -16,6 +40,7 @@ export function mountLanding(signal) {
   if (scene) mountHorizon(scene, signal)
 
   const fr = document.documentElement.lang === 'fr'
+  mountAgentDialog(signal, fr)
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
   const demos = document.querySelectorAll('[data-feature-animation]')
   const visible = new Set()

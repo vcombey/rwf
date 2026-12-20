@@ -1,0 +1,98 @@
+# Build a first site with Rattle Web Framework
+
+Start in the user's language. If they haven't described their site yet, ask
+**“What would you like to build?”** Give two or three concrete ideas, such as
+a photo portfolio, a recipe book or a reading list. Wait for the answer
+before creating files or installing tools. If the goal is already clear,
+start with one small, complete user journey.
+
+Build the actual site in Rattle with RWF. Keep the first version local.
+This is an experimental preview. Never publish it, expose a port on all
+interfaces, change an existing database's authentication or use real secrets.
+
+## Set up a project
+
+Look for an existing RWF checkout and the user's preferred workspace first.
+Preserve existing work. With Bash, Git and two unused directory names, run:
+
+```sh
+git clone --depth 1 https://github.com/vcombey/rwf.git rwf
+export PATH="$PWD/rwf:$PATH"
+rwf new --out my-site
+cd my-site
+```
+
+Keep the framework checkout separate from the site. Run the remaining
+commands from the new app directory (or pass `--app /path/to/my-site`).
+From the framework root the default app is Journal.
+
+## Prepare the runtime
+
+Use a dedicated Linux x86-64 environment with AVX2. On another architecture
+look for an existing compatible Linux VM or container. Check the architecture,
+compiler and available resources before attempting a large toolchain build.
+If the runtime is unavailable, still create the project, run available checks
+and give the exact missing prerequisite. Never start a server from an
+unproved build.
+
+- Use [Rattle at 3237c14](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle).
+  Follow its README to build the compiler if needed. Set `RATTLE_ROOT` to
+  the writable **rattle** subdirectory containing `MODULE.bazel` and
+  `build/rattle`. Put the Bazel version in `.bazelversion` on PATH as `bazel`.
+- Install jq, curl, tar, OpenSSL and either Haskell yaml's yaml2json or
+  Mike Farah's yq v4. Formatting also uses Chrome or Chromium (set
+  `CHROMIUM` to the executable if needed). Formatting can run on the host.
+- Even an app without queries needs PostgreSQL during generation. Use a new
+  disposable cluster on loopback inside the isolated environment. For example,
+  as a non-root user with PostgreSQL tools on PATH and a free port:
+
+```sh
+unset DATABASE_URL
+export PGHOST=127.0.0.1 PGPORT=55432 PGUSER=rwf PGDATABASE=first_site
+cluster=$(mktemp -d)
+initdb -D "$cluster" -U "$PGUSER" --auth=trust
+pg_ctl -D "$cluster" -l "$cluster/server.log" -o "-h 127.0.0.1 -p $PGPORT -k $cluster" -w start
+createdb "$PGDATABASE"
+```
+
+Use a dedicated role and database if a disposable cluster is already running.
+Keep the same environment for the generator and the server. Stop a cluster you
+created with `pg_ctl -D "$cluster" -m fast -w stop` after the preview is finished.
+
+## Build the smallest useful version
+
+1. Read `openapi.yaml`, `routes/get.rt` and `routes/hello/_name/get.rt`.
+   Replace the starter content. Keep the contract and routes in sync, removing
+   unused demo operations and their files together. A GET on `/books/{id}`
+   belongs in `routes/books/_id/get.rt`. Keep the Rust dialect declaration.
+2. Use the starter's typed responses, `html!` for markup and `url!` for
+   links. Follow [Journal](https://github.com/vcombey/rwf/tree/main/examples/journal)
+   for real examples of forms, validation, typed SQL and layouts. Read
+   [the guide](https://vcombey.github.io/rwf/guide/) for the relevant feature.
+   Check actual Rattle examples before assuming a Rust library is available.
+3. Use realistic sample content and make the main action work. For persistence,
+   include a reproducible schema and apply it to the disposable database
+   **before** checking the app. Keep assets local and verify their URLs.
+4. Format, check, then serve on loopback. Fix the first diagnostic at its
+   source. The first Bazel build can take time.
+
+```sh
+rwf fmt
+rwf fmt --check
+rwf check
+rwf dev --port 8000
+```
+
+## Verify and hand off
+
+From the same environment, open http://127.0.0.1:8000/ and check the status
+and actual content. Exercise the main journey end to end, including a bad
+input or missing page. For forms, verify the change after a reload. Test
+JSON separately if offered. Check mobile and desktop layouts in a browser
+when available. After edits, confirm the latest content appears because
+the dev server keeps the last successful build on errors.
+
+Give the user the project path, what worked, the checks actually run and
+any failures. Share a preview URL only if reachable from their browser.
+Otherwise give exact commands to restart locally. Clean up disposable test
+resources when done, preserving the user's project.

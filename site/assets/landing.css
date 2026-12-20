@@ -146,6 +146,40 @@ h1 em {
 .button-primary:hover { background: #fff0df; }
 .button-secondary { border-color: #a5948c75; background: #130c10a6; }
 .button-secondary:hover { background: #24151b; border-color: var(--light); }
+#agent-dialog {
+  width: min(32rem, 100% - 2rem);
+  padding: clamp(1.25rem, 5vw, 2rem);
+  border: 1px solid #684539;
+  border-radius: .85rem;
+  background: radial-gradient(ellipse at top right, #40221f, transparent 65%), #140f10;
+  color: var(--ink);
+}
+#agent-dialog::backdrop { background: #070506cc; backdrop-filter: blur(6px); }
+html:has(#agent-dialog[open]) { overflow: hidden; }
+#agent-title { margin: 0 2rem 0 0; font-size: 2rem; letter-spacing: -.045em; line-height: 1.1; }
+.agent-close { position: absolute; right: .65rem; top: .65rem; background: none; border: 0; width: 2.75rem; height: 2.75rem; font-size: 1.6rem; }
+#agent-dialog p { color: var(--muted); line-height: 1.5; }
+#agent-dialog textarea {
+  display: block;
+  width: 100%;
+  field-sizing: content;
+  min-height: 10rem;
+  margin-bottom: 1rem;
+  padding: 1rem;
+  resize: vertical;
+  border: 1px solid var(--line);
+  border-radius: .4rem;
+  background: var(--space);
+  color: var(--ink);
+  font: .9rem/1.55 ui-monospace, monospace;
+}
+#copy-prompt { width: 100%; }
+#agent-dialog [role=status] { display: block; margin-top: .5rem; text-align: center; color: var(--light); }
+.agent-links, .agent-note, #agent-dialog [role=status] { font-size: .875rem; }
+.agent-links { display: flex; gap: .75rem 1.5rem; flex-wrap: wrap; text-decoration: underline; text-underline-offset: .2em; }
+@media (max-width: 39rem) {
+  .hero .button { width: 100%; }
+}
 .singularity {
   position: absolute;
   z-index: -1;

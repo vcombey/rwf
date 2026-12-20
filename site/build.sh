@@ -8,6 +8,7 @@ out=${1:-dist}
 [[ ! -e $out ]] || { echo "Choose a new output directory" >&2; exit 1; }
 mkdir -p "$out"
 cp -R site/assets "$out/"
+cp site/agent.md "$out/"
 touch "$out/.nojekyll"
 cp browser/rwf-{htmx,layout}.mjs "$out/assets/"
 # Use the same pinned browser distributions as the application.
