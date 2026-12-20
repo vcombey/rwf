@@ -6,7 +6,7 @@ use crate::components::feed::{feed, Source};
 
 pub enum Tab { Published, Favorites }
 
-pub fn profile(ctx: Context, username: Username, page: Option<i32>, tab: Tab) -> Task<Html> {
+pub fn profile(ctx: Context, username: Username, page: Option<PageNumber>, tab: Tab) -> Task<Html> {
     let favorites = matches!(tab, Tab::Favorites);
     let user = sql!(load_profile, "
       SELECT

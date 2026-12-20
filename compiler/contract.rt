@@ -106,14 +106,20 @@ pub struct Contract {
     pub document: Value,
     db: Value,
     pub domains: Strings,
+    pub attributes: Strings,
 }
 impl Contract {
     pub fn new(document: Value, db: Option<&mut Database>) -> Self {
         let mut columns = Value::map();
         let Some(db) = db else {
-            return Self { document, db: columns, domains: Strings::new() };
+            return Self { document, db: columns, domains: Strings::new(), attributes: Strings::new() };
         };
-        let rows=db.query("SELECT c.relname,a.attname,a.atttypid FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid WHERE c.relkind IN ('r','p') AND c.relnamespace=current_schema()::regnamespace AND a.attnum>0 AND NOT a.attisdropped",&[]).unwrap();
+        let mut attributes = Strings::new();
+        let mut domains = Strings::new();
+        let rows = db.query("SELECT c.relname,a.attname,a.atttypid,a.attrelid,a.attnum
+            FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid
+            WHERE c.relkind IN ('r','p') AND c.relnamespace=current_schema()::regnamespace
+              AND a.attnum>0 AND NOT a.attisdropped", &[]).unwrap();
         for row in rows {
             let table = row[0].as_ref().unwrap();
             let field = row[1].as_ref().unwrap();
@@ -136,13 +142,43 @@ impl Contract {
                 spec.put("items", parse(r#"{"type":"string"}"#).unwrap());
             }
             assert!(!columns.has(&k), "duplicate database model {k} at {table}.{field}");
+            let origin = format!("{table}.{field}");
+            let rel = row[3].as_ref().unwrap();
+            let att = row[4].as_ref().unwrap();
+            attributes.insert(format!("{rel}/{att}"), origin.clone());
+            if kind != "array" && row[2].as_deref() != Some("20") {
+                domains.insert(origin, k.clone());
+            }
             columns.put(&k, spec);
         }
-        Self {
-            document,
-            db: columns,
-            domains: Strings::new(),
+        // Only a validated single-column FK of the same type conveys identity.
+        let links = db.query("SELECT f.conrelid, f.conkey[1], f.confrelid, f.confkey[1]
+            FROM pg_constraint f JOIN pg_attribute a ON a.attrelid=f.conrelid AND a.attnum=f.conkey[1]
+            JOIN pg_attribute b ON b.attrelid=f.confrelid AND b.attnum=f.confkey[1]
+            WHERE f.contype='f' AND f.convalidated AND cardinality(f.conkey)=1
+              AND a.atttypid=b.atttypid AND a.atttypmod=b.atttypmod AND a.attcollation=b.attcollation", &[]).unwrap();
+        let mut parents = Strings::new();
+        for row in links {
+            let key = |i:usize| format!("{}/{}",row[i].as_ref().unwrap(),row[i+1].as_ref().unwrap());
+            if let (Some(from), Some(to)) = (attributes.get(&key(0)), attributes.get(&key(2))) {
+                if let Some(old) = parents.insert(from.clone(), to.clone()) {
+                    assert_eq!(old, *to, "ambiguous foreign key {from}");
+                }
+            }
         }
+        for origin in parents.keys() {
+            let mut target = origin;
+            for _ in 0..parents.len() {
+                let Some(next) = parents.get(target) else { break; };
+                target = next;
+            }
+            if !parents.contains_key(target) {
+                if let Some(name) = domains.get(target).cloned() {
+                    domains.insert(origin.clone(),name);
+                }
+            }
+        }
+        Self { document, db: columns, domains, attributes }
     }
     pub fn schemas(&self) -> &Value {
         self.document.at("components").at("schemas")
@@ -212,19 +248,21 @@ impl Contract {
         }
         spec
     }
-    pub fn domain(&mut self, s: &Value) {
-        let origin = s.s("origin");
-        if !origin.is_empty() {
-            for (name, column) in self.db.entries() {
-                if column.s("origin") == origin {
-                    self.domains.insert(origin.to_string(), name.clone());
-                    return;
-                }
-            }
-            panic!("unknown domain");
-        }
+    fn refined(&self, key: &str, raw: &Value) -> bool {
+        let s = self.resolve(raw);
+        matches!(s.s("type"), "integer" | "string" | "boolean")
+            && !raw.s("$ref").starts_with("./Gen/Db.openapi.yaml#")
+            && !self.domains.values().any(|n| n == key)
+            && ["minimum","maximum","minLength","maxLength","enum","not","pattern","format"]
+                .iter().any(|k| raw.has(k))
     }
     pub fn ty(&self, raw: &Value) -> String {
+        if let Some(key) = raw.s("$ref").strip_prefix("#/components/schemas/") {
+            let k = pointer(key);
+            if self.refined(&k, self.schemas().at(&k)) {
+                return model(&k);
+            }
+        }
         let v = self.resolve(raw);
         if let Some(name) = self.domains.get(v.s("origin")) {
             return name.clone();
@@ -254,16 +292,50 @@ impl Contract {
         )
     }
     pub fn models(&self, out: &mut String) {
-        for (_, domain) in &self.domains {
-            out.push_str(&format!(
-                "domain!({domain},{});\n",
-                base(self.db.at(domain))
-            ));
+        let session = self.domains.get("rwf_sessions.user_id").map(|v| v.as_str()).unwrap_or("String");
+        out.push_str(&format!("pub type SessionUser = {session};\n"));
+        for (origin, domain) in &self.domains {
+            let column = self.db.at(domain);
+            if column.s("origin") != origin { continue; }
+            let mut spec = column.copy();
+            if let Some(raw) = self.schemas().get(domain) {
+                spec = self.schema(raw);
+                assert_eq!(spec.s("origin"), origin, "{domain} collides with {origin}");
+            }
+            for (key, raw) in self.schemas().entries() {
+                if key != domain && raw.s("$ref").starts_with("./Gen/Db.openapi.yaml#") {
+                    let common = self.schema(raw);
+                    if common.s("origin") == origin {
+                        for (rule, value) in common.entries() {
+                            if rule == "description" { continue; }
+                            if spec.has(rule) {
+                                assert_eq!(spec.at(rule).encode(), value.encode(), "conflicting {rule} constraints on {origin}");
+                            } else {
+                                spec.put(rule, value.copy());
+                            }
+                        }
+                    }
+                }
+            }
+            out.push_str(&format!("domain!({domain},{},{:?});\n",base(column),spec.encode()));
         }
         for (key, raw) in self.schemas().entries() {
             let name = model(key);
             let schema = self.schema(raw);
-            if raw.s("type") == "object" {
+            if self.refined(&name, raw) {
+                out.push_str(&format!("domain!({name},{},{:?});\n",base(&schema),schema.encode()));
+                if let Some(target) = self.domains.get(schema.s("origin")) {
+                    out.push_str(&format!("impl Bind<{target}> for {name} {{}} impl Bind<{target}> for Option<{name}> {{}}\n"));
+                }
+                if let Some(Value::List(items)) = schema.get("enum") {
+                    for item in items {
+                        if let Ok(value) = item.text() {
+                            let method = model(value);
+                            out.push_str(&format!("impl {name} {{ pub fn {method}() -> Self {{ Self(String::from({value:?})) }} }}\n"));
+                        }
+                    }
+                }
+            } else if raw.s("type") == "object" {
                 out.push_str(&self.record(&name, raw));
             } else if !self.domains.values().any(|n| *n == name) {
                 out.push_str(&format!("pub type {name} = {};\n", self.ty(raw)));

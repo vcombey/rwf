@@ -3,22 +3,34 @@
 // The catalog supplies declarations. Rattle expands readers, domain-specific
 // bindings, statement signatures and JSON codecs from those declarations.
 macro_rules! domain {
-    ($name:ident, $base:ty) => {
+    ($name:ident, $base:ty, $spec:literal) => {
         pub struct $name($base);
+        impl $name {
+            pub fn new(value: $base) -> $crate::json::Parse<Self> {
+                let raw = $crate::json::parse(&value.encode())?;
+                $crate::schema::validate(&$crate::json::parse($spec)?, &raw)?;
+                Ok(Self(value))
+            }
+            pub fn into_inner(self) -> $base { self.0 }
+        }
+        impl Clone for $name {
+            fn clone(&self) -> Self { Self(self.0.clone()) }
+        }
         impl $crate::rwf::Read for $name {
-            fn read() -> Self { Self($crate::rwf::Read::read()) }
+            fn read() -> Self { Self::new($crate::rwf::Read::read()).expect("invalid domain value") }
         }
         impl $crate::rwf::Encode for $name {
             fn encode(&self) -> String { self.0.encode() }
         }
         impl $crate::json::Decode for $name {
             fn decode(value: &$crate::json::Value) -> $crate::json::Parse<Self> {
+                $crate::schema::validate(&$crate::json::parse($spec)?, value)?;
                 Ok(Self($crate::json::Decode::decode(value)?))
             }
         }
         impl $crate::rows::Column for $name {
             fn column(raw: Option<String>) -> $crate::rwf::Task<Self> {
-                Ok(Self($crate::rows::Column::column(raw)?))
+                Self::new($crate::rows::Column::column(raw)?).map_err(|_| $crate::rwf::Failure::Database)
             }
         }
         impl $crate::wire::Parameter for $name {

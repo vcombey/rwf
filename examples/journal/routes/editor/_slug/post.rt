@@ -14,8 +14,8 @@ pub fn action(user: SignedIn, slug: ArticleSlug, input: ArticleForm) -> Action<U
       WHERE slug = $5 AND author_id = $6
       RETURNING slug
     ",
-      input.title.trim().to_string(),
-      input.description.trim().to_string(),
+      ArticleFormTitle::new(input.title.trim().to_string()).map_err(|_| Failure::Database)?,
+      ArticleFormDescription::new(input.description.trim().to_string()).map_err(|_| Failure::Database)?,
       input.body,
       input.tags,
       slug,

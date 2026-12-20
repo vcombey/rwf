@@ -3,9 +3,9 @@ use crate::rwf::*;
 use crate::generated::*;
 use crate::components::social::{favorite, tags};
 
-fn page_link(link: &impl Fn(i32) -> (Url, Url), page: i32, label: &str) -> Html {
-    if page < 0 || page > 99999 { return html! {}; }
-    let (href, target) = link(page);
+fn page_link(link: &impl Fn(PageNumber) -> (Url, Url), page: i32, label: &str) -> Html {
+    let Ok(number) = PageNumber::new(page) else { return html! {}; };
+    let (href, target) = link(number);
     html! {
       <ui-pagination-item>
         <ui-pagination-link page={(page+1).to_string()}>
@@ -24,7 +24,7 @@ fn page_link(link: &impl Fn(i32) -> (Url, Url), page: i32, label: &str) -> Html 
     }
 }
 
-fn pagination(link: impl Fn(i32) -> (Url, Url), page: i32, more: bool) -> Html {
+fn pagination(link: impl Fn(PageNumber) -> (Url, Url), page: i32, more: bool) -> Html {
     if page == 0 && !more { return html! {}; }
     let count = page + if more { 2 } else { 1 };
     html! {
@@ -42,12 +42,12 @@ pub enum Source {
     Profile(Username, bool),
 }
 
-pub fn feed(user_id: Option<String>, source: Source, page: Option<i32>) -> Task<Html> {
+pub fn feed(user_id: Option<UserId>, source: Source, page: Option<PageNumber>) -> Task<Html> {
     let (author, favorites, tag, following) = match source {
         Source::Home(tag, following) => (None, false, tag, following),
         Source::Profile(name, favorites) => (Some(name), favorites, None, false),
     };
-    let index = page.unwrap_or(0);
+    let index = page.map(|v| v.into_inner()).unwrap_or(0);
     let tag = tag.unwrap_or_default();
     let mut rows = sql!(feed_items, "
       SELECT
@@ -83,8 +83,8 @@ pub fn feed(user_id: Option<String>, source: Source, page: Option<i32>) -> Task<
       LIMIT 11 OFFSET $6::int
     ", author, favorites, tag, following, user_id, index*10)?;
     let tag = if tag.is_empty() { None } else { Some(tag) };
-    let feed = if following { Some(String::from("following")) } else { None };
-    let link = |page: i32| match &author {
+    let feed = if following { Some(FeedFilter::following()) } else { None };
+    let link = |page: PageNumber| match &author {
         Some(name) if favorites => (
             url!(/profile/{name}/favorites?{page}),
             url!(/profile/{name}/feed?{page}&{favorites}),

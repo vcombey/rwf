@@ -1,6 +1,7 @@
 #![dialect(Rust)]
 
 use std::fmt::Write;
+use crate::generated::SessionUser;
 use crate::wire::{Parameter,frame};
 
 pub enum Failure { Missing, Database, Invalid(String, String), Field(String, String, String) }
@@ -8,11 +9,11 @@ pub type Task<T> = Result<T, Failure>;
 pub type Action<R> = Task<R>;
 
 pub struct Context {
-    pub user: Option<String>,
+    pub user: Option<SessionUser>,
     pub locale: String,
 }
-pub struct Visitor { pub user: Option<String> }
-pub struct SignedIn { pub id: String, pub context: Context }
+pub struct Visitor { pub user: Option<SessionUser> }
+pub struct SignedIn { pub id: SessionUser, pub context: Context }
 
 pub struct Html(pub String);
 pub struct Url(pub String);
@@ -24,7 +25,7 @@ impl Url {
         self.0.push_str(&segment(value));
     }
 }
-pub enum Redirect { To(Url), SignIn(String, Url), SignOut(Url) }
+pub enum Redirect { To(Url), SignIn(SessionUser, Url), SignOut(Url) }
 
 pub fn segment(value: &str) -> String {
     let mut path = String::new();
@@ -39,7 +40,7 @@ pub fn segment(value: &str) -> String {
 
 pub use crate::encoding::{quote,Encode};
 
-// One request per process. Only the trusted adapter writes these frames.
+// Watch keys belong to the current action, including nested MCP invocations.
 pub fn watch(table: &str) {
     crate::channel::emit(format!("WATCH\t{table}\t*"));
 }

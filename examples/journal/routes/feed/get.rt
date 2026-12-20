@@ -3,7 +3,7 @@ use crate::rwf::*;
 use crate::components::feed::{feed as render_feed, Source};
 use crate::generated::*;
 
-pub fn action(ctx: Visitor, tag: Option<String>, feed: Option<String>, page: Option<i32>) -> Action<FeedResponse> {
+pub fn action(ctx: Visitor, tag: Option<String>, feed: Option<FeedFilter>, page: Option<PageNumber>) -> Action<FeedResponse> {
     let following = feed.is_some() && ctx.user.is_some();
     crate::refresh::home(&ctx.user, following, &tag, false);
     let posts = render_feed(ctx.user, Source::Home(tag, following), page)?;

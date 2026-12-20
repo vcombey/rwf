@@ -3,7 +3,7 @@ use crate::rwf::*;
 use crate::components::feed::{feed as render_feed, Source};
 use crate::generated::*;
 
-pub fn action(ctx: Visitor, tag: Option<String>, feed: Option<String>, page: Option<i32>) -> Action<HomeResponse> {
+pub fn action(ctx: Visitor, tag: Option<String>, feed: Option<FeedFilter>, page: Option<PageNumber>) -> Action<HomeResponse> {
     let signed = ctx.user.is_some();
     let following = feed.is_some() && signed;
     crate::refresh::home(&ctx.user, following, &tag, true);
@@ -25,7 +25,7 @@ pub fn action(ctx: Visitor, tag: Option<String>, feed: Option<String>, page: Opt
     for row in popular { labels.push(row.label); }
     let subscriptions = if signed {
         html! {
-          <ui-button><a data-slot="button" href={url!(/?feed={"following"})}>{"Following"}</a></ui-button>
+          <ui-button><a data-slot="button" href={url!(/?feed={FeedFilter::following()})}>{"Following"}</a></ui-button>
         }
     } else { html! {} };
     Ok(HomeResponse::Status200(html! {

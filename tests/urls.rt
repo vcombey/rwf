@@ -1,11 +1,18 @@
 fn main() {
+    assert!(generated::NewPassword::new("x".to_string()).is_err());
+    assert!(generated::NewPassword::new("abcdefgh".to_string()).is_ok());
+    assert!(generated::ArticleSlug::new("..".to_string()).is_err());
+    assert!(generated::ArticleCommentId::new(0).is_err());
+    assert!(generated::PageNumber::new(100000).is_err());
+    assert!(generated::PageNumber::new(99999).is_ok());
+    assert!(generated::FeedFilter::new("unknown".to_string()).is_err());
     let slug = generated::read_json_ArticleSlug(r#""a/b ?#é%""#).unwrap();
     let comment = generated::read_json_CommentId("42").unwrap();
     let tag = String::from("a&b=é /?#%");
-    let feed: Option<String> = None;
-    let page = 2;
+    let feed: Option<generated::FeedFilter> = None;
+    let page = generated::PageNumber::new(2).unwrap();
     println!("{}", url!(/article/{slug}/comments/{comment}).0);
     println!("{}", url!(/?{tag}&{feed}&{page}).0);
     println!("{}", url!(/?{feed}).0);
-    println!("{}", url!(/?feed={"following"}).0);
+    println!("{}", url!(/?feed={generated::FeedFilter::following()}).0);
 }

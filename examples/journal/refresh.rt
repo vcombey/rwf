@@ -1,8 +1,9 @@
 #![dialect(Rust)]
 
+use crate::generated::UserId;
 use crate::rwf::{watch, watch_key};
 
-pub fn home(viewer: &Option<String>, following: bool, tag: &Option<String>, popular: bool) {
+pub fn home(viewer: &Option<UserId>, following: bool, tag: &Option<String>, popular: bool) {
     watch("users");
     watch("article_favorites");
     if following {
@@ -17,20 +18,20 @@ pub fn home(viewer: &Option<String>, following: bool, tag: &Option<String>, popu
     }
 }
 
-pub fn article(slug: &str, id: &str, author: &str, viewer: &Option<String>) {
+pub fn article(slug: &str, id: &str, author: &str, viewer: &Option<UserId>) {
     watch_key("articles", "slug", slug);
     watch_key("article_comments", "article", id);
     watch_key("users", "id", author);
     watch_key("article_favorites", "article", id);
     if let Some(user) = viewer {
-        watch_key("follows", "pair", &format!("{user}/{author}"));
+        watch_key("follows", "pair", &format!("{}/{author}",user.to_string()));
     }
 }
 
-pub fn profile(viewer: &Option<String>, id: &str, favorites: bool) {
+pub fn profile(viewer: &Option<UserId>, id: &str, favorites: bool) {
     watch("article_favorites");
     if let Some(user) = viewer {
-        watch_key("follows", "pair", &format!("{user}/{id}"));
+        watch_key("follows", "pair", &format!("{}/{id}",user.to_string()));
     }
     if favorites {
         watch("users");

@@ -46,15 +46,16 @@ pub fn scan(
             .prepare(sql)
             .unwrap_or_else(|why| panic!("{path}:{line} {name}: {why}"));
         let signature = postgres::signature(db, &desc).unwrap();
-        let count = cardinality::infer(db, sql, &desc)
+        let analysis = cardinality::infer(db, sql, &desc, c)
             .unwrap_or_else(|why| panic!("{path}:{line} {name}: cannot infer cardinality: {why}"));
         let mut cols = Vec::new();
         let mut fields = Vec::new();
         let mut params = Vec::new();
         for (i, t) in desc.params.iter().enumerate() {
-            params.push(format!("p{i}:{}", sql_type(*t)));
+            let target = analysis.inputs[i].as_deref().unwrap_or_else(|| sql_type(*t));
+            params.push(format!("p{i}:{target}"));
         }
-        for f in &desc.fields {
+        for (index,f) in desc.fields.iter().enumerate() {
             let k = checked(&f.name);
             let (origin, nullable) = postgres::origin(db, f).unwrap();
             let mut ty = c
@@ -62,7 +63,7 @@ pub fn scan(
                 .get(&origin)
                 .cloned()
                 .unwrap_or_else(|| sql_type(f.oid).to_string());
-            if nullable {
+            if nullable || analysis.nullable.get(index) == Some(&true) {
                 ty = format!("Option<{ty}>");
             }
             if !projection.is_empty() {
@@ -93,7 +94,7 @@ pub fn scan(
             );
             checked(projection).to_string()
         };
-        let (mode, collect, result) = match count {
+        let (mode, collect, result) = match analysis.count {
             postgres::Cardinality::ExactlyOne => ("ExactlyOne", "required", row.clone()),
             postgres::Cardinality::AtMostOne => ("AtMostOne", "required", row.clone()),
             postgres::Cardinality::Many => ("Many", "many", format!("Vec<{row}>")),

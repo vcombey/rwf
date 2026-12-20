@@ -7,7 +7,7 @@ pub fn action(user: SignedIn, slug: ArticleSlug, form: UpdateArticleView) -> Act
       SELECT title, description, body, tags FROM articles WHERE slug = $1 AND author_id = $2
     ", slug, user.id)?;
     Ok(EditArticleResponse::Status200(crate::components::editor::editor(
-        url!(/editor/{slug}), "Edit article", &form.title.unwrap_or(a.title),
-        &form.description.unwrap_or(a.description), &form.body.unwrap_or(a.body), &form.tags.unwrap_or(a.tags.join(","))
+        url!(/editor/{slug}), "Edit article", &form.title.unwrap_or(a.title.into_inner()),
+        &form.description.unwrap_or(a.description.into_inner()), &form.body.unwrap_or(a.body.into_inner()), &form.tags.unwrap_or(a.tags.join(","))
     )))
 }

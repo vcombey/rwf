@@ -3,6 +3,6 @@ use crate::rwf::*;
 use crate::components::profile::{profile, Tab};
 use crate::generated::*;
 
-pub fn action(ctx: Context, username: Username, page: Option<i32>) -> Action<ProfileResponse> {
+pub fn action(ctx: Context, username: Username, page: Option<PageNumber>) -> Action<ProfileResponse> {
     Ok(ProfileResponse::Status200(profile(ctx, username, page, Tab::Published)?))
 }

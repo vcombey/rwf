@@ -19,7 +19,7 @@ pub fn action(user: SignedIn, input: SettingsForm) -> Action<SaveSettingsRespons
         )
       RETURNING username
     ",
-      input.username.trim().to_string(),
+      AccountUsername::new(input.username.trim().to_string()).map_err(|_| Failure::Database)?,
       input.email,
       input.bio.map(|bio| bio.trim().to_string()),
       input.image.map(|link| link.trim().to_string()),

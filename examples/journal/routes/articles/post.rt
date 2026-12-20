@@ -8,9 +8,9 @@ pub fn action<F: RedirectOrJson<PublishedArticle>>(user: SignedIn, input: Articl
       VALUES (journal_slug($1), $2, $1, $3, $4, journal_tags(coalesce($5, '')))
       RETURNING slug
     ",
-      input.title.trim().to_string(),
+      ArticleFormTitle::new(input.title.trim().to_string()).map_err(|_| Failure::Database)?,
       user.id,
-      input.description.trim().to_string(),
+      ArticleFormDescription::new(input.description.trim().to_string()).map_err(|_| Failure::Database)?,
       input.body,
       input.tags
     )?;

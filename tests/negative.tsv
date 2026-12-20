@@ -1,6 +1,6 @@
 deleteComment	DeleteCommentResponse::Status204	CommentResponse::Status204	CommentResponse
 deleteComment	user: SignedIn	user: Context	Context
-deleteComment	comment, user.id, slug	slug, user.id, slug	i32
+deleteComment	comment, user.id, slug	slug, user.id, slug	ArticleCommentId
 deleteComment	Status204	Status201	Status201
 article	Status200(body)	Status200(html! {})	Html
 article	let a = sql!(load_article,	let a: Vec<LoadArticleRow> = sql!(load_article,	LoadArticleRow
@@ -25,3 +25,10 @@ deleteArticle	F::select((), |_| url!(/))	url!(/)	Output
 createArticle	F::select(row, |a| url!(/article/{a.slug}))	row	associated type
 login	Action<LoginResponse>	Option<LoginResponse>	Option
 searchArticles	as ArticleHit	as ArticleDetails	ArticleDetails
+createArticle	let row =	let wrong: ArticleFormTitle = input.body; let row =	ArticleFormTitle
+login	let account =	let short: NewPassword = String::from("x"); let account =	NewPassword
+article	url!(/login)	url!(/?page={100000})	PageNumber
+article	url!(/login)	url!(/?feed={"unknown"})	FeedFilter
+deleteComment	Ok(DeleteCommentResponse	let invalid: UserId = slug; Ok(DeleteCommentResponse	UserId
+createArticle	input.body,	input.title,	ArticleBody
+deleteComment	comment, user.id, slug	comment, slug, slug	UserId

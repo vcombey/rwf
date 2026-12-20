@@ -16,6 +16,9 @@ fn bindings(id: String) -> Task<()> {
     let _: Vec<SeriesRow> = sql!(series, "SELECT generate_series(1,3) AS n")?;
     let _: Vec<WideRow> = sql!(wide, "DELETE FROM articles WHERE author_id=$1 RETURNING id", id)?;
     let _: Vec<BatchRow> = sql!(batch, "INSERT INTO follows VALUES ($1,$2), ($2,$1) RETURNING follower", id, id)?;
+    let joined = sql!(join_null, "SELECT a.slug, NULL::integer AS n FROM users u LEFT JOIN articles a ON a.author_id=u.id LIMIT 1")?;
+    let _: Option<String> = joined.slug;
+    let _: Option<i32> = joined.n;
     Ok(())
 }
 

@@ -195,11 +195,12 @@ fn layout(file: &str, files: &Strings, initial: &str) -> String {
     expr
 }
 
-fn ty(c: &Contract, p: &Param) -> String {
-    c.domains
-        .get(p.schema.s("origin"))
-        .cloned()
-        .unwrap_or_else(|| p.ty.clone())
+fn ty(_c: &Contract, p: &Param) -> String { p.ty.clone() }
+fn url_type(t: &str) -> String {
+    match t {
+        "String" | "bool" | "i32" | "u32" => t.to_string(),
+        _ => format!("$crate::generated::{t}"),
+    }
 }
 fn url(c: &Contract, r: &Route) -> String {
     let mut pattern = r.path.clone();
@@ -217,11 +218,7 @@ fn url(c: &Contract, r: &Route) -> String {
             .unwrap();
         let k = &p.name;
         let t = ty(c, p);
-        let full = if c.domains.contains_key(p.schema.s("origin")) {
-            format!("$crate::generated::{t}")
-        } else {
-            t
-        };
+        let full = url_type(&t);
         pattern = pattern.replace(key, &format!("{{$p_{k}:expr}}"));
         template = template.replace(key, "{}");
         args.push_str(&format!(
@@ -233,7 +230,7 @@ fn url(c: &Contract, r: &Route) -> String {
             continue;
         }
         let k = &p.name;
-        let t = ty(c, p);
+        let t = url_type(&ty(c, p));
         if p.required {
             pattern.push(if required { '&' } else { '?' });
             pattern.push_str(&format!("{k}={{$q_{k}:expr}}"));
@@ -577,7 +574,7 @@ pub fn emit(
         arms.push_str(&format!("\"@mcp\"=>{{let mut tools=Vec::new();for t in crate::mcp::tools(){{tools.push(t.spec());}} crate::rpc::dispatch(tools,{server:?});}},"));
     }
     out.push_str(&format!("pub const MCP:bool={}; pub fn routes()->Vec<crate::host::Route>{{use crate::host::Route;vec![{registry}]}}\n",files.contains_key("mcp.rt")));
-    out.push_str("pub fn dispatch(){let name=line();let user:Option<String>=Read::read();let fragment=bool::read();let json=bool::read();let ctx=Context{user,locale:line()};let locale=ctx.locale.clone();let signed=ctx.user.is_some();match name.as_str(){");
+    out.push_str("pub fn dispatch(){let name=line();let user:Option<SessionUser>=Read::read();let fragment=bool::read();let json=bool::read();let ctx=Context{user,locale:line()};let locale=ctx.locale.clone();let signed=ctx.user.is_some();match name.as_str(){");
     out.push_str(&arms);
     out.push_str("_=>reply(404,\"error\",String::new())}}\n");
     let mut result = String::from("macro_rules! url {\n");

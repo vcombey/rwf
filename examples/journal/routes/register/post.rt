@@ -3,13 +3,13 @@ use crate::rwf::*;
 use crate::generated::*;
 
 pub fn action(_ctx: Context, input: Registration) -> Action<RegisterResponse> {
-    let hash = hash_password(&input.password)?;
+    let hash = UserPasswordHash::new(hash_password(&input.password)?).map_err(|_| Failure::Database)?;
     let account = sql!(new_account, "
       INSERT INTO users (username, email, password_hash)
       VALUES ($1, lower(trim($2)), $3)
       ON CONFLICT DO NOTHING
       RETURNING id
-    ", input.username.trim().to_string(), input.email, hash).optional()?;
+    ", AccountUsername::new(input.username.trim().to_string()).map_err(|_| Failure::Database)?, input.email, hash).optional()?;
     match account {
         Some(row) => Ok(RegisterResponse::Status303(Redirect::SignIn(row.id,url!(/)))),
         None => Err(RegisterField::Email.reject("email_taken", msg_email_taken(&_ctx.locale))),

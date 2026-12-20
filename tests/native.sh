@@ -14,13 +14,14 @@ cd "$tmp/app"
 reject() {
     local file=${3:-openapi.input.json}
     cp "$file" original
-    jq -c "$1" original >"$file"
+    jq -c "$1" original >updated
+    mv updated "$file"
     if "$generator" >log 2>&1 || ! grep -Fq "$2" log; then
         cat log >&2
         echo "Expected rejection for $1" >&2
         exit 1
     fi
-    cp original "$file"
+    mv original "$file"
 }
 reject '.paths["/"].get["x-rwf-access"]="signed"' 'use security and operationId'
 reject '.paths["/"].get["x-rwf-response-type"]="Page"' 'use security and operationId'
@@ -33,6 +34,9 @@ reject '.["routes/articles/post.rt"] |= sub("RETURNING slug";"RETURNING title AS
 echo 'PASS native OpenAPI and TypedSQL rejections'
 "$generator"
 bash "$root/tools/assets.sh" "$PWD/static" "$journal"
+grep -q 'pub type SessionUser = UserId;' generated.rt
+grep -q 'p0:ArticleCommentId,p1:UserId,p2:ArticleSlug' generated.rt
+grep -q 'p0:ArticleTitle,p1:UserId,p2:ArticleDescription,p3:ArticleBody' generated.rt
 bash "$tests/compile.sh" journal
 bash "$tests/native_host.sh" ./journal
 

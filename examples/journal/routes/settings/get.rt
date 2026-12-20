@@ -14,10 +14,10 @@ pub fn action(user: SignedIn, form: SaveSettingsView) -> Action<SettingsResponse
         <h1 class="text-3xl font-semibold">{msg_settings(locale)}</h1>
         <form method="post" action={url!(/settings)} data-rwf-form-error="journal-form-error">
           <section class="grid gap-4">
-            @{account_field("settings","image",&msg_profile_image(locale),&form.image.unwrap_or(row.image.unwrap_or_default()),url!(/settings))}
+            @{account_field("settings","image",&msg_profile_image(locale),&form.image.unwrap_or(row.image.map(|v| v.into_inner()).unwrap_or_default()),url!(/settings))}
             @{account_field("settings","username",&msg_username_label(locale),&form.username.unwrap_or(row.username.to_string()),url!(/settings))}
-            @{textarea("settings","bio",&msg_bio_label(locale),&form.bio.unwrap_or(row.bio.unwrap_or_default()),"4")}
-            @{account_field("settings","email",&msg_email_label(locale),&form.email.unwrap_or(row.email),url!(/settings))}
+            @{textarea("settings","bio",&msg_bio_label(locale),&form.bio.unwrap_or(row.bio.map(|v| v.into_inner()).unwrap_or_default()),"4")}
+            @{account_field("settings","email",&msg_email_label(locale),&form.email.unwrap_or(row.email.into_inner()),url!(/settings))}
             @{password("settings",locale)}
             @{submit(&msg_save_settings(locale))}
           </section>

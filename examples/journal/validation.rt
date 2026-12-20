@@ -1,5 +1,6 @@
 #![dialect(Rust)]
 use crate::rwf::*;
+use crate::generated::*;
 
 pub fn validate(ctx: &Context, operation: &str, name: &str, value: &str) -> Task<Option<String>> {
     let owner = if operation == "saveSettings" { ctx.user.clone() } else { None };
@@ -9,6 +10,7 @@ pub fn validate(ctx: &Context, operation: &str, name: &str, value: &str) -> Task
             if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
                 Some(String::from("username_invalid"))
             } else {
+                let trimmed = Username::new(trimmed).map_err(|_| Failure::Database)?;
                 let conflict = sql!(username_owner, "
                   SELECT id FROM users WHERE username = $1 AND id IS DISTINCT FROM $2::uuid LIMIT 1
                 ", trimmed, owner).optional()?;

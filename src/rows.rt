@@ -32,6 +32,7 @@ macro_rules! integer {
     }
 }
 integer!(i32);
+integer!(u32);
 integer!(i64);
 
 impl<T: Column> Column for Option<T> {

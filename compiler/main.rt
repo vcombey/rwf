@@ -16,7 +16,8 @@ use std::fs;
 
 type Strings = BTreeMap<String, String>;
 fn load(path: &str) -> Value {
-    parse(&fs::read_to_string(path).unwrap()).unwrap()
+    let raw = fs::read_to_string(path).unwrap();
+    parse(&raw).unwrap_or_else(|why| panic!("{path}: invalid generator input ({why}, {} bytes)", raw.len()))
 }
 fn write(name: &str, data: &str) {
     fs::write(name, data.as_bytes()).unwrap();
@@ -49,20 +50,13 @@ fn main() {
     let mut db = if document.encode().contains("./Gen/Db.openapi.yaml#") {
         Some(postgres::open().expect("database schema references require PostgreSQL"))
     } else { None };
-    let mut contract = Contract::new(document, db.as_mut());
+    let contract = Contract::new(document, db.as_mut());
     let mut code = String::from("#![dialect(Rust)]\nuse crate::rwf::*;\n");
     let mut names = Strings::new();
     let runtime = fs::read_to_string("modules.txt").unwrap();
     let mut files = Strings::new();
     let mut statements = Strings::new();
     let routes = routes::discover(&contract, &source);
-    for route in &routes {
-        for p in &route.params {
-            if p.kind == "path" {
-                contract.domain(&p.schema);
-            }
-        }
-    }
     contract.models(&mut code);
     let mut index = 0;
     for (path, text) in source.object().unwrap() {
