@@ -1,0 +1,37 @@
+site/assets/guide-syntax.mjs
+  s_323bf4acccd724::t_9df8b5a10d7bf6 1-57
+site/assets/landing.css
+  s_323bf4acccd724::t_f0e84098f598d7 1-1137
+site/assets/landing.mjs
+  s_323bf4acccd724::t_15c87b5b6f7848 1-492
+site/assets/site.css
+  s_323bf4acccd724::t_0bebfcf60528af 108-112,121,127,156,159,161-162,164-165
+site/assets/site.js
+  s_323bf4acccd724::t_6120d019b6a4a5 56,76-80
+site/build.sh
+  s_323bf4acccd724::t_9f2c770c37d8cd 12-28
+site/check.sh
+  s_323bf4acccd724::t_6ba821543573b6 9-20,22
+site/pages.jq
+  s_323bf4acccd724::t_7bff70ea36c0f6 33-38,42-43,47
+site/templates/document.html
+  s_323bf4acccd724::t_c3395b2ac680a1 2
+site/templates/index.html
+  s_323bf4acccd724::t_805e7f9f71ad27 1-19,21-86,88-363
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "553be0fad98ced6bd9f0ac4a6d85ad56805f86b9",
+  "prompts": {},
+  "sessions": {
+    "s_323bf4acccd724": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28db6-cb53-7a63-a974-de9257774f77",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    }
+  }
+}
