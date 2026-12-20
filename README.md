@@ -105,6 +105,7 @@ Use a fresh output directory for each build. Pass `--app DIR` to choose an appli
 
 - [compiler](compiler) generates the routing, bindings and types. [src](src), [host](host) and [native](native) implement the framework, HTTP server and PostgreSQL protocol in Rattle.
 - [browser](browser) contains browser modules. Downloads are [pinned by checksum](tools/archives.json).
+- Run `bash tests/openapi.sh` for the [OpenAPI compatibility corpus](tests/openapi/README.md). It covers selected GitHub operations and Stripe data models, including inline records, typed dictionaries and nullable payloads.
 - Run `bash tests/cli.sh` and `bash tests/formatting.sh` for the launcher and formatter. See [Journal](examples/journal/README.md) for database and browser tests.
 - Build the bilingual site with `bash site/build.sh`, then run `bash site/check.sh`. The default path is `/rwf/`. Set `PAGES_BASE_PATH=''` for a root deployment. The site reads examples directly from the source tree.
 

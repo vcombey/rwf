@@ -2,7 +2,7 @@
 
 The numbers below identify the 55 items in the 20 December 2026 design review.
 This file records the public contract, each Rattle-specific choice and its cost.
-A test path names the regression check. The review contains 39 implemented changes, 11 retained choices, a cardinality check and four deferred items. The limits below are part of the contract.
+A test path names the regression check. The review contains 39 implemented changes, 11 retained choices, a cardinality check and four initially deferred items. The first compatibility corpus now covers item 31. The limits below are part of the contract.
 
 ## Application structure
 
@@ -66,6 +66,15 @@ A test path names the regression check. The review contains 39 implemented chang
 | 29 | Exact statuses, classes and default. | An operation-specific status constructor checks the range and excludes more specific responses. Dynamic statuses support a single representation. The redirect Location belongs to Redirect. Reserved transport headers cannot be overridden. See `tests/contracts.sh`. |
 | 30 | Nullable values in JSON objects. | A required nullable value is `Nullable<T>`. `Option<Nullable<T>>` distinguishes omission, null and a concrete value. Omission is decided before encoding. Both scalar/null type orders and integer ranges are covered in `tests/native_json.rt`. |
 
+### 31. Compatibility against real operations
+
+The [versioned corpus](tests/openapi/README.md) projects GitHub 3.1 and Stripe 3.0 descriptions with pinned input digests. The regression suite generates and compiles eleven GitHub operations, replays twenty-two local requests and runs six Stripe schema codecs. CI runs the test executables with networking disabled. The corpus covers selected operations. It cannot establish full OpenAPI conformance.
+
+- Keep wire identifiers separate from Rattle symbols. `rate-limit/get` survives in logs and the public document. `type_` in a generated record still encodes as `type`. Reject collisions instead of silently replacing a route or field.
+- Keep anonymous objects local to generated code. Inline inputs and nested response records get names derived from the operation or containing model. Typed dictionaries use an ordered map with recursively validated values. A mixed record and dictionary would require an extra field to preserve unknown keys, so generation rejects that combination.
+- Represent an optional JSON body independently of its nullability. Combine open `allOf` records only where the resulting record preserves every branch constraint. Reject conflicting fields, closed branches, ambiguous unions and unsupported authentication. The Stripe fixture exercises data types without granting public access to protected operations.
+- `tests/openapi.sh` checks both accepted and rejected contracts. The [corpus notes](tests/openapi/README.md#boundaries) list unsupported cases and how to add an operation.
+
 ## Generation and development
 
 - **07–08.** `compiler/source.rt` identifies public functions, macro definitions and real SQL and HTML invocations. Diagnostics use source paths and line and column numbers. The formatter requests these positions from the verified generator when `RATTLE_ROOT` is set. It converts byte offsets to UTF-16 for Chromium. Without a Linux workspace a standalone scanner keeps the editor usable. Run `tests/formatting.sh` in both environments. `tests/native.sh` covers schema vs column identity, generated response type collisions, duplicate module paths and a PostgreSQL diagnostic.
@@ -96,7 +105,6 @@ These are measurements on one isolated Linux x86-64 preview environment. They ar
 
 ## Deferred scope
 
-- **31.** The preview supports a subset of OpenAPI. Expand it against a compatibility corpus as real operations require it.
 - **41.** Keep the preview on isolated Linux x86-64 and local PostgreSQL. This is not a production deployment profile.
 - **47.** Use Rattle revision `3237c1496bb7566637d2bacf51c67d8c984d4e56`. Package distribution and a general static exporter are separate projects.
 - **48.** The server, PostgreSQL driver and generator run in Rattle. Shell, jq, a YAML reader, Bazel and a browser for formatting remain build tools. Browser code remains JavaScript. Do not add a second application runtime.

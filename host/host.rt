@@ -8,6 +8,7 @@ pub struct Route {
     pub html: bool,
     pub api: bool,
     pub negotiate: bool,
+    pub optional_json: bool,
     pub media: &'static [&'static str],
     pub pages: &'static [&'static str],
     pub preview: bool,
@@ -378,7 +379,8 @@ async fn run(
         && r.media.contains(&form_type)
         && r.schema.contains("\"properties\":{}");
     let form = media == form_type || empty_form;
-    if !r.media.is_empty() && !r.media.contains(&media) && !empty_form {
+    let omitted = r.optional_json && media.is_empty() && body.is_empty();
+    if !r.media.is_empty() && !r.media.contains(&media) && !empty_form && !omitted {
         return Ok(Response::new(415));
     }
     let mut a = Action::new(r.name, &user, hx && r.html, api, locale, h);

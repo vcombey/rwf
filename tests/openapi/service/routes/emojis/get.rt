@@ -1,0 +1,9 @@
+#![dialect(Rust)]
+use crate::rwf::*;
+use crate::generated::*;
+
+pub async fn action(_: Config) -> Action<EmojisGetResponse> {
+    let mut icons = Dictionary::new();
+    icons.insert("wave".to_string(), "https://example.org/wave.png".to_string());
+    Ok(EmojisGetResponse::Status200(icons))
+}

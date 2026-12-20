@@ -21,7 +21,23 @@ pub fn title(s: &str) -> String {
     }
     out
 }
+// Preserve the JSON key in both codecs. Only the Rattle field needs escaping.
+fn field_name(key: &str) -> String {
+    match checked(key) {
+        "as" | "async" | "await" | "break" | "const" | "continue" | "crate" | "dyn" |
+        "else" | "enum" | "extern" | "false" | "fn" | "for" | "if" | "impl" | "in" |
+        "let" | "loop" | "match" | "mod" | "move" | "mut" | "pub" | "ref" | "return" |
+        "self" | "Self" | "static" | "struct" | "super" | "trait" | "true" | "type" |
+        "unsafe" | "use" | "where" | "while" => format!("{key}_"),
+        _ => key.to_string(),
+    }
+}
+
 pub fn model(s: &str) -> String {
+    if s.contains('-') && s.starts_with(|c:char|c.is_ascii_alphabetic())
+        && s.bytes().all(|c|c.is_ascii_alphanumeric() || c==b'-' || c==b'_') {
+        return title(&s.replace("-","_"));
+    }
     if !s.is_empty()
         && s.bytes()
             .enumerate()
@@ -219,8 +235,101 @@ impl Contract {
     pub fn resolve(&self, v: &Value) -> Value {
         self.resolve_at(v, 0)
     }
+    // A union of fields represents the intersection of open records only.
+    // A closed branch would forbid fields contributed by another branch.
+    fn compose_records(&self, raw: &Value) -> Value {
+        let mut fields = Value::map();
+        let mut required = Vec::new();
+        let mut object = Value::map();
+        for (k, v) in raw.entries() {
+            match k.as_str() {
+                "allOf" => continue,
+                "type" if v.text() == Ok("object") => continue,
+                "title" | "description" | "readOnly" | "writeOnly" | "deprecated" | "example" | "examples" => {}
+                _ if k.starts_with("x-") => {}
+                _ => panic!("unsupported allOf sibling {k}"),
+            }
+            object.put(k, v.copy());
+        }
+        for item in raw.at("allOf").items() {
+            let part = self.resolve(item);
+            assert!(part.s("type") == "object", "allOf requires open object branches");
+            for (key, _) in part.entries() {
+                match key.as_str() {
+                    "properties" | "type" | "required" | "description" | "title" | "deprecated" | "example" | "examples" => {}
+                    "additionalProperties" if part.yes(key) => {}
+                    _ if key.starts_with("x-") => {}
+                    _ => panic!("unsupported allOf branch constraint {key}"),
+                }
+            }
+            for (key, field) in part.at("properties").object().expect("allOf requires declared properties") {
+                if let Some(previous) = fields.get(key) {
+                    assert_eq!(previous.encode(), field.encode(), "conflicting allOf field {key}");
+                }
+                fields.put(key, field.copy());
+            }
+            for key in part.at("required").items() {
+                let key = key.text().expect("required field name").to_string();
+                if !required.contains(&key) { required.push(key); }
+            }
+        }
+        object.put("type", Value::Text("object".to_string()));
+        object.put("properties", fields);
+        object.put("required", Value::List(required.into_iter().map(Value::Text).collect()));
+        object
+    }
+
+    // Keep the chosen branch's reference for type generation. In 3.0
+    // nullable on a wrapper without its own type has no effect.
+    fn branch<'a>(&self, raw: &'a Value) -> (&'a Value, bool) {
+        if raw.at("allOf").items().len() > 1 { return (raw, false); }
+        for keyword in ["anyOf", "oneOf", "allOf"] {
+            if !raw.has(keyword) { continue; }
+            for (key, _) in raw.entries() {
+                let annotation = matches!(key.as_str(), "title" | "description" | "deprecated" |
+                    "nullable" | "readOnly" | "writeOnly" | "example" | "examples");
+                assert!(key == keyword || annotation || key.starts_with("x-"),
+                    "unsupported sibling {key} of {keyword}");
+            }
+            let branches = raw.at(keyword).items();
+            let nulls = branches.iter().filter(|v| v.s("type") == "null" && v.entries().len() == 1).count();
+            let nullable = branches.len() == 2 && nulls == 1 && keyword != "allOf"
+                && !self.document.s("openapi").starts_with("3.0");
+            assert!(branches.len() == 1 || nullable, "unsupported schema keyword {keyword} in {}",raw.encode());
+            let branch = branches.iter().find(|v| v.s("type") != "null").expect("null-only schema");
+            return (branch, nullable);
+        }
+        (raw, false)
+    }
     fn normalized_type(&self, raw: &Value) -> Value {
         let mut spec = self.resolve(raw);
+        for depth in 0..32 {
+            if !spec.has("anyOf") && !spec.has("oneOf") && !spec.has("allOf") { break; }
+            assert!(depth<31,"recursive JSON schema");
+            if spec.at("allOf").items().len() > 1 {
+                spec = self.compose_records(&spec);
+                break;
+            }
+            let (branch,nullable)=self.branch(&spec);
+            let mut inner = self.resolve(branch);
+            for (key, value) in spec.entries() {
+                if !matches!(key.as_str(),"anyOf" | "oneOf" | "allOf" | "nullable") {
+                    inner.put(key, value.copy());
+                }
+            }
+            if nullable {
+                assert!(!inner.has("oneOf") && !inner.has("anyOf") && !inner.has("allOf") &&
+                    (!spec.has("oneOf") || (!inner.yes("nullable") && inner.at("type").items().is_empty())),
+                    "ambiguous nullable union");
+                inner.put("nullable",Value::Bool(true));
+                if let Value::List(values)=inner.at("enum") {
+                    let mut items:Vec<_>=values.iter().map(|v|v.copy()).collect();
+                    items.push(Value::Null);
+                    inner.put("enum",Value::List(items));
+                }
+            }
+            spec=inner;
+        }
         if let Value::List(types) = spec.at("type") {
             assert!(types.len()==2 && types.iter().any(|v| v.text()==Ok("null")),
                 "unsupported union {}",raw.encode());
@@ -249,8 +358,28 @@ impl Contract {
         match spec.s("type") {
             "object" => {
                 let mut fields = Value::map();
-                for (key, field) in spec.at("properties").object().unwrap() {
+                if spec.has("properties") {
+                    spec.at("properties").object().expect("object properties must be a map");
+                }
+                if spec.has("additionalProperties") {
+                    assert!(matches!(spec.at("additionalProperties"),Value::Map(_) | Value::Bool(_)),
+                        "invalid additionalProperties");
+                }
+                if let Value::Map(_) = spec.at("additionalProperties") {
+                    assert!(spec.at("properties").entries().is_empty() && spec.at("required").items().is_empty(),
+                        "cannot mix fixed fields with typed additionalProperties");
+                    let item=self.expand(spec.at("additionalProperties"),depth+1);
+                    spec.put("additionalProperties",item);
+                } else {
+                    assert!(spec.has("properties") || matches!(spec.at("additionalProperties"),Value::Bool(false)),
+                        "untyped object requires properties or typed additionalProperties");
+                }
+                for (key, field) in spec.at("properties").entries() {
                     fields.put(checked(key), self.expand(field, depth + 1));
+                }
+                for key in spec.at("required").items() {
+                    let key = key.text().expect("required field name");
+                    assert!(fields.has(key), "required field {key} has no declared property");
                 }
                 spec.put("properties", fields);
             }
@@ -273,7 +402,8 @@ impl Contract {
     }
     pub fn ty(&self, raw: &Value) -> String {
         let v = self.normalized_type(raw);
-        let ty = self.nonnull(raw, &v);
+        let (branch,_)=self.branch(raw);
+        let ty = self.nonnull(branch, &v);
         if v.yes("nullable") { format!("Nullable<{ty}>") } else { ty }
     }
     fn nonnull(&self, raw: &Value, v:&Value) -> String {
@@ -287,7 +417,11 @@ impl Contract {
             return name.clone();
         }
         match v.s("type") {
-            "object" => model(&pointer(raw.s("$ref").rsplit('/').next().unwrap())),
+            "object" => {
+                let k = pointer(raw.s("$ref").rsplit('/').next().unwrap());
+                assert!(!k.is_empty(), "inline object needs a generated type");
+                model(&k)
+            },
             "array" => format!("Vec<{}>", self.ty(v.at("items"))),
             _ => base(&v).to_string(),
         }
@@ -300,15 +434,47 @@ impl Contract {
             format!("Option<{ty}>")
         }
     }
-    pub fn record(&self, name: &str, obj: &Value) -> String {
-        let mut fields = Vec::new();
-        for (key, raw) in obj.at("properties").entries() {
-            fields.push(format!("{}: {}", checked(key), self.field(obj, key, raw)));
-        }
-        format!(
-            "model! {{ pub struct {name} {{ {} }} }}\n",
-            fields.join(",")
-        )
+    // Inline objects get a stable local name. They never enter the public contract.
+    pub fn emit_type(&self, raw: &Value, name: &str, out: &mut String) -> String {
+        let spec = self.normalized_type(raw);
+        let (branch, _) = self.branch(raw);
+        let ty = if branch.has("$ref") {
+            // An alias can already contain Nullable or a named array of inline records.
+            if let Some(part) = branch.s("$ref").strip_prefix("#/components/schemas/") {
+                let key = pointer(part);
+                if let Some(target) = self.schemas().get(&key) {
+                    let shape = self.normalized_type(target);
+                    if matches!(shape.s("type"), "object" | "array") {
+                        let alias = model(&key);
+                        return if spec.yes("nullable") && !shape.yes("nullable") {
+                            format!("Nullable<{alias}>")
+                        } else { alias };
+                    }
+                }
+            }
+            self.nonnull(branch, &spec)
+        } else if spec.s("type") == "array" {
+            let item = self.emit_type(spec.at("items"), &format!("{name}Item"), out);
+            format!("Vec<{item}>")
+        } else if spec.s("type") == "object" {
+            if let Value::Map(_) = spec.at("additionalProperties") {
+                let item = self.emit_type(spec.at("additionalProperties"), &format!("{name}Value"), out);
+                format!("Dictionary<{item}>")
+            } else {
+                let mut fields = Vec::new();
+                let mut seen = Strings::new();
+                for (key, field) in spec.at("properties").entries() {
+                    let member = field_name(key);
+                    assert!(seen.insert(member.clone(), key.clone()).is_none(), "field collision in {name}: {key}");
+                    let ty = self.emit_type(field, &format!("{name}{}", title(key)), out);
+                    let ty = if spec.required(key) { ty } else { format!("Option<{ty}>") };
+                    fields.push(format!("{member}: {ty} => {key:?}"));
+                }
+                out.push_str(&format!("model! {{ pub struct {name} {{ {} }} }}\n", fields.join(",")));
+                name.to_string()
+            }
+        } else { self.nonnull(branch, &spec) };
+        if spec.yes("nullable") { format!("Nullable<{ty}>") } else { ty }
     }
     pub fn models(&self, out: &mut String) {
         let mut defined=Strings::new();
@@ -348,7 +514,7 @@ impl Contract {
         for (key, raw) in self.schemas().entries() {
             let name = model(key);
             let schema = self.schema(raw);
-            if self.refined(&name, raw) {
+            if self.refined(key, raw) {
                 out.push_str(&format!("domain!({name},{},{:?});\n",base(&schema),schema.encode()));
                 if let Some(target) = self.domains.get(schema.s("origin")) {
                     out.push_str(&format!("impl Bind<{target}> for {name} {{}} impl Bind<{target}> for Option<{name}> {{}}\n"));
@@ -361,10 +527,12 @@ impl Contract {
                         }
                     }
                 }
-            } else if raw.s("type") == "object" {
-                out.push_str(&self.record(&name, raw));
             } else if !self.domains.values().any(|n| *n == name) {
-                out.push_str(&format!("pub type {name} = {};\n", self.ty(raw)));
+                let local=if schema.yes("nullable") && schema.s("type")=="object" {
+                    format!("{name}Value")
+                } else { name.clone() };
+                let ty=self.emit_type(raw,&local,out);
+                if ty!=name { out.push_str(&format!("pub type {name} = {ty};\n")); }
             }
             out.push_str(&format!(
                 "reader!(pub fn read_json_{name} -> {name}, SCHEMA_{name} = {:?});\n",

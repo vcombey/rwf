@@ -86,6 +86,7 @@ pub fn segment(value: &str) -> String {
 }
 
 pub use crate::json::Nullable;
+pub type Dictionary<T> = std::collections::BTreeMap<String,T>;
 pub use crate::encoding::{quote,Encode};
 
 // Watch keys belong to the current action, including nested MCP invocations.

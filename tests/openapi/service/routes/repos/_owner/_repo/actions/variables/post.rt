@@ -1,0 +1,12 @@
+#![dialect(Rust)]
+use crate::rwf::*;
+use crate::generated::*;
+
+pub async fn action(_: Config, owner: String, repo: String, input: ActionsCreateRepoVariableInput)
+    -> Action<ActionsCreateRepoVariableResponse> {
+    assert_eq!(owner, "example");
+    assert_eq!(repo, "demo");
+    assert_eq!(input.name, "COLOR");
+    assert_eq!(input.value, "blue");
+    Ok(ActionsCreateRepoVariableResponse::Status201(EmptyObject {}))
+}

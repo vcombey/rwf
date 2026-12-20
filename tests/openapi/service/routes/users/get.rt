@@ -1,0 +1,19 @@
+#![dialect(Rust)]
+use crate::rwf::*;
+use crate::generated::*;
+
+pub async fn action(_: Config, _: Option<i32>, _: Option<i32>) -> Action<UsersListResponse> {
+    let sample = r#"{
+        "login":"demo","type":"User","site_admin":false,"id":9007199254740993,"node_id":"a",
+        "gravatar_id":null,"email":null,"avatar_url":"https://example.org",
+        "url":"https://example.org","html_url":"https://example.org","events_url":"https://example.org",
+        "followers_url":"https://example.org","following_url":"https://example.org",
+        "gists_url":"https://example.org","organizations_url":"https://example.org",
+        "received_events_url":"https://example.org","repos_url":"https://example.org",
+        "starred_url":"https://example.org","subscriptions_url":"https://example.org"
+    }"#;
+    assert!(read_json_SimpleUser(&sample.replace("9007199254740993","9223372036854775808")).is_err());
+    let user = read_json_SimpleUser(sample).unwrap();
+    assert_eq!(user.type_, "User");
+    Ok(UsersListResponse::Status200(UsersListResponseStatus200Headers {link: None}, vec![user]))
+}

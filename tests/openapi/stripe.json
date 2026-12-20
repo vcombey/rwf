@@ -1,0 +1,218 @@
+{
+  "components": {
+    "schemas": {
+      "address": {
+        "properties": {
+          "city": {
+            "maxLength": 5000,
+            "nullable": true,
+            "type": "string"
+          },
+          "country": {
+            "maxLength": 5000,
+            "nullable": true,
+            "type": "string"
+          },
+          "line1": {
+            "maxLength": 5000,
+            "nullable": true,
+            "type": "string"
+          },
+          "line2": {
+            "maxLength": 5000,
+            "nullable": true,
+            "type": "string"
+          },
+          "postal_code": {
+            "maxLength": 5000,
+            "nullable": true,
+            "type": "string"
+          },
+          "state": {
+            "maxLength": 5000,
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "billing_details": {
+        "properties": {
+          "address": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/address"
+              }
+            ],
+            "nullable": true
+          },
+          "email": {
+            "maxLength": 5000,
+            "nullable": true,
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 5000,
+            "nullable": true,
+            "type": "string"
+          },
+          "phone": {
+            "maxLength": 5000,
+            "nullable": true,
+            "type": "string"
+          },
+          "tax_id": {
+            "maxLength": 5000,
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "country_spec": {
+        "properties": {
+          "default_currency": {
+            "maxLength": 5000,
+            "type": "string"
+          },
+          "id": {
+            "maxLength": 5000,
+            "type": "string"
+          },
+          "object": {
+            "enum": [
+              "country_spec"
+            ],
+            "type": "string"
+          },
+          "supported_bank_account_currencies": {
+            "additionalProperties": {
+              "items": {
+                "maxLength": 5000,
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object"
+          },
+          "supported_payment_currencies": {
+            "items": {
+              "maxLength": 5000,
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "supported_payment_methods": {
+            "items": {
+              "maxLength": 5000,
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "supported_transfer_countries": {
+            "items": {
+              "maxLength": 5000,
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "verification_fields": {
+            "$ref": "#/components/schemas/country_spec_verification_fields"
+          }
+        },
+        "required": [
+          "default_currency",
+          "id",
+          "object",
+          "supported_bank_account_currencies",
+          "supported_payment_currencies",
+          "supported_payment_methods",
+          "supported_transfer_countries",
+          "verification_fields"
+        ],
+        "type": "object",
+        "x-resourceId": "country_spec"
+      },
+      "country_spec_verification_field_details": {
+        "properties": {
+          "additional": {
+            "items": {
+              "maxLength": 5000,
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "minimum": {
+            "items": {
+              "maxLength": 5000,
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "additional",
+          "minimum"
+        ],
+        "type": "object"
+      },
+      "country_spec_verification_fields": {
+        "properties": {
+          "company": {
+            "$ref": "#/components/schemas/country_spec_verification_field_details"
+          },
+          "individual": {
+            "$ref": "#/components/schemas/country_spec_verification_field_details"
+          }
+        },
+        "required": [
+          "company",
+          "individual"
+        ],
+        "type": "object"
+      },
+      "invoice_setting_custom_field": {
+        "properties": {
+          "name": {
+            "maxLength": 5000,
+            "type": "string"
+          },
+          "value": {
+            "maxLength": 5000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "value"
+        ],
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "basicAuth": {
+        "scheme": "basic",
+        "type": "http"
+      },
+      "bearerAuth": {
+        "bearerFormat": "auth-scheme",
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "title": "Stripe API",
+    "version": "2026-09-30.endive"
+  },
+  "openapi": "3.0.0",
+  "paths": {},
+  "security": [
+    {
+      "basicAuth": []
+    },
+    {
+      "bearerAuth": []
+    }
+  ]
+}
