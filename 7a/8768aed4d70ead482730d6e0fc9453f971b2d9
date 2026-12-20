@@ -1,0 +1,23 @@
+site/assets/site.css
+  s_323bf4acccd724::t_9bb408d5cac32b 267-270
+site/assets/site.js
+  s_323bf4acccd724::t_313a92d9655f2b 35-44,61-67,147,152-166
+site/guide.json
+  s_323bf4acccd724::t_a47bbadf69388a 222-223,689,745
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7a8768aed4d70ead482730d6e0fc9453f971b2d9",
+  "prompts": {},
+  "sessions": {
+    "s_323bf4acccd724": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28db6-cb53-7a63-a974-de9257774f77",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    }
+  }
+}
