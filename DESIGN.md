@@ -33,6 +33,10 @@ A test path names the regression check. An open item is a work item, not a guara
 
 - **07, 17–19.** A single literal in `sql!` carries value paths such as `{user.id}`. The generator binds them as protocol parameters in first-use order. SQL comments and strings do not introduce bindings. Explicit identifiers remain supported for internal probes. Journal needs none. A raw literal accepts quoted dotted aliases for nested records. `sql!(as ArticleView, ...)` constructs a local projection and reuses the public payload. PostgreSQL checks the SQL and Rattle checks construction. See `routes/article/_slug/get.rt` in Journal, `tests/negative.tsv`, `tests/formatting.sh` and `tests/native.sh`.
 
+## Verification
+
+- **42.** The delete-comment action consumes the checked policy library in Journal. It proves how zero, one and multiple rows map to 404, 204 and 500. PostgreSQL and the runtime check the query bound before commit. Ownership, identity and path matching are covered by integration tests. See the application’s specs/policy.rt, specs/Lib.antt and proofs/Lib.antt. Incomplete proof sources fail staging.
+
 ## Open implementation work
 
 - **20–21.** Remaining nullability cases and transaction scopes.
@@ -40,7 +44,6 @@ A test path names the regression check. An open item is a work item, not a guara
 - **24–25, 54–55.** Typed form controls, a concurrent conflict test and feedback independent of serialized attribute order.
 - **28–30, 32–33, 35–36.** Error resolution, HTTP parameters and status types, nullable fields, structural layouts, assets and localization.
 - **38–40.** Typed subscriptions, in-process action protocol, concurrency and diagnostics.
-- **42.** Connect business specifications to application verification.
 - **45–46, 50–51.** Disposable database checks, reload, route synchronization and port selection.
 
 ## Deferred scope

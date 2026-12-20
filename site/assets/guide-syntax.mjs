@@ -23,7 +23,7 @@ const languages = {
     comment: /--.*/,
     string: strings,
     keyword: /\b(?:SELECT|INSERT|INTO|DELETE|FROM|WHERE|UPDATE|RETURNING|LIMIT|OFFSET|AND|AS|ORDER BY|GROUP BY|OR|EXISTS|JOIN|ON|SET|VALUES|CREATE|TABLE|NOT|NULL|IS|IN|CROSS|LEFT|WITH|CASE|WHEN|THEN|ELSE|END|DESC|ASC|REFERENCES|PRIMARY KEY|DEFAULT)\b/,
-    parameter: /\$\d+/,
+    parameter: /\$\d+|\{[a-zA-Z_]\w*(?:\.\w+)*\}/,
     function: /\b[a-z_]\w*(?=\()/,
     number,
   },

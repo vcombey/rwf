@@ -44,3 +44,22 @@ rattle_binary(name = "app", root = "main.rt", proved = True,
               const_eval = True,
               specs = [], proofs = [], srcs = glob(["**/*.rt"]), deps = ["@rattle//library/std"])
 BUILD
+
+# A project can ship a core-free policy library with checked specifications.
+# Stage every member or fail, so partial checkouts cannot silently lose proofs.
+if [[ $1 == app && ( -e $3/specs || -e $3/proofs ) ]]; then
+    for file in specs/policy.rt specs/Lib.antt proofs/Lib.antt; do
+        [[ -s $3/$file ]] || { echo "Missing application verification source $file" >&2; exit 1; }
+    done
+    cp "$3/specs/policy.rt" "$out/"
+    mkdir -p "$out/specs" "$out/proofs"
+    cp "$3/specs/Lib.antt" "$out/specs/"
+    cp "$3/proofs/Lib.antt" "$out/proofs/"
+    cat > "$out/BUILD.bazel" <<'BUILD'
+load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_library")
+rattle_library(name = "policy", root = "policy.rt", srcs = ["policy.rt"], uses_core = False)
+rattle_binary(name = "app", root = "main.rt", proved = True, const_eval = True,
+              specs = [], proofs = [], srcs = glob(["**/*.rt"], exclude = ["policy.rt"]),
+              deps = [":policy", "@rattle//library/std"])
+BUILD
+fi

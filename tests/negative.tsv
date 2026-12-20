@@ -29,6 +29,6 @@ createArticle	let row =	let wrong: ArticleFormTitle = input.body; let row =	Arti
 login	let account =	let short: NewPassword = String::from("x"); let account =	NewPassword
 article	url!(/login)	url!(/?page={100000})	PageNumber
 article	url!(/login)	url!(/?feed={"unknown"})	FeedFilter
-deleteComment	Ok(DeleteCommentResponse	let invalid: UserId = slug; Ok(DeleteCommentResponse	UserId
+deleteComment	let deleted =	let invalid: UserId = slug; let deleted =	UserId
 createArticle	input.body,	input.title,	ArticleBody
 deleteComment	comment, user.id, slug	comment, slug, slug	UserId

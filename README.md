@@ -69,7 +69,16 @@ Missing rows give 404 when the operation declares it, otherwise 500. Use `sql!(�
 
 The generator reads PostgreSQL’s analyzed query tree from a temporary SQL function and rolls back its creation. It never runs the application statement during inference. It also checks writes with `RETURNING`. Use an explicit `LIMIT 1` when you want a single result from a join. At runtime RWF checks the inferred bound before committing.
 
-To migrate, replace `one!` with `sql!` and remove manual vector handling for single-row queries. The `as Model` projection describes each row in either case.
+Use `sql!("…")` or `sql!(as Model, "…")`. Put a local value or field in braces. Expressions are evaluated before the query and passed as separate PostgreSQL parameters. Reusing a value reuses the same parameter. The compiler assigns the statement identity.
+
+```rust
+sql!("
+  DELETE FROM article_comments
+  WHERE id = {comment} AND author_id = {user.id}
+    AND article_id = (SELECT id FROM articles WHERE slug = {slug})
+  RETURNING id
+")?;
+```
 
 ## Commands
 
