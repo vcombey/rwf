@@ -1,0 +1,77 @@
+.github/workflows/checks.yml
+  s_323bf4acccd724::t_b22f2e42e04de9 27-44
+DESIGN.md
+  s_323bf4acccd724::t_2486cc5207f01e 5,69-77
+README.md
+  s_323bf4acccd724::t_a5479072a533fa 108
+compiler/contract.rt
+  s_323bf4acccd724::t_11f96a84291a40 24-35,37-40,238-303,306-332,361-377,380-383,405-406,420-424,437-477,517,531-535
+compiler/routes.rt
+  s_323bf4acccd724::t_fe28393420b640 22,49-51,88,99-103,121,145-152,155,157-159,192,234-239,431-432,452-453,509,546-547,592,636-640,666,669,672,680-684,708,711,716
+host/host.rt
+  s_323bf4acccd724::t_354e6ef52cdbe2 11,382-383
+site/guide.json
+  s_323bf4acccd724::t_eaf95806186ffd 243-244
+src/bindings.rt
+  s_323bf4acccd724::t_1419efe2b856f0 72,77,86
+src/input.rt
+  s_323bf4acccd724::t_c92a131f979769 90-96
+src/json.rt
+  s_323bf4acccd724::t_6d226563dd7f9e 234-252
+src/rwf.rt
+  s_323bf4acccd724::t_f71e8f571c3fc5 89
+src/schema.rt
+  s_323bf4acccd724::t_d2bd150372bb99 76-78
+tests/openapi.sh
+  s_323bf4acccd724::t_5d55d49fa708f1 1-114
+tests/openapi/README.md
+  s_323bf4acccd724::t_bd86a8148bbb48 1-38
+tests/openapi/extract.jq
+  s_323bf4acccd724::t_a4b6d8db068bb8 1-48
+tests/openapi/github.json
+  s_323bf4acccd724::t_dae07b19378b0b 1-1024
+tests/openapi/refresh.sh
+  s_323bf4acccd724::t_5c444f4a420c47 1-21
+tests/openapi/service/routes/emojis/get.rt
+  s_323bf4acccd724::t_fb28c4f3e67811 1-9
+tests/openapi/service/routes/gitignore/templates/_name/get.rt
+  s_323bf4acccd724::t_30b8b9d0ebfc2f 1-9
+tests/openapi/service/routes/gitignore/templates/get.rt
+  s_323bf4acccd724::t_f820ce2e9e799d 1-7
+tests/openapi/service/routes/licenses/_license/get.rt
+  s_323bf4acccd724::t_17fb317a6b233f 1-9
+tests/openapi/service/routes/licenses/get.rt
+  s_323bf4acccd724::t_10777f5cfdaa1e 1-12
+tests/openapi/service/routes/rate_limit/get.rt
+  s_323bf4acccd724::t_4b11b3930e68a3 1-17
+tests/openapi/service/routes/repos/_owner/_repo/actions/variables/post.rt
+  s_323bf4acccd724::t_82f270f2ea311a 1-12
+tests/openapi/service/routes/repos/_owner/_repo/pulls/_pull_number/copilot-code-review/post.rt
+  s_323bf4acccd724::t_b5da897d3911aa 1-29
+tests/openapi/service/routes/repos/_owner/_repo/releases/assets/_asset_id/get.rt
+  s_323bf4acccd724::t_b3a58ced1d72c1 1-18
+tests/openapi/service/routes/users/get.rt
+  s_323bf4acccd724::t_1ac4b084fe2d63 1-19
+tests/openapi/service/routes/zen/get.rt
+  s_323bf4acccd724::t_d9019152908aa9 1-7
+tests/openapi/stripe.json
+  s_323bf4acccd724::t_69c87ceae72985 1-218
+tests/openapi/stripe.rt
+  s_323bf4acccd724::t_09699048cd14ce 1-34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d6b0c33fd0bae84cb5a6fb6320fe662037c2a19c",
+  "prompts": {},
+  "sessions": {
+    "s_323bf4acccd724": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28db6-cb53-7a63-a974-de9257774f77",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    }
+  }
+}
