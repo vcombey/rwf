@@ -45,7 +45,7 @@ cd ../hello
 
 Creating the starter requires Bash. To run it, prepare a writable [Rattle workspace at 3237c14](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle) with its compiler and Bazel. Install jq, either yaml2json (Haskell yaml) or Mike Farah’s yq v4, curl, tar and OpenSSL. The formatter also uses Chrome or Chromium. Set `CHROMIUM` to its executable if needed.
 
-Even the starter needs a PostgreSQL connection for generation. Use a disposable local instance with a dedicated role and database. The driver supports local connections without a password or TLS. Leave authentication on existing instances unchanged.
+Even the starter needs a PostgreSQL connection for generation. Use a disposable local PostgreSQL 14+ instance with a dedicated role and database. Give the generation role permission to create temporary objects. The driver supports local connections without a password or TLS. Leave authentication on existing instances unchanged.
 
 ```sh
 export RATTLE_ROOT=/opt/rattle/rattle
@@ -55,6 +55,22 @@ rwf dev --port 8000
 ```
 
 Visit [the greeting](http://127.0.0.1:8000/hello/Ada) and edit `routes/hello/_name/get.rt`. The development server keeps the last verified build available during a rebuild. A failed check leaves it running.
+
+## Typed SQL
+
+`sql!` infers the result shape during generation. For example, [Journal](examples/journal/routes/article/_slug/get.rt) loads an article and a list of comments with the same macro.
+
+| Query | Result of `sql!(…)?` |
+| --- | --- |
+| Ungrouped `count(*)` | One row |
+| Lookup by a single-column primary or unique key, or literal `LIMIT 1` | One row, or an early return if missing |
+| List, grouped aggregate or unknown bound | `Vec<Row>`, possibly empty |
+
+Missing rows give 404 when the operation declares it, otherwise 500. Use `sql!(…).optional()?` to handle absence as `None`, as in [login](examples/journal/routes/login/post.rt). SQL failures still propagate. Nullable columns keep their own `Option`.
+
+The generator reads PostgreSQL’s analyzed query tree from a temporary SQL function and rolls back its creation. It never runs the application statement during inference. It also checks writes with `RETURNING`. Use an explicit `LIMIT 1` when you want a single result from a join. At runtime RWF checks the inferred bound before committing.
+
+To migrate, replace `one!` with `sql!` and remove manual vector handling for single-row queries. The `as Model` projection describes each row in either case.
 
 ## Commands
 

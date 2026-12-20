@@ -3,7 +3,7 @@ use crate::rwf::*;
 use crate::generated::*;
 
 pub fn action(user: SignedIn, slug: ArticleSlug, form: UpdateArticleView) -> Action<EditArticleResponse> {
-    let a = one!(edit_draft, "
+    let a = sql!(edit_draft, "
       SELECT title, description, body, tags FROM articles WHERE slug = $1 AND author_id = $2
     ", slug, user.id)?;
     Ok(EditArticleResponse::Status200(crate::components::editor(

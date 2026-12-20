@@ -4,7 +4,7 @@ use crate::generated::*;
 use crate::components::{follow, favorite, tags};
 
 pub fn action<F: Format<ArticleDetails>>(ctx: Context, slug: ArticleSlug) -> Action<ArticleResponse<F>> {
-    let a = one!(load_article, "
+    let a = sql!(load_article, "
       SELECT
         a.id,
         a.author_id,
@@ -24,6 +24,7 @@ pub fn action<F: Format<ArticleDetails>>(ctx: Context, slug: ArticleSlug) -> Act
       FROM articles a
       JOIN users u ON a.author_id = u.id
       WHERE a.slug = $1
+      LIMIT 1
     ", slug, ctx.user)?;
     if !F::json() { crate::refresh::article(&a.slug, &a.id, &a.author_id, &ctx.user); }
     let data = ArticleDetails {

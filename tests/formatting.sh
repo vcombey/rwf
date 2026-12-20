@@ -17,7 +17,7 @@ macro_rules! example { () => { html! { <p></p> } }; }
 fn example() {
     let literal = r##"html! { <b> } "sql!(bad,""##;
     let items = sql!(names as Name,"SELECT id,name FROM names WHERE name='café  🐈' AND id=$1", f(1,2))?;
-    one!(remove,"DELETE FROM names WHERE id=$1 RETURNING id", id)?;
+    sql!(remove,"DELETE FROM names WHERE id=$1 RETURNING id", id)?;
     html!{<ui-list title = {format!("{} > {}", 1, 0)}>for item in items {
         <a href={link(&item)} hx-boost={true}>{item.name}{"   "}</a>
         @{if show { html!{<b>{"}"}</b>} } else { html! {} }}
@@ -66,7 +66,7 @@ sql!(names as Name, "
       SELECT id, name
 name = 'café  🐈' AND id = $1
 ", f(1,2))?;
-one!(remove, "
+sql!(remove, "
       DELETE FROM names
       <ui-list title={format!("{} > {}", 1, 0)}>
         for item in items {

@@ -41,6 +41,6 @@ cp "$root/native/postgres.rt" "$out/"
 cat > "$out/BUILD.bazel" <<'BUILD'
 load("@rattle//bazel:rules.bzl", "rattle_binary")
 rattle_binary(name = "app", root = "main.rt", proved = True,
+              const_eval = True,
+              specs = [], proofs = [], srcs = glob(["*.rt"]), deps = ["@rattle//library/std"])
 BUILD
-if [[ $1 == app ]]; then echo '              const_eval = True,' >>"$out/BUILD.bazel"; fi
-echo '              specs = [], proofs = [], srcs = glob(["*.rt"]), deps = ["@rattle//library/std"])' >>"$out/BUILD.bazel"

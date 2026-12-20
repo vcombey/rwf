@@ -3,10 +3,10 @@ use crate::rwf::*;
 use crate::generated::*;
 
 pub fn action(ctx: Context, input: Credentials) -> Action<LoginResponse> {
-    let mut users = sql!(find_account, "
+    let account = sql!(find_account, "
       SELECT id, password_hash FROM users WHERE email = lower(trim($1))
-    ", input.email)?;
-    if let Some(user) = users.pop() {
+    ", input.email).optional()?;
+    if let Some(user) = account {
         if verify_password(&input.password,&user.password_hash) {
             return Ok(LoginResponse::Status303(Redirect::SignIn(user.id,url!(/))));
         }

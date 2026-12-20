@@ -8,6 +8,7 @@ use std::time::Duration;
 pub type Result<T> = std::result::Result<T, &'static str>;
 pub type Cell = Option<String>;
 pub type Rows = Vec<Vec<Cell>>;
+pub enum Cardinality { ExactlyOne, AtMostOne, Many }
 const LIMIT: usize = 16777216;
 
 pub struct Field {
@@ -364,18 +365,23 @@ pub fn signature(db: &mut Database, desc: &Description) -> Result<String> {
 }
 
 impl Database {
-    pub fn checked(&mut self, sql: &str, expected: &str, params: &[Cell]) -> Result<Rows> {
+    pub fn checked(&mut self, sql: &str, expected: &str, count: Cardinality, params: &[Cell]) -> Result<Rows> {
         self.query("BEGIN", &[])?;
-        let result = self.checked_inner(sql, expected, params);
+        let result = self.checked_inner(sql, expected, count, params);
         self.query(if result.is_ok() { "COMMIT" } else { "ROLLBACK" }, &[])?;
         result
     }
-    fn checked_inner(&mut self, sql: &str, expected: &str, params: &[Cell]) -> Result<Rows> {
+    fn checked_inner(&mut self, sql: &str, expected: &str, count: Cardinality, params: &[Cell]) -> Result<Rows> {
         let desc = self.prepare(sql)?;
         if signature(self, &desc)? != expected {
             return Err("TypedSQL schema changed");
         }
-        self.query(sql, params)
+        let rows = self.query(sql, params)?;
+        match count {
+            Cardinality::ExactlyOne if rows.len() != 1 => Err("expected exactly one row"),
+            Cardinality::AtMostOne if rows.len() > 1 => Err("expected at most one row"),
+            _ => Ok(rows),
+        }
     }
 }
 

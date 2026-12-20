@@ -3,7 +3,7 @@
 import { api, framework } from './framework.mjs'
 
 const declaration = /^(?:pub(?:\(crate\))? )?(?:fn|struct|enum|type|trait|const|mod|macro_rules!)\s+(\w+)/
-const sqlStart = /\b(?:sql|one)!\([^"]*?"/
+const sqlStart = /\bsql!\([^"]*?"/
 
 function define(file, line, start, name) {
   const symbol = { path: file.path, line: line + 1, uses: [] }

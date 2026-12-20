@@ -237,7 +237,7 @@ export async function formatRattle(source, html, sqlLayout) {
         i = tokens[i].next;
         const stop = i;
         const expr = [tokens[first].start, tokens[i - 1].end];
-        return /\n|\b(?:html|sql|one)\s*!/.test(slice(...expr))
+        return /\n|\b(?:html|sql)\s*!/.test(slice(...expr))
           ? (indent) => rewrite(first, stop, indent)
           : expr;
       }
@@ -309,7 +309,7 @@ export async function formatRattle(source, html, sqlLayout) {
       }
       if (at(i) === '{') depth++;
       const isHtml = at(i) === 'html' && at(i + 2) === '{';
-      const isSql = ['sql', 'one'].includes(at(i)) && at(i + 2) === '(';
+      const isSql = at(i) === 'sql' && at(i + 2) === '(';
       if (at(i + 1) === '!' && (isHtml || isSql)) {
         const close = tokens[i + 2].next - 1;
         try {

@@ -57,7 +57,7 @@ impl Action {
         STACK.with(|s| s.borrow_mut().pop().unwrap())
     }
     fn sql(&mut self, args: &[&str]) -> postgres::Result<()> {
-        let (sql, sig) = generated::statement(args[1]).ok_or("unknown statement")?;
+        let (sql, sig, count) = generated::statement(args[1]).ok_or("unknown statement")?;
         let mut params = Vec::new();
         for field in &args[2..] {
             params.push(if *field == "-" {
@@ -66,7 +66,7 @@ impl Action {
                 Some(decode(field.strip_prefix('+').ok_or("invalid parameter")?))
             });
         }
-        let rows = postgres::open()?.checked(sql, sig, &params)?;
+        let rows = postgres::open()?.checked(sql, sig, count, &params)?;
         self.flag(true);
         self.add(&rows.len().to_string());
         for row in rows {

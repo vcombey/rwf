@@ -1,0 +1,187 @@
+#![dialect(Rust)]
+
+// PostgreSQL's analyzed query records resolved relations, operators and casts.
+// As in BWF, inspect a SQL-standard function body without executing the query.
+use crate::postgres::{Cardinality, Database, Description, Result};
+use Cardinality::{ExactlyOne, AtMostOne, Many};
+
+pub fn infer(db: &mut Database, sql: &str, desc: &Description) -> Result<Cardinality> {
+    if desc.fields.is_empty() { return Ok(Many); }
+    db.query("BEGIN", &[])?;
+    let result = analyze(db, sql, desc);
+    db.query("ROLLBACK", &[])?;
+    result
+}
+
+fn analyze(db: &mut Database, sql: &str, desc: &Description) -> Result<Cardinality> {
+    let mut types = Vec::new();
+    for oid in &desc.params {
+        let rows = db.query("SELECT pg_catalog.format_type($1::oid, NULL)", &[Some(oid.to_string())])?;
+        types.push(rows[0][0].clone().ok_or("unknown parameter type")?);
+    }
+    db.query("SET LOCAL check_function_bodies = off", &[])?;
+    let args = types.join(",");
+    db.query(&format!("CREATE FUNCTION pg_temp.rwf_query({args}) RETURNS SETOF record LANGUAGE SQL BEGIN ATOMIC\n{sql}\n; END"), &[])?;
+    let rows = db.query("SELECT prosqlbody::text FROM pg_catalog.pg_proc
+        WHERE pronamespace = pg_catalog.pg_my_temp_schema() AND proname = 'rwf_query'", &[])?;
+    let tree = rows.first().ok_or("missing query tree")?[0].as_deref().ok_or("missing query tree")?;
+    let mut input = tree;
+    let root = parse(&mut input, 0)?;
+    let query = root.only().only();
+    if !input.trim().is_empty() || query.tag != "QUERY" { return Err("unexpected PostgreSQL query tree"); }
+    cardinality(db, query)
+}
+
+// nodeToString emits nested nodes, lists and constant byte arrays. Only
+// direct children count: a LIMIT or aggregate in a subquery cannot bound its parent.
+struct Node {
+    tag: String,
+    children: Vec<Node>,
+}
+
+static EMPTY: Node = Node { tag: String::new(), children: Vec::new() };
+
+impl Node {
+    fn only(&self) -> &Node {
+        if self.children.len() == 1 { &self.children[0] } else { &EMPTY }
+    }
+    fn field(&self, name: &str) -> &Node {
+        for (i, child) in self.children.iter().enumerate() {
+            if child.tag == name { return self.children.get(i + 1).unwrap_or(&EMPTY); }
+        }
+        &EMPTY
+    }
+    fn get(&self, name: &str) -> &str { &self.field(name).tag }
+    fn present(&self, name: &str) -> bool { !matches!(self.get(name), "" | "<>") }
+}
+
+fn parse(input: &mut &str, depth: usize) -> Result<Node> {
+    if depth > 128 { return Err("PostgreSQL query nested too deeply"); }
+    let s = input.trim_start();
+    let first = s.as_bytes().first().copied().ok_or("truncated query tree")?;
+    let close = match first { b'{' => b'}', b'(' => b')', b'[' => b']', _ => 0 };
+    if close == 0 {
+        let mut n = 0;
+        while n < s.len() {
+            let b = s.as_bytes()[n];
+            if b.is_ascii_whitespace() || b"{}()[]".contains(&b) { break; }
+            if b == b'\\' { n += 1; }
+            n += 1;
+        }
+        if n == 0 || n > s.len() { return Err("invalid query token"); }
+        *input = &s[n..];
+        return Ok(Node { tag: s[..n].to_string(), children: Vec::new() });
+    }
+    *input = &s[1..];
+    let tag = if first == b'{' { parse(input, depth + 1)?.tag } else { s[..1].to_string() };
+    let mut children = Vec::new();
+    loop {
+        *input = input.trim_start();
+        if input.as_bytes().first() == Some(&close) {
+            *input = &input[1..];
+            return Ok(Node { tag, children });
+        }
+        children.push(parse(input, depth + 1)?);
+    }
+}
+
+fn small_limit(expr: &Node) -> bool {
+    // PostgreSQL widens integer literals to bigint via int8(int4).
+    let n = if expr.tag == "FUNCEXPR" && expr.get(":funcid") == "481" {
+        expr.field(":args").only()
+    } else { expr };
+    if n.tag != "CONST" || !matches!(n.get(":consttype"), "20" | "23") || n.get(":constisnull") != "false" {
+        return false;
+    }
+    for child in &n.children {
+        if child.tag == "[" && child.children.len() == 8 {
+            return matches!(child.children[0].tag.as_str(), "0" | "1")
+                && child.children[1..].iter().all(|b| b.tag == "0");
+        }
+    }
+    false
+}
+
+fn fixed(db: &mut Database, expr: &Node) -> Result<bool> {
+    match expr.tag.as_str() {
+        "PARAM" | "CONST" => Ok(true),
+        "RELABELTYPE" => fixed(db, expr.field(":arg")),
+        "FUNCEXPR" => {
+            for arg in &expr.field(":args").children {
+                if !fixed(db, arg)? { return Ok(false); }
+            }
+            let rows = db.query("SELECT 1 FROM pg_catalog.pg_proc WHERE oid=$1::oid AND provolatile IN ('i','s') AND NOT proretset",
+                &[Some(expr.get(":funcid").to_string())])?;
+            Ok(!rows.is_empty())
+        }
+        _ => Ok(false),
+    }
+}
+
+fn unique(db: &mut Database, rel: &Node, index: &str, condition: &Node) -> Result<bool> {
+    let args = &condition.field(":args").children;
+    if condition.tag == "BOOLEXPR" && condition.get(":boolop") == "and" {
+        for arg in args {
+            if unique(db, rel, index, arg)? { return Ok(true); }
+        }
+    }
+    if condition.tag != "OPEXPR" || args.len() != 2 { return Ok(false); }
+    for i in 0..2 {
+        let col = &args[i];
+        if col.tag != "VAR" || col.get(":varno") != index || col.get(":varlevelsup") != "0"
+            || !fixed(db, &args[1-i])? { continue; }
+        // Match the actual btree equality operator and collation. Partial,
+        // deferred and inherited keys cannot guarantee a single visible row.
+        let rows = db.query("SELECT 1 FROM pg_catalog.pg_index i
+            JOIN pg_catalog.pg_opclass c ON c.oid=i.indclass[0]
+            JOIN pg_catalog.pg_am a ON a.oid=c.opcmethod AND a.amname='btree'
+            JOIN pg_catalog.pg_amop o ON o.amopfamily=c.opcfamily AND o.amopstrategy=3
+            WHERE i.indrelid=$1::oid AND i.indnkeyatts=1 AND i.indkey[0]=$2::smallint
+              AND i.indisunique AND i.indisvalid AND i.indimmediate AND i.indpred IS NULL
+              AND i.indcollation[0]=$3::oid AND o.amopopr=$4::oid
+              AND NOT EXISTS (SELECT FROM pg_catalog.pg_inherits WHERE inhparent=i.indrelid)",
+            &[Some(rel.get(":relid").to_string()), Some(col.get(":varattno").to_string()),
+              Some(condition.get(":inputcollid").to_string()), Some(condition.get(":opno").to_string())])?;
+        if !rows.is_empty() { return Ok(true); }
+    }
+    Ok(false)
+}
+
+fn cardinality(db: &mut Database, q: &Node) -> Result<Cardinality> {
+    if q.get(":limitOption") == "0" && small_limit(q.field(":limitCount")) { return Ok(AtMostOne); }
+    if q.get(":hasTargetSRFs") != "false" || q.present(":setOperations") || q.present(":groupingSets") {
+        return Ok(Many);
+    }
+    let select = q.get(":commandType") == "1";
+    let from = q.field(":jointree");
+    let sources = from.field(":fromlist");
+    let aggregate = select && q.get(":hasAggs") == "true" && !q.present(":groupClause");
+    let filtered = !select || q.present(":limitCount") || q.present(":limitOffset")
+        || q.present(":havingQual") || (!aggregate && from.present(":quals"));
+    if aggregate || (q.get(":commandType") == "3" || select) && sources.tag == "<>" {
+        return Ok(if filtered { AtMostOne } else { ExactlyOne });
+    }
+    let source = sources.only();
+    if source.tag != "RANGETBLREF" { return Ok(Many); }
+    let index = source.get(":rtindex");
+    let pos = index.parse::<usize>().map_err(|_| "invalid relation number")?;
+    if pos == 0 { return Err("invalid relation number"); }
+    let rel = q.field(":rtable").children.get(pos - 1).ok_or("missing relation")?;
+    if rel.get(":rtekind") == "0" && matches!(q.get(":commandType"), "1" | "2" | "4")
+        && unique(db, rel, index, from.field(":quals"))? {
+        return Ok(AtMostOne);
+    }
+    let mut inner = rel.field(":subquery");
+    if rel.get(":ctelevelsup") == "0" && rel.get(":self_reference") == "false" {
+        for cte in &q.field(":cteList").children {
+            if cte.get(":ctename") == rel.get(":ctename") && cte.get(":cterecursive") == "false" {
+                inner = cte.field(":ctequery");
+            }
+        }
+    }
+    if inner.tag != "QUERY" { return Ok(Many); }
+    match cardinality(db, inner)? {
+        ExactlyOne if filtered => Ok(AtMostOne),
+        other => Ok(other),
+    }
+}

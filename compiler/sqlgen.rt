@@ -23,7 +23,7 @@ pub fn scan(
     while let Some(i) = rest.find("!(") {
         let start = &rest[..i];
         rest = &rest[i + 2..];
-        if !(start.ends_with("one") || start.ends_with("sql")) {
+        if !start.ends_with("sql") {
             continue;
         }
         let (head, tail) = rest.split_once(',').expect("SQL binding");
@@ -42,11 +42,8 @@ pub fn scan(
             .prepare(sql)
             .unwrap_or_else(|why| panic!("{path}:{line} {name}: {why}"));
         let signature = postgres::signature(db, &desc).unwrap();
-        assert!(
-            seen.insert(name.to_string(), format!("({sql:?},{signature:?})"))
-                .is_none(),
-            "duplicate SQL binding {name}"
-        );
+        let count = cardinality::infer(db, sql, &desc)
+            .unwrap_or_else(|why| panic!("{path}:{line} {name}: cannot infer cardinality: {why}"));
         let mut cols = Vec::new();
         let mut fields = Vec::new();
         let mut params = Vec::new();
@@ -92,8 +89,18 @@ pub fn scan(
             );
             checked(projection).to_string()
         };
+        let (mode, collect, result) = match count {
+            postgres::Cardinality::ExactlyOne => ("ExactlyOne", "required", row.clone()),
+            postgres::Cardinality::AtMostOne => ("AtMostOne", "required", row.clone()),
+            postgres::Cardinality::Many => ("Many", "many", format!("Vec<{row}>")),
+        };
+        let binding = format!("({sql:?},{signature:?},crate::postgres::Cardinality::{mode})");
+        assert!(
+            seen.insert(name.to_string(), binding).is_none(),
+            "duplicate SQL binding {name}"
+        );
         out.push_str(&format!(
-            "statement!({name}({}) -> {row} {{ {} }}, {sql:?});\n",
+            "statement!({name}({}) -> {row} {{ {} }}, {collect}, {result}, {sql:?});\n",
             params.join(","),
             cols.join(",")
         ));

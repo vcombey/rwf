@@ -9,17 +9,17 @@ pub fn validate(ctx: &Context, operation: &str, name: &str, value: &str) -> Task
             if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
                 Some(String::from("username_invalid"))
             } else {
-                let conflicts = sql!(username_owner, "
+                let conflict = sql!(username_owner, "
                   SELECT id FROM users WHERE username = $1 AND id IS DISTINCT FROM $2::uuid LIMIT 1
-                ", trimmed, owner)?;
-                if conflicts.is_empty() { None } else { Some(String::from("username_taken")) }
+                ", trimmed, owner).optional()?;
+                if conflict.is_none() { None } else { Some(String::from("username_taken")) }
             }
         },
         "email" if operation == "saveSettings" => {
-            let conflicts = sql!(email_owner, "
+            let conflict = sql!(email_owner, "
               SELECT id FROM users WHERE email = lower($1) AND id IS DISTINCT FROM $2::uuid LIMIT 1
-            ", trimmed, owner)?;
-            if conflicts.is_empty() { None } else { Some(String::from("email_taken")) }
+            ", trimmed, owner).optional()?;
+            if conflict.is_none() { None } else { Some(String::from("email_taken")) }
         },
         "image" if !trimmed.is_empty() && !trimmed.starts_with("https://") && !trimmed.starts_with("http://") =>
             Some(String::from("image_invalid")),

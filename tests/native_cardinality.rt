@@ -1,0 +1,41 @@
+#![dialect(Rust)]
+use crate::generated::*;
+use crate::postgres::{self, Cardinality};
+use crate::rwf::*;
+
+// Compiling these bindings checks their public result types independently of
+// the number of rows that happen to be in the fixture database.
+fn bindings(id: String) -> Task<()> {
+    let _: TotalRow = sql!(total, "SELECT count(*) AS n FROM articles")?;
+    let _: Vec<GroupedRow> = sql!(grouped, "SELECT count(*) AS n FROM articles GROUP BY author_id")?;
+    let _: Option<LookupRow> = sql!(lookup, "SELECT bio FROM users WHERE id=$1", id).optional()?;
+    let _: LatestRow = sql!(latest, "SELECT id FROM articles ORDER BY created_at DESC LIMIT 1")?;
+    let _: Vec<NestedRow> = sql!(nested, "SELECT id FROM users WHERE EXISTS (SELECT 1 FROM articles LIMIT 1)")?;
+    let _: Vec<MatchesRow> = sql!(matches, "SELECT id FROM users WHERE username=$1 OR email=$1", id)?;
+    let _: Vec<MultipleRow> = sql!(multiple, "SELECT id FROM articles LIMIT 2")?;
+    let _: Vec<SeriesRow> = sql!(series, "SELECT generate_series(1,3) AS n")?;
+    let _: Vec<WideRow> = sql!(wide, "DELETE FROM articles WHERE author_id=$1 RETURNING id", id)?;
+    let _: Vec<BatchRow> = sql!(batch, "INSERT INTO follows VALUES ($1,$2), ($2,$1) RETURNING follower", id, id)?;
+    Ok(())
+}
+
+pub fn test() {
+    assert!(matches!(statement("total").unwrap().2, Cardinality::ExactlyOne));
+    assert!(matches!(statement("lookup").unwrap().2, Cardinality::AtMostOne));
+    assert!(matches!(statement("nested").unwrap().2, Cardinality::Many));
+    let missing: Task<i32> = Err(Failure::Missing);
+    let failed: Task<i32> = Err(Failure::Database);
+    assert!(matches!(missing.optional(), Ok(None)));
+    assert!(matches!(failed.optional(), Err(Failure::Database)));
+
+    // Simulate a unique key dropped after generation. Check before COMMIT.
+    let mut db = postgres::open().unwrap();
+    db.query("CREATE TEMP TABLE targets (id int NOT NULL)", &[]).unwrap();
+    db.query("INSERT INTO targets VALUES (1), (1)", &[]).unwrap();
+    let sql = "DELETE FROM targets WHERE id=1 RETURNING id";
+    let desc = db.prepare(sql).unwrap();
+    let sig = postgres::signature(&mut db, &desc).unwrap();
+    assert!(db.checked(sql, &sig, Cardinality::AtMostOne, &[]).is_err());
+    assert_eq!(db.query("SELECT id FROM targets", &[]).unwrap().len(), 2);
+    println!("PASS TypedSQL cardinality, optional rows and rollback");
+}
