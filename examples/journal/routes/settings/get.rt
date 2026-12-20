@@ -10,15 +10,15 @@ pub fn action(user: SignedIn, form: SaveSettingsView) -> Action<SettingsResponse
     let locale = &user.context.locale;
     Ok(SettingsResponse::Status200(html! {
       <head><title>{msg_settings(locale)}</title></head>
-      <section data-rwf-page="" class="mx-auto grid w-full max-w-xl gap-4">
+      <section class="mx-auto grid w-full max-w-xl gap-4">
         <h1 class="text-3xl font-semibold">{msg_settings(locale)}</h1>
         <form method="post" action={url!(/settings)} data-rwf-form-error="journal-form-error">
           <section class="grid gap-4">
-            @{account_field("settings","image",&msg_profile_image(locale),&form.image.unwrap_or(row.image.map(|v| v.into_inner()).unwrap_or_default()),url!(/settings))}
-            @{account_field("settings","username",&msg_username_label(locale),&form.username.unwrap_or(row.username.to_string()),url!(/settings))}
-            @{textarea("settings","bio",&msg_bio_label(locale),&form.bio.unwrap_or(row.bio.map(|v| v.into_inner()).unwrap_or_default()),"4")}
-            @{account_field("settings","email",&msg_email_label(locale),&form.email.unwrap_or(row.email.into_inner()),url!(/settings))}
-            @{password("settings",locale)}
+            @{account_field("settings",form.image.or(row.image.map(|v| v.into_inner()).unwrap_or_default()),&msg_profile_image(locale),url!(/settings))}
+            @{account_field("settings",form.username.or(row.username.to_string()),&msg_username_label(locale),url!(/settings))}
+            @{textarea("settings",form.bio.or(row.bio.map(|v| v.into_inner()).unwrap_or_default()),&msg_bio_label(locale),"4")}
+            @{account_field("settings",form.email.or(row.email.into_inner()),&msg_email_label(locale),url!(/settings))}
+            @{password("settings",form.secret_password,locale)}
             @{submit(&msg_save_settings(locale))}
           </section>
         </form>

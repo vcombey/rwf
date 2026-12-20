@@ -31,13 +31,13 @@ pub fn profile(ctx: Context, username: Username, page: Option<PageNumber>, tab: 
     } else { html! {} };
     Ok(html! {
       <head><title>{"Profile • Journal"}</title></head>
-      <header data-rwf-page="" class="grid gap-3 justify-items-start wrap-anywhere">
+      <header class="grid gap-3 justify-items-start wrap-anywhere">
         @{avatar}
         <h1 class="text-3xl font-semibold">{user.username}</h1>
         <p>{user.bio}</p>
         @{follow(&user.username,user.following,user.owner,signed)}
       </header>
-      <nav data-rwf-page="" class="flex flex-wrap gap-2" aria-label="Profile feeds">
+      <nav class="flex flex-wrap gap-2" aria-label="Profile feeds">
         <ui-button>
           <a data-slot="button" href={url!(/profile/{user.username})}>{"Published articles"}</a>
         </ui-button>

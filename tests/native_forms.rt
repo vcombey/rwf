@@ -1,0 +1,33 @@
+
+pub fn test() {
+    let pages = vec!["/new".to_string(), "/team/new".to_string()];
+    let mut headers = Map::new();
+    headers.insert("host".to_string(), "localhost:8000".to_string());
+    assert!(selected(&headers, &pages).is_none());
+    for bad in ["http://example.test/new", "http://localhost:8000/prefix/new", "http://localhost:8000.evil/new"] {
+        headers.insert("referer".to_string(), bad.to_string());
+        assert!(selected(&headers, &pages).is_none());
+    }
+    headers.insert("referer".to_string(), "http://localhost:8000/team/new?tab=two".to_string());
+    assert_eq!(selected(&headers, &pages).unwrap(), "/team/new");
+    for form in [
+        r#"<form class="some class" action="/register" method="POST"></form>"#,
+        r#"<form method="post" id="new" action="/register"></form>"#,
+    ] {
+        let rendered = decorate(form, "nonce");
+        assert!(rendered.contains("data-rwf-fields"));
+        assert!(rendered.contains("value=\"nonce\""));
+    }
+    for bad in [
+        r#"<form data-method="post" action="/register"></form>"#,
+        r#"<form action="//example.test" method="post"></form>"#,
+        r#"<form action="/register" method="post" action="https://example.test"></form>"#,
+    ] { assert!(!decorate(bad, "nonce").contains("nonce")); }
+    for content in [html!{<nav></nav>}, html!{<nav id="menu"></nav>}, html!{<header></header>}] {
+        let page = content.marked(" data-rwf-page=\"\"").wrap(|child|html!{<html><body>@{child}</body></html>}, "");
+        let source = page.into_string();
+        assert!(source.contains("data-rwf-root"));
+        assert!(source.contains("data-rwf-page"));
+    }
+    println!("PASS form attributes, exact feedback navigation and structural layout markers");
+}

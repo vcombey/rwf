@@ -4,10 +4,17 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 dest=$1
 mkdir -p "$dest"
-[[ -d $2/static ]] || exit 0
-cp -R "$2/static/." "$dest/"
+if [[ -d $2/static ]]; then cp -R "$2/static/." "$dest/"; fi
+# The adjacent contract is the one generated for this build.
+spec=$(dirname "$dest")/openapi.json
+[[ -f $spec ]] || { echo 'Missing generated OpenAPI contract' >&2; exit 1; }
+jq -e 'any(.. | objects; has("text/html"))' "$spec" >/dev/null || exit 0
+project=$2
+uses() {
+    find "$project" -type f \( -name '*.rt' -o -name '*.mjs' -o -name '*.js' \) -exec grep -Fl "$1" {} + | grep . >/dev/null
+}
 cache=${RWF_ASSET_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/rwf/browser}
-mkdir -p "$cache" "$dest/swagger-ui" "$dest/ui-sdk"
+mkdir -p "$cache"
 tmp=$(mktemp -d "$cache/.install-XXXXXXXX")
 trap 'rm -r "$tmp"' EXIT
 # Resolve versions and integrity together from the lockfile.
@@ -20,11 +27,17 @@ copy_asset() {
 }
 copy_asset htmx.org dist/htmx.min.js htmx.min.js
 copy_asset morphdom dist/morphdom-esm.js morphdom.mjs
-copy_asset marked lib/marked.esm.js marked.mjs
-copy_asset dompurify dist/purify.es.mjs purify.mjs
-unpack swagger-ui-dist package/swagger-ui.css package/swagger-ui-bundle.js
-cp "$tmp/package/"swagger-ui* "$dest/swagger-ui/"
-unpack @ui-sdk/web package/browser
-(cd "$tmp/package/browser" && find web.js web -type f -name '*.js' -print0 | tar -cf - --null -T -) | tar -xf - -C "$dest/ui-sdk"
+if uses marked.mjs; then copy_asset marked lib/marked.esm.js marked.mjs; fi
+if uses purify.mjs; then copy_asset dompurify dist/purify.es.mjs purify.mjs; fi
 cp "$root"/browser/rwf-*.mjs "$dest/"
-cp "$root/browser/swagger-ui-init.js" "$dest/swagger-ui/"
+if uses 'swagger()'; then
+    mkdir -p "$dest/swagger-ui"
+    unpack swagger-ui-dist package/swagger-ui.css package/swagger-ui-bundle.js
+    cp "$tmp/package/"swagger-ui* "$dest/swagger-ui/"
+    cp "$root/browser/swagger-ui-init.js" "$dest/swagger-ui/"
+fi
+if uses /static/ui-sdk/; then
+    mkdir -p "$dest/ui-sdk"
+    unpack @ui-sdk/web package/browser
+    (cd "$tmp/package/browser" && find web.js web -type f -name '*.js' -print0 | tar -cf - --null -T -) | tar -xf - -C "$dest/ui-sdk"
+fi

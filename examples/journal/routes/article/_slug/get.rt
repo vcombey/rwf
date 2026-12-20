@@ -135,7 +135,7 @@ pub fn action<F: Format<ArticleDetails>>(ctx: Context, slug: ArticleSlug) -> Act
             <title>{post.title}</title>
             <meta name="description" content={post.description} />
           </head>
-          <header data-rwf-page="" class="grid gap-3 wrap-anywhere">
+          <header class="grid gap-3 wrap-anywhere">
             <h1 class="text-3xl font-semibold">{post.title}</h1>
             <p>{post.description}</p>
             <div class="flex flex-wrap items-center gap-2">
@@ -148,7 +148,7 @@ pub fn action<F: Format<ArticleDetails>>(ctx: Context, slug: ArticleSlug) -> Act
               @{favorite(&slug,post.favoritesCount,post.favorited,signed)}
             </div>
           </header>
-          <div data-rwf-page="" class="grid max-w-2xl gap-6">
+          <div class="grid max-w-2xl gap-6">
             <div
               class="prose prose-neutral dark:prose-invert whitespace-pre-wrap wrap-anywhere"
               hx-disable="true"

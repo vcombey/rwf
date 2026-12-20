@@ -32,3 +32,7 @@ article	url!(/login)	url!(/?feed={"unknown"})	FeedFilter
 deleteComment	let deleted =	let invalid: UserId = slug; let deleted =	UserId
 createArticle	input.body,	input.title,	ArticleBody
 deleteComment	comment, user.id, slug	comment, slug, slug	UserId
+account	form.email	form.secret_password.value	value
+article	url!(/login)	Url(String::from("/login"))	Url
+article	let a = sql!(	let unsafe_html = Html(String::new()); let a = sql!(	Html
+article	let a = sql!(	reply(999,"html",String::new()); let a = sql!(	reply

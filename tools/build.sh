@@ -32,7 +32,7 @@ bash "$root/tools/stage.sh" app "$pkg" "$app" "$contract"
 if [[ $mode == generate ]]; then
     mkdir "$dest"
     cp "$pkg"/{BUILD.bazel,sources.json,openapi.json} "$dest/"
-    (cd "$pkg" && find . -name "*.rt" -type f -print0 | tar -cf - --null -T -) | tar -xf - -C "$dest"
+    (cd "$pkg" && find . \( -name "*.rt" -o -name "*.antt" \) -type f -print0 | tar -cf - --null -T -) | tar -xf - -C "$dest"
     exit
 fi
 verify "$pkg"

@@ -33,11 +33,11 @@ pub fn action(ctx: Visitor, tag: Option<String>, filter: Option<FeedFilter>, pag
         }
     } else { html! {} };
     Ok(HomeResponse::Status200(html! {
-      <header data-rwf-page="" class="grid gap-2">
+      <header class="grid gap-2">
         <h1 class="text-3xl font-semibold">{"Journal"}</h1>
         <p>{"Read, write, and follow the people whose stories you want to keep up with."}</p>
       </header>
-      <div data-rwf-page="" class="grid items-start gap-6 md:grid-cols-[minmax(0,1fr)_12rem]">
+      <div class="grid items-start gap-6 md:grid-cols-[minmax(0,1fr)_12rem]">
         <section>
           <nav class="flex flex-wrap items-center gap-2" aria-label="Article feeds">
             <ui-button><a data-slot="button" href={url!(/)}>{"Global feed"}</a></ui-button>

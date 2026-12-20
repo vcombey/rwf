@@ -2,7 +2,8 @@
 
 // JSON-RPC is decoded here. The host can only re-enter a selected HTTP route,
 // with the original session and CSRF header. It never interprets arguments.
-use crate::rwf::{Encode, quote, reply, segment};
+use crate::rwf::{Encode, quote, segment};
+use crate::channel::reply;
 use crate::json::{Value, Object, parse};
 
 const PROTOCOL: &str = "2025-06-18";

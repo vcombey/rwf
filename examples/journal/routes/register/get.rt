@@ -6,16 +6,11 @@ use crate::components::fields::*;
 pub fn action(ctx: Context, form: RegisterView) -> Action<RegisterPageResponse> {
     let locale = &ctx.locale;
     Ok(RegisterPageResponse::Status200(html! {
-      <form
-        method="post"
-        action={url!(/register)}
-        data-rwf-page=""
-        data-rwf-form-error="journal-form-error"
-      >
+      <form data-rwf-form-error="journal-form-error" action={url!(/register)} method="post">
         <section class="grid gap-4">
-          @{account_field("registration","username",&msg_username_label(locale),&form.username.unwrap_or_default(),url!(/register))}
-          @{account_field("registration","email",&msg_email_label(locale),&form.email.unwrap_or_default(),url!(/register))}
-          @{password("registration",locale)}
+          @{account_field("registration",form.username,&msg_username_label(locale),url!(/register))}
+          @{account_field("registration",form.email,&msg_email_label(locale),url!(/register))}
+          @{password("registration",form.secret_password,locale)}
           @{submit(&msg_create_account(locale))}
         </section>
       </form>

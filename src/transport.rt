@@ -1,7 +1,7 @@
 #![dialect(Rust)]
 
 // Split before unescaping. Only form and query components map '+' to space.
-use crate::rwf::reply;
+use crate::channel::reply;
 use crate::json::{Parse, INVALID};
 use std::collections::BTreeMap;
 

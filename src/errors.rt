@@ -1,6 +1,7 @@
 #![dialect(Rust)]
 
-use crate::rwf::{Encode, Failure, FormIssue, failure, quote, reply};
+use crate::rwf::{Encode, Failure, FormIssue, failure, quote};
+use crate::channel::reply;
 
 impl Encode for FormIssue {
     fn encode(&self) -> String {

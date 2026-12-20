@@ -5,11 +5,10 @@ use crate::generated::*;
 pub fn action(_user: SignedIn, slug: ArticleSlug, form: CommentView) -> Action<CommentPageResponse> {
     Ok(CommentPageResponse::Status200(html! {
       <head><title>{"Write a comment"}</title></head>
-      <a href={url!(/article/{slug})} data-rwf-page="">{"Back to article"}</a>
+      <a href={url!(/article/{slug})}>{"Back to article"}</a>
       <form
         method="post"
         action={url!(/article/{slug}/comments)}
-        data-rwf-page=""
         id="comment-form"
         hx-push-url="false"
         hx-target="this"
@@ -18,7 +17,7 @@ pub fn action(_user: SignedIn, slug: ArticleSlug, form: CommentView) -> Action<C
         data-rwf-clear-on-204="body"
       >
         <section class="grid gap-4">
-          @{crate::components::fields::textarea("article","body","Write a comment",&form.body.unwrap_or_default(),"3")}
+          @{crate::components::fields::textarea("article",form.body,"Write a comment","3")}
           @{crate::components::fields::submit("Post comment")}
         </section>
       </form>

@@ -3,7 +3,7 @@ use crate::rwf::*;
 use crate::generated::*;
 
 pub fn tags(items: Vec<String>) -> Html {
-    let mut links = String::new();
+    let mut links = html! {};
     for tag in items {
         if tag.is_empty() { continue; }
         let link = html! {
@@ -17,9 +17,9 @@ pub fn tags(items: Vec<String>) -> Html {
             </a>
           </ui-button>
         };
-        links.push_str(&link.0);
+        links.append(link);
     }
-    Html(links)
+    links
 }
 
 pub fn favorite(slug: &ArticleSlug, count: i32, mine: bool, signed: bool) -> Html {

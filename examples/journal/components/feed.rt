@@ -14,7 +14,7 @@ fn page_link(link: &impl Fn(PageNumber) -> (Url, Url), page: i32, label: &str) -
             hx-target="#article-feed"
             hx-swap="outerHTML"
             hx-get={target}
-            hx-push-url={Url(href.0.clone())}
+            hx-push-url={href.clone()}
             href={href}
           >
             {label}

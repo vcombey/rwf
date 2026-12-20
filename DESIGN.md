@@ -41,12 +41,17 @@ A test path names the regression check. An open item is a work item, not a guara
 
 - **21, 39.** One connection per database-using action. `transaction(|| { ... })` commits on success and rolls back on failure. Nested calls use savepoints. Errors in checked SQL invalidate the scope even when handled locally. Outside a group, each statement keeps its own cardinality check and commit. The native transaction test observes state after commit, rollback and a nested rollback. Input, rows, hashes, validation issues and tool calls travel as typed values. Only the response and database connection are scoped to the current thread. Reentrant tool calls push a distinct scope. See `host/channel.rt`, `tests/native_cardinality.rt` and `tests/native_host.sh`.
 
+## Pages, forms and browser code
+
+- **15.** Keep Url and Html data private. The public operations are `url!`, `html!`, `clone`, `append` and explicit `Html::trusted` for audited markup. Raw response helpers live outside the application prelude. Internal crate APIs are an implementation boundary, not a sandbox for hostile code. Four misuse cases in `tests/negative.tsv` include a password read and a forged URL.
+- **24, 54–55.** The GET receives controls with a generated field name, submitted text, feedback and hints. Passwords expose feedback alone. The component renders its own markup. The host supplies accessible plain markup for an unhandled error. Accept a single compatible GET or the exact same-host page among several candidates. Reject ambiguity. Form discovery reads complete attributes produced by `html!` in any order. Arbitrary raw HTML is outside this contract. See `tests/native_forms.rt` and `tests/native_host.sh`.
+- **32–33.** Track top-level insertion points while expanding `html!`. Layout boundaries come from the route directories. An explicit document bypasses the normal page layout. The framework consumes a leading head fragment and the root layout chooses the default title. Journal has no routing markers in its views. See the header and nav cases in `tests/native_forms.rt`.
+- **35.** HTML applications get the browser runtime even without an asset directory. Swagger UI, the component library and Markdown dependencies are selected from source references. Computed asset URLs must be supplied by the project. JSON-only applications keep their own static files. Check `tests/native.sh`.
+
 ## Open implementation work
 
 - **20.** Remaining nullability cases.
-- **15.** Restrict escape hatches.
-- **24, 54–55.** Typed form controls and feedback independent of serialized attribute order.
-- **28–30, 32–33, 35–36.** Error resolution, HTTP parameters and status types, nullable fields, structural layouts, assets and localization.
+- **28–30, 36.** Error resolution, HTTP parameters and status types, nullable fields and localization.
 - **38, 40.** Typed subscriptions, concurrency and diagnostics.
 - **45–46, 50–51.** Disposable database checks, reload, route synchronization and port selection.
 

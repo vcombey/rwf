@@ -11,8 +11,8 @@ fn main() {
     let tag = String::from("a&b=é /?#%");
     let feed: Option<generated::FeedFilter> = None;
     let page = generated::PageNumber::new(2).unwrap();
-    println!("{}", url!(/article/{slug}/comments/{comment}).0);
-    println!("{}", url!(/?{tag}&{feed}&{page}).0);
-    println!("{}", url!(/?{feed}).0);
-    println!("{}", url!(/?feed={generated::FeedFilter::following()}).0);
+    println!("{}", url!(/article/{slug}/comments/{comment}).as_str());
+    println!("{}", url!(/?{tag}&{feed}&{page}).as_str());
+    println!("{}", url!(/?{feed}).as_str());
+    println!("{}", url!(/?feed={generated::FeedFilter::following()}).as_str());
 }

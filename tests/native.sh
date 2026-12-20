@@ -47,7 +47,8 @@ entry() {
 }
 printf '\n' >>live.rt
 cat "$tests/native_live.rt" >>live.rt
-entry 'live::test();'
+cat "$tests/native_forms.rt" >>forms.rt
+entry 'live::test(); forms::test();'
 bash "$tests/compile.sh" live_test
 ./live_test
 
@@ -67,7 +68,17 @@ bash "$tests/compile.sh" starter
 printf 'GET /hello/Ada HTTP/1.1\r\nAccept: application/json\r\n\r\n' | ./starter --request >response
 grep -q '^HTTP/1.1 200' response
 sed $'1,/^\r$/d' response | jq -e '. == {name:"Ada"}' >/dev/null
-echo 'PASS independent application'
+printf 'GET / HTTP/1.1\r\n\r\n' | ./starter --request >response
+grep -q 'data-rwf-root="routes"' response
+grep -q 'data-rwf-page=""' response
+bash "$root/tools/assets.sh" "$PWD/static" "$tmp/hello"
+[[ -s static/htmx.min.js && -s static/morphdom.mjs && ! -e static/ui-sdk && ! -e static/swagger-ui && ! -e static/marked.mjs ]]
+mkdir -p "$tmp/service/static" "$tmp/api"
+echo 'body {}' >"$tmp/service/static/style.css"
+echo '{"paths":{}}' >"$tmp/api/openapi.json"
+bash "$root/tools/assets.sh" "$tmp/api/static" "$tmp/service"
+[[ -f $tmp/api/static/style.css && ! -f $tmp/api/static/htmx.min.js ]]
+echo 'PASS independent application and browser dependencies'
 jq '.components.schemas.Directory = {
     type:"object", required:["people"], additionalProperties:false,
     properties:{

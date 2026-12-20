@@ -12,23 +12,46 @@ pub fn submit(label: &str) -> Html {
     }
 }
 
-pub fn labeled(id: &str, label: &str, control: Html) -> Html {
+pub fn labeled(id: &str, label: &str, field: &Feedback, control: Html) -> Html {
+    let key = field.name;
+    let note = match (&field.error,&field.hint) {
+        (Some(msg),_) => html! {
+          <ui-field-error
+            id={format!("error-{key}")}
+            data-slot="field-error"
+            data-rwf-error-for={key}
+            match="true"
+            role="alert"
+          >
+            {msg}
+          </ui-field-error>
+        },
+        (_,Some(msg)) => html! {
+          <span class="text-sm text-muted-foreground">{msg}</span>
+        },
+        _ => html! {},
+    };
     html! {
       <ui-field data-slot="field" data-rwf-field="">
         <ui-field-label id={format!("{id}-label")} data-slot="field-label"><label for={id}>{label}</label></ui-field-label>
         @{control}
+        <div id={format!("{key}-feedback")} aria-live="polite">@{note}</div>
       </ui-field>
     }
 }
 
-pub fn textarea(prefix: &str, key: &str, label: &str, value: &str, rows: &str) -> Html {
+pub fn textarea(prefix: &str, field: Control, label: &str, rows: &str) -> Html {
+    let key = field.feedback.name;
+    let value = field.text();
     let id = format!("{prefix}-{key}");
-    labeled(&id,label,html! {
+    labeled(&id,label,&field.feedback,html! {
       <ui-textarea><textarea name={key} data-slot="textarea" id={id} rows={rows}>{value}</textarea></ui-textarea>
     })
 }
 
-pub fn account_field(prefix: &str, key: &str, label: &str, value: &str, action: Url) -> Html {
+pub fn account_field(prefix: &str, field: Control, label: &str, action: Url) -> Html {
+    let key = field.feedback.name;
+    let value = field.text();
     let id = format!("{prefix}-{key}");
     let target = format!("#{key}-feedback");
     let feedback = format!("{key}-feedback");
@@ -40,7 +63,7 @@ pub fn account_field(prefix: &str, key: &str, label: &str, value: &str, action: 
     let kind = match key { "image" => "url", "email" => "email", _ => "text" };
     let autocomplete = if key == "image" { "url" } else { key };
     let headers = format!("{{\"RWF-Validate\":\"{key}\"}}");
-    labeled(&id,label,html! {
+    labeled(&id,label,&field.feedback,html! {
       <ui-input>
         <input
           type={kind}
@@ -60,11 +83,10 @@ pub fn account_field(prefix: &str, key: &str, label: &str, value: &str, action: 
           hx-sync="this:replace"
         />
       </ui-input>
-      <div id={feedback} aria-live="polite"></div>
     })
 }
 
-pub fn password(prefix: &str, locale: &str) -> Html {
+pub fn password(prefix: &str, field: Feedback, locale: &str) -> Html {
     let id = format!("{prefix}-password");
     let autocomplete = if prefix == "login" { "current-password" } else { "new-password" };
     let label = if prefix == "settings" { msg_new_password(locale) } else { msg_password_label(locale) };
@@ -75,11 +97,11 @@ pub fn password(prefix: &str, locale: &str) -> Html {
           </ui-field-description>
         }
     } else { html! {} };
-    labeled(&id,&label,html! {
+    labeled(&id,&label,&field,html! {
       <ui-password-input data-slot="password-input">
         <input
           type="password"
-          name="password"
+          name={field.name}
           data-slot="password-input-control"
           id={id}
           autocomplete={autocomplete}

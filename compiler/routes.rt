@@ -173,11 +173,15 @@ pub fn discover(c: &Contract, sources: &Value) -> Vec<Route> {
 }
 
 fn layout(file: &str, files: &Strings, initial: &str) -> String {
-    let mut expr = initial.to_string();
+    let mut expr = format!("({initial}).marked({:?})", " data-rwf-page=\"\"");
     let mut dir = file;
     while let Some((parent, _)) = dir.rsplit_once('/') {
         if let Some(module) = files.get(&format!("{parent}/layout.rt")) {
-            expr = format!("crate::{module}::layout({expr},&locale,signed)");
+            let key = if parent=="routes" { String::new() } else {
+                let path = parent.trim_start_matches("routes");
+                format!("{path}|{path}")
+            };
+            expr = format!("({expr}).wrap(|child|crate::{module}::layout(child,&locale,signed),{key:?})");
         }
         dir = parent;
     }
@@ -225,13 +229,13 @@ fn url(c: &Contract, r: &Route) -> String {
             pattern.push_str(&format!("{k}={{$q_{k}:expr}}"));
             required = true;
             pushes.push_str(&format!(
-                "let v:&{t}=&($q_{k}); url.push_query({k:?},&v.to_string());"
+                "let v:&{t}=&($q_{k}); params.push(({k:?},v.to_string()));"
             ));
         } else {
             fields.push_str(&format!("{k}:Option<{t}>,"));
             defaults.push_str(&format!("{k}:None,"));
             pushes.push_str(&format!(
-                "if let Some(v)=q.{k} {{url.push_query({k:?},&v.to_string());}}"
+                "if let Some(v)=q.{k} {{params.push(({k:?},v.to_string()));}}"
             ));
         }
     }
@@ -251,7 +255,7 @@ fn url(c: &Contract, r: &Route) -> String {
         };
         init = format!("struct Query{{{fields}}} let q=Query{{{entries} ..Query{{{defaults}}}}};");
     }
-    format!("{rules}({pattern})=>{{{{let mut url=$crate::rwf::Url(format!({template:?}{args}));{init}{pushes}url}}}};\n")
+    format!("{rules}({pattern})=>{{{{let path=format!({template:?}{args});let mut params=Vec::new();{init}{pushes}$crate::rwf::Url::from_route(path,params)}}}};\n")
 }
 
 fn response(c: &Contract, r: &Route, preview: bool, out: &mut String) -> (bool, bool, bool) {
@@ -315,7 +319,7 @@ fn response(c: &Contract, r: &Route, preview: bool, out: &mut String) -> (bool, 
         } else if page {
             html = true;
             typ = "Html".to_string();
-            format!("reply({n},\"html\",layout(v).0)")
+            format!("reply({n},\"html\",layout(v).into_string())")
         } else if content.has("text/plain") {
             typ = "String".to_string();
             format!("reply({n},\"text\",v)")
@@ -356,16 +360,6 @@ fn descriptor(c: &Contract, r: &Route, body: &Value) -> String {
     format!("{{\"name\":{},\"description\":{},\"inputSchema\":{{\"type\":\"object\",\"properties\":{},\"required\":{},\"additionalProperties\":false}}}}",quote(&r.name),quote(description),props.encode(),required.encode())
 }
 
-fn fields(body: &Value) -> Vec<String> {
-    let mut names = Vec::new();
-    for (k, v) in body.at("properties").entries() {
-        if !v.yes("writeOnly") && v.s("format") != "password" {
-            names.push(k.clone());
-        }
-    }
-    names
-}
-
 pub fn emit(
     c: &Contract,
     routes: &Vec<Route>,
@@ -398,7 +392,7 @@ pub fn emit(
                 } else {
                     view
                 };
-                arms.push_str(&format!("\"@{n}\"=>reply({n},\"html\",({expr}).0),"));
+                arms.push_str(&format!("\"@{n}\"=>reply({n},\"html\",({expr}).into_string()),"));
             }
         }
     }
@@ -429,22 +423,21 @@ pub fn emit(
                 .iter()
                 .find(|post| format!("{}View", title(&post.name)) == *v && post.method == "POST")
                 .expect("unknown form view");
-            let columns = fields(&c.schema(&form.body));
-            if !views.contains_key(v) {
-                let mut props = String::new();
-                for k in &columns {
-                    props.push_str(&format!("{k}:Option<String>,"));
-                }
-                out.push_str(&format!(
-                    "record!{{pub struct {v}{{{}}}}}\n",
-                    props.trim_end_matches(',')
-                ));
-                views.insert(v.clone(), form.name.clone());
-            }
+            let mut props = String::new();
             reads.push_str(&format!("let v{i}={v}{{"));
-            for k in columns {
+            for (k, prop) in c.schema(&form.body).at("properties").entries() {
                 let key = format!("{}.{k}",form.name);
-                reads.push_str(&format!("{k}:input.views.get({key:?}).cloned(),"));
+                let feedback = format!("Feedback::read({k:?},{key:?},&input.views)");
+                if prop.yes("writeOnly") || prop.s("format") == "password" {
+                    props.push_str(&format!("pub secret_{k}:Feedback,"));
+                    reads.push_str(&format!("secret_{k}:{feedback},"));
+                } else {
+                    props.push_str(&format!("pub {k}:Control,"));
+                    reads.push_str(&format!("{k}:Control::read({feedback},{key:?},&input.views),"));
+                }
+            }
+            if views.insert(v.clone(),form.name.clone()).is_none() {
+                out.push_str(&format!("pub struct {v}{{{props}}}\n"));
             }
             reads.push_str("};");
             params.push_str(&format!(",v{i}"));
@@ -550,7 +543,7 @@ pub fn emit(
             call("")
         };
         let page = layout(&r.file, files, "page");
-        arms.push_str(&format!("{name:?}=>{{let policy=crate::errors::Validation{{api:json,status:{status},array:{array}}};let Some(request)=crate::transport::Request::read({path:?},&input) else {{return;}};{reads} let layout=|page|if fragment{{page}}else{{{page}}};let ctx={ctx};{dispatch}}},\n"));
+        arms.push_str(&format!("{name:?}=>{{let policy=crate::errors::Validation{{api:json,status:{status},array:{array}}};let Some(request)=crate::transport::Request::read({path:?},&input) else {{return;}};{reads} let layout=|page:Html|if fragment{{page}}else{{{page}}};let ctx={ctx};{dispatch}}},\n"));
         let media = &r.media;
         let negotiate = res.has("406") || generic;
         registry.push_str(&format!("Route{{name:{name:?},path:{path:?},method:{method:?},access:{access:?},session:{session},html:{html},api:{api},negotiate:{negotiate},media:&{media:?},pages:&{pages:?},preview:{preview},preview_json:{live_json},preview_html:{live_html},schema:{:?}}},\n",body.encode()));

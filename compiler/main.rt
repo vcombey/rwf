@@ -52,7 +52,7 @@ fn main() {
         Some(postgres::open().expect("database schema references require PostgreSQL"))
     } else { None };
     let contract = Contract::new(document, db.as_mut());
-    let mut code = String::from("#![dialect(Rust)]\nuse crate::rwf::*;\n");
+    let mut code = String::from("#![dialect(Rust)]\nuse crate::rwf::*;\nuse crate::channel::reply;\n");
     let mut names = Strings::new();
     let runtime = fs::read_to_string("modules.txt").unwrap();
     let mut files = Strings::new();

@@ -1,6 +1,7 @@
 #![dialect(Rust)]
 
-use crate::rwf::{Context, FormIssue, Submission, Task, failure, reply};
+use crate::rwf::{Context, FormIssue, Submission, Task, failure};
+use crate::channel::reply;
 use crate::json::{Decode, Object, Value, Parse, INVALID, parse};
 use crate::schema::{keys, required, validate};
 use crate::transport::Request;

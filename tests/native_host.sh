@@ -89,6 +89,10 @@ password=$(openssl rand -hex 12)
 user="username=$name&email=$name@example.com&password=$password"
 get /register
 contains data-rwf-fields
+contains 'data-rwf-root="routes"'
+contains 'data-rwf-layout="/register|/register"'
+contains 'data-rwf-page=""'
+contains 'name="_csrf"'
 [[ -n $csrf ]]
 # Two independent sessions claim the same fresh name with distinct addresses.
 race() {

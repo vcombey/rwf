@@ -310,7 +310,7 @@ pub fn dispatch(
             };
             result.header("Vary", &joined);
         }
-        if result.body.starts_with("<html>") {
+        if result.body.starts_with("<html>") || result.body.starts_with("<html ") {
             result.body = crate::forms::layout(&result.body, &locale);
         }
     }
@@ -319,7 +319,7 @@ pub fn dispatch(
 
 fn login_response() -> Response {
     match crate::generated::login_url() {
-        Some(url) => Response::redirect(&url.0),
+        Some(url) => Response::redirect(url.as_str()),
         None => Response::new(401),
     }
 }

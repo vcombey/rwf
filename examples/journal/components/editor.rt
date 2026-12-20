@@ -3,7 +3,9 @@ use crate::rwf::*;
 use crate::generated::*;
 use crate::components::fields::{labeled, submit, textarea};
 
-fn editor_field(key: &str, label: &str, value: &str) -> Html {
+fn editor_field(field: Control, label: &str) -> Html {
+    let key = field.feedback.name;
+    let value = field.text();
     let id = format!("editor-{key}");
     let hint = if key == "tags" {
         html! {
@@ -12,23 +14,23 @@ fn editor_field(key: &str, label: &str, value: &str) -> Html {
           </ui-field-description>
         }
     } else { html! {} };
-    labeled(&id,label,html! {
+    labeled(&id,label,&field.feedback,html! {
       <ui-input><input type="text" name={key} value={value} data-slot="input" id={id} /></ui-input>
       @{hint}
     })
 }
 
-pub fn editor(action: Url, heading: &str, title: &str, description: &str, body: &str, tags: &str) -> Html {
+pub fn editor(action: Url, heading: &str, title: Control, description: Control, body: Control, tags: Control) -> Html {
     html! {
       <head><title>{heading}</title></head>
-      <section data-rwf-page="" class="mx-auto grid w-full max-w-xl gap-4">
+      <section class="mx-auto grid w-full max-w-xl gap-4">
         <h1 class="text-3xl font-semibold">{heading}</h1>
         <form method="post" action={action} data-rwf-form-error="journal-form-error">
           <section class="grid gap-4">
-            @{editor_field("title","Title",title)}
-            @{editor_field("description","Description",description)}
-            @{textarea("editor","body","Body",body,"12")}
-            @{editor_field("tags","Tags",tags)}
+            @{editor_field(title,"Title")}
+            @{editor_field(description,"Description")}
+            @{textarea("editor",body,"Body","12")}
+            @{editor_field(tags,"Tags")}
             @{submit("Save article")}
           </section>
         </form>

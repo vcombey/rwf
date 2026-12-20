@@ -121,3 +121,5 @@ pub fn transaction<T>(run: impl FnOnce() -> Task<T>) -> Task<T> {
         if failed { Err(Failure::Database) } else { result }
     })
 }
+
+pub(crate) fn reply(code:u32, kind:&str, body:String) { finish(code,kind,body,String::new()); }
