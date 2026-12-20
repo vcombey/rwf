@@ -1,98 +1,363 @@
-<section class="hero" aria-labelledby="hero-title">
-  <div class="singularity" aria-hidden="true">
-    <div class="scene">
-      <img class="scene-poster" src="@root/assets/horizon.webp" alt="" fetchpriority="high">
-      <canvas class="scene-canvas"></canvas>
-    </div>
-  </div>
-  <div class="wrap hero-inner"><div class="hero-copy">
-    <p class="framework-name">Rattle Web Framework</p>
-    <h1 id="hero-title">{{The Singularity|Le Web avec}}<br><em>{{Framework.|Rattle.}}</em></h1>
-    <div class="hero-summary">
-      <p>{{Build a full-stack web app in|Créez une application web en}} <a href="https://github.com/anthropics/rattle">Rattle</a>. {{Write HTML and SQL alongside your actions. Check each route against OpenAPI and each query against PostgreSQL before serving a request.|Écrivez le HTML et le SQL dans vos actions. Vérifiez chaque route avec OpenAPI et chaque requête avec PostgreSQL avant de servir la première page.}}</p>
-      <p><strong>{{Prove the rules you care about with dependent types.|Prouvez vos règles métier avec les types dépendants.}}</strong></p>
-    </div>
-    <div class="actions">
-      <a class="button button-primary" href="@lang/chapitres/installation/">{{Get started|Démarrer}} <span aria-hidden="true">↗</span></a>
-      <a class="button button-secondary" href="#framework">{{Explore RWF|Explorer RWF}}</a>
-    </div>
-  </div></div>
-</section>
+<!DOCTYPE html>
+<html lang="@locale" hx-boost="true"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="{{RWF is the Rattle Web Framework. Build full-stack web apps with server-rendered HTML, PostgreSQL-checked SQL and typed OpenAPI routes.|RWF est le Rattle Web Framework. Créez des applications web avec du HTML rendu côté serveur, des requêtes SQL vérifiées par PostgreSQL et des routes OpenAPI typées.}}">
+<meta name="theme-color" content="#090809"><title>@title</title>
+<link rel="icon" href="@root/assets/mark.png">
+<link rel="preload" as="style" href="@root/assets/site.css">
+<link rel="stylesheet" href="@root/assets/landing.css">
+<meta name="htmx-config" content="{&quot;historyRestoreAsHxRequest&quot;:false,&quot;allowScriptTags&quot;:false,&quot;defaultSettleDelay&quot;:0}">
+<script defer="defer" src="@root/assets/htmx.min.js"></script>
+<script type="module" src="@root/assets/rwf-htmx.mjs"></script>
+<script type="module" src="@root/assets/landing.mjs"></script></head>
+<body hx-history="false"><a class="skip-link" href="#main">{{Skip to content|Aller au contenu}}</a>
+<header class="site-header"><div class="wrap site-nav"><a class="brand" href="@lang/" aria-label="{{RWF home|Accueil RWF}}"><span class="brand-orbit" aria-hidden="true"></span>RWF
+  </a><nav aria-label="{{Main navigation|Navigation principale}}"><a href="@lang/code/" hx-boost="false" id="code-link">Code</a><a href="#framework">Framework</a><a href="#journal">Journal</a><a href="@lang/guide/">Docs</a><a href="https://github.com/vcombey/rwf">GitHub</a></nav>
+</div></header>
+<main id="main">
+<section class="hero" aria-labelledby="hero-title"><div class="singularity" aria-hidden="true"><div class="scene"><img class="scene-poster" src="@root/assets/horizon.webp" alt="" fetchpriority="high"><canvas class="scene-canvas"></canvas></div></div><div class="wrap hero-inner"><div class="hero-copy"><p class="framework-name">Rattle Web Framework</p><h1 id="hero-title">{{The Singularity<br><em>Framework.</em>|Le framework<br><em>de la singularité.</em>}}</h1><div class="hero-summary" id="rattle"><p><a href="https://github.com/anthropics/rattle#readme">Rattle</a> {{is a programming language designed for AI agents. It brings dependent types to traditional software development. The same idea underlies Lean, which checked AI-assisted proofs of the Riemann hypothesis and the Navier–Stokes blowup result. In Rattle, your agent can prove that its code obeys the laws you define, and the compiler checks the proof.|est un langage de programmation conçu pour les agents IA. Il introduit les types dépendants dans le développement logiciel traditionnel. La même idée sous-tend Lean, qui a vérifié des preuves assistées par IA de l’hypothèse de Riemann et du résultat d’explosion de Navier–Stokes. En Rattle, votre agent peut prouver que son code respecte les lois que vous définissez et le compilateur vérifie la preuve.}}</p><p><strong>{{Rattle Web Framework brings this to the web.|Rattle Web Framework applique cette idée au Web.}}</strong></p></div><div class="actions"><a class="button button-primary" href="@lang/chapitres/installation/">{{Get started|Démarrer}}</a><a class="button button-secondary" href="#framework">{{Explore RWF|Explorer RWF}}</a></div></div></div></section>
 <div id="framework">
-<section class="point" id="openapi"><div class="wrap split">
-  <div><p class="eyebrow">01 &nbsp; / &nbsp; OpenAPI</p>
-    <h2>{{One route, two representations.|Une route, deux représentations.}}</h2>
-    <p>{{The same action returns a page to a browser and a JSON object to an API client. Switch the Accept header to see the response for|La même action répond en HTML au navigateur et en JSON à un client d’API. Changez l’en-tête Accept pour voir la réponse de}} <code>/hello/Ada</code>.</p>
-    <a class="more" href="@lang/chapitres/routage/">{{Read the routing guide|Guide du routage}} ↗</a>
-  </div>
-  <div class="panel">
-    <div class="bar"><span>starter/routes/hello/_name/get.rt</span><a href="@lang/code/#starter/routes/hello/_name/get.rt">{{Source|Source}} ↗</a></div>
-    <pre><code data-file="starter/routes/hello/_name/get.rt"></code></pre>
-    <div class="controls"><span>Accept</span><button aria-pressed="true" data-accept="html">text/html</button><button aria-pressed="false" data-accept="json">application/json</button></div>
-    <output id="hello">Hello, Ada!</output>
-  </div>
-</div></section>
-<section class="point" id="proofs"><div class="wrap split">
-  <div><p class="eyebrow">02 &nbsp; / &nbsp; {{Proofs|Preuves}}</p>
-    <h2>{{Specify when a delete succeeds.|Précisez quand une suppression réussit.}}</h2>
-    <p>{{A successful response requires exactly one deleted row. In this example, the Rattle proof checks how a supplied count maps to a status. PostgreSQL still decides which rows match.|Une réponse de succès exige exactement une ligne supprimée. Ici, la preuve Rattle vérifie le statut pour chaque nombre de lignes fourni. PostgreSQL détermine quelles lignes correspondent.}}</p>
-    <a class="more" href="@lang/code/#examples/verified-delete/proofs/Lib.antt">{{Read the proof|Lire la preuve}} ↗</a>
-  </div>
-  <div class="panel"><div class="bar">policy.rt <span>#[total]</span></div>
-    <pre><code data-file="examples/verified-delete/src/policy.rt"></code></pre>
-    <div class="controls"><label for="rows">{{Rows deleted|Lignes supprimées}}</label><input type="range" min="0" max="5" value="1" id="rows"><b id="count">1</b></div>
-    <output id="status">204 No Content</output>
-  </div>
-</div></section>
-<section class="point" id="typedsql"><div class="wrap split">
-  <div><p class="eyebrow">03 &nbsp; / &nbsp; TypedSQL</p>
-    <h2>{{Catch SQL errors at build time.|Détectez les erreurs SQL à la compilation.}}</h2>
-    <p>{{A comment ID and an article slug have different types. Swap them below to see why the call fails before a DELETE reaches the database.|Un identifiant de commentaire et un slug d’article ont des types différents. Inversez-les pour voir pourquoi la compilation échoue avant toute suppression.}}</p>
-    <a class="more" href="@lang/chapitres/sql-type/">{{Explore TypedSQL|Découvrir TypedSQL}} ↗</a>
-  </div>
-  <div class="panel"><div class="bar">comments/_comment/delete.rt <button id="swap" aria-pressed="false">{{Swap arguments|Inverser}}</button></div>
-    <pre><code id="sql" data-file="examples/journal/routes/article/_slug/comments/_comment/delete.rt"></code></pre>
-    <output id="verdict" data-good="{{Parameter types match|Types compatibles}}" data-bad="{{Expected a comment ID at $1, found an article slug.|Le paramètre $1 attend un identifiant de commentaire et reçoit un slug.}}">{{Parameter types match|Types compatibles}}</output>
-  </div>
-</div></section>
-<section class="point" id="htmx"><div class="wrap split">
-  <div><p class="eyebrow">04 &nbsp; / &nbsp; HTMX</p>
-    <h2>{{Start with a form.|Commencez par un formulaire.}}</h2>
-    <p>{{Journal inserts its comment form into an article with hx-get. A successful POST clears the field and leaves the reader on the article.|Journal insère le formulaire de commentaire dans un article avec hx-get. Un POST réussi vide le champ et laisse le lecteur sur l’article.}}</p>
-    <a class="more" href="@lang/chapitres/htmx/">{{Read the HTMX guide|Guide HTMX}} ↗</a>
-  </div>
-  <div class="panel"><div class="bar">{{Search the guide|Rechercher dans le guide}} <span>RWF</span></div>
-    <div class="searchbox"><input type="search" aria-label="{{Search the guide|Rechercher dans le guide}}" placeholder="{{Try forms, SQL, JSON…|Formulaires, SQL, JSON…}}" autocomplete="off"></div>
-    <div class="results" data-results aria-live="polite"></div>
-  </div>
-</div></section>
-<section class="point" id="auto-refresh"><div class="wrap split">
-  <div><p class="eyebrow">05 &nbsp; / &nbsp; Auto Refresh</p>
-    <h2>{{Two readers, one article.|Deux lecteurs, un article.}}</h2>
-    <p>{{Journal watches the comments for this article. When a transaction commits, the server checks which tabs need a new snapshot. Try the local simulation.|Journal suit les commentaires de cet article. À chaque transaction validée, le serveur détermine les onglets à actualiser. Essayez la simulation locale.}}</p>
-    <a class="more" href="@lang/chapitres/auto-refresh/">{{How subscriptions work|Comprendre les abonnements}} ↗</a>
-  </div>
-  <div class="panel"><div class="bar">Journal <span>/_rwf/live</span></div>
-    <div class="tabs"><div><small>Camille</small><strong>The shortest map</strong><p class="message"></p></div><div><small>Inès</small><strong>The shortest map</strong><p class="message" aria-live="polite"></p></div></div>
-    <form class="controls" id="comment"><input aria-label="{{Comment|Commentaire}}" maxlength="75" required value="{{Meet at the bridge?|Rendez-vous au pont ?}}"><button>{{Post|Publier}}</button></form>
-  </div>
-</div></section>
-<section class="point" id="translations"><div class="wrap split">
-  <div><p class="eyebrow">06 &nbsp; / &nbsp; MessageFormat 2</p>
-    <h2>{{Keep errors in the reader’s language.|Des erreurs dans la langue du lecteur.}}</h2>
-    <p>{{The login action returns one field error. The generated message function picks the translation from the Journal catalog.|L’action de connexion renvoie une erreur de champ. La fonction générée choisit la traduction dans le catalogue de Journal.}}</p>
-    <a class="more" href="@lang/chapitres/traductions/">{{Explore translations|Voir les traductions}} ↗</a>
-  </div>
-  <div class="panel"><div class="bar">messages.mf2.json <span>invalid_credentials</span></div>
-    <pre><code>msg_invalid_credentials(&amp;ctx.locale)</code></pre>
-    <div class="controls"><button data-locale-option="en">English</button><button data-locale-option="fr">Français</button></div>
-    <output id="translated"></output>
-  </div>
-</div></section>
+<section class="selling-point point-openapi" id="openapi" aria-labelledby="route-title"><div class="wrap openapi-layout"><div class="openapi-intro"><div class="point-copy"><p class="point-name">OpenAPI</p><h2 id="route-title">{{One contract to rule them all.|Un seul contrat pour les gouverner tous.}}</h2></div><div class="point-copy"><p>{{Reference a database column in <code>openapi.yaml</code> and add stricter limits for a form. RWF checks field values and controller responses at build time. Each <code>NewPassword</code> carries a proof that it meets both length limits. Select an operation in <code>mcp.rt</code> to generate an MCP tool that calls the same controller.|Référencez une colonne de la base dans <code>openapi.yaml</code> et ajoutez des limites plus strictes pour un formulaire. RWF vérifie les valeurs des champs et les réponses des contrôleurs à la compilation. Chaque <code>NewPassword</code> porte la preuve du respect des deux limites de longueur. Sélectionnez une opération dans <code>mcp.rt</code> pour générer un outil MCP qui appelle le même contrôleur.}}</p><a class="point-link" href="@lang/chapitres/routage/">{{Read the OpenAPI guide|Lire le guide OpenAPI}}</a></div></div><div class="example contract-demo openapi-demo" data-feature-animation="data-feature-animation" data-animation-duration="5300" data-cycle-errors="data-cycle-errors" data-mismatch-type="String"><div class="openapi-contract contract-source"><div class="contract-heading"><span class="file-name">openapi.yaml</span><span class="contract-status">{{Type check succeeded|Types vérifiés}}</span></div><div class="openapi-contract-code">
+<pre tabindex="0" aria-label="OpenAPI password schema"><code><span class="code-comment"># components / schemas</span>
+<span class="code-type" data-link-source="password">NewPassword</span>:
+  <span class="code-key">type</span>: string
+  <span class="code-key">format</span>: password
+  <span class="code-key">writeOnly</span>: true
+  <span class="code-key">minLength</span>: <span class="code-literal" data-link-source="minLength">8</span>
+  <span class="code-key">maxLength</span>: <span class="code-literal" data-link-source="maxLength">256</span></code></pre>
+<pre tabindex="0" aria-label="OpenAPI operation"><code><span class="code-key">paths</span>:
+  <span class="code-string link-route" data-link-source="route">/articles</span>:
+    <span class="code-key">post</span>:
+      <span class="code-key">operationId</span>: <span class="contract-token" data-type="request" data-link-source="operation">createArticle</span>
+      <span class="code-key">requestBody</span>:
+        <span class="code-key">$ref</span>: <span class="code-string">'#/components/requestBodies/</span><span class="contract-token" data-type="request" data-link-source="request">ArticleForm</span>'</code></pre>
+<pre tabindex="0" aria-label="OpenAPI form schema"><code><span class="code-comment"># components / schemas</span>
+<span class="code-type">ArticleForm</span>:
+  type: object
+  <span class="code-key">required</span>: [title, description, body]
+  <span class="code-key">additionalProperties</span>: false
+  <span class="code-key">properties</span>:
+    <span class="contract-token" data-type="form" data-link-source="title">title</span>: {$ref: '#/components/schemas/ArticleFormTitle'}
+    <span class="contract-token" data-type="form" data-link-source="description">description</span>: {$ref: '#/components/schemas/ArticleFormDescription'}
+    <span class="contract-token" data-type="form" data-link-source="body">body</span>: {$ref: '#/components/schemas/ArticleFormBody'}
+    <span class="contract-token" data-type="form" data-link-source="tags">tags</span>: {type: <span class="code-type">string</span>, maxLength: 1024}
+
+<span class="code-type">ArticleFormTitle</span>:
+  $ref: '#/components/schemas/ArticleTitle'
+  minLength: 1
+  maxLength: 200
+
+<span class="code-type">ArticleTitle</span>:
+  $ref: './Gen/Db.openapi.yaml#/components/schemas/ArticleTitle'</code></pre>
+</div></div><div class="openapi-boxes"><div class="openapi-box"><div class="contract-heading"><p class="file-name">generated.rt · {{example|exemple}}</p></div>
+<pre tabindex="0" aria-label="Generated Rattle password type"><code><span class="code-comment">// Example contract for openapi.yaml</span>
+<span class="code-key">fn</span> valid_new_password(n: u32) -&gt; bool {
+    n &gt;= <span class="code-literal" data-link="minLength">8</span> &amp;&amp; n &lt;= <span class="code-literal" data-link="maxLength">256</span>
+}
+<span class="code-key">struct</span> <span class="code-type" data-link="password">NewPassword</span> { value: String }
+<span class="code-key">fn</span> checked(value: String) -&gt; NewPassword
+    <span class="code-key">requires</span> { specs.valid_password value }
+{ NewPassword { value } }</code></pre>
+</div><div class="openapi-box openapi-form openapi-checked"><div class="contract-heading"><p class="file-name">routes/editor/get.rt</p></div><form class="openapi-editor" method="post" action="@lang/articles" data-rwf-fields="{&quot;title&quot;:{&quot;type&quot;:&quot;string&quot;,&quot;minLength&quot;:1,&quot;pattern&quot;:&quot;[^ ]&quot;,&quot;maxLength&quot;:200,&quot;present&quot;:true},&quot;description&quot;:{&quot;type&quot;:&quot;string&quot;,&quot;minLength&quot;:1,&quot;maxLength&quot;:1000,&quot;present&quot;:true},&quot;body&quot;:{&quot;type&quot;:&quot;string&quot;,&quot;maxLength&quot;:20000,&quot;minLength&quot;:1,&quot;present&quot;:true},&quot;tags&quot;:{&quot;type&quot;:&quot;string&quot;,&quot;maxLength&quot;:1024,&quot;present&quot;:false}}" data-rwf-closed=""><fieldset><legend>New article</legend><label data-type="form" data-link="title">Title<input pattern="[\s\S]{1,200}" maxlength="400" required="required" type="text" name="title" value="Notes from the Observatory" readonly="readonly"></label><label data-type="form" data-link="description">Description<input pattern="[\s\S]{1,1000}" maxlength="2000" required="required" type="text" name="description" value="First light, just after dusk." readonly="readonly"></label><label data-type="form" data-link="body">Body<textarea maxlength="40000" required="required" name="body" rows="2" readonly="readonly">The dome opened as the last light faded.</textarea></label><label data-type="form" data-link="tags">Tags<input pattern="[\s\S]{0,1024}" maxlength="2048" type="text" name="tags" value="astronomy, journal" readonly="readonly"></label></fieldset>
+</form>
+<pre class="openapi-form-code" tabindex="0" aria-label="HTML form for publishing an article"><code><span class="code-tag">&lt;form</span> method="post"
+  action=<span class="code-var">{url!(</span><span class="code-string link-route" data-link="route">/articles</span><span class="code-var">)}</span><span class="code-tag">&gt;</span>
+  <span class="code-tag">&lt;input</span> name="<span class="contract-token contract-input contract-destination" data-type="form" data-link="title" data-invalid-value="headline" data-error-label="{{Unknown form field|Champ inconnu}}">title</span>" required /&gt;
+  <span class="code-tag">&lt;input</span> name="<span class="contract-token" data-type="form" data-link="description">description</span>" required /&gt;
+  <span class="code-tag">&lt;textarea</span> name="<span class="contract-token" data-type="form" data-link="body">body</span>" required&gt;&lt;/textarea&gt;
+  <span class="code-tag">&lt;input</span> name="<span class="contract-token" data-type="form" data-link="tags">tags</span>" /&gt;
+<span class="code-tag">&lt;/form&gt;</span></code></pre>
+<p class="form-diagnostic">Unknown form field <code>"headline"</code> for <code>createArticle</code></p></div><div class="openapi-box contract-target openapi-checked"><div class="contract-heading"><p class="file-name">routes/articles/post.rt</p></div>
+<pre tabindex="0" aria-label="Generated Rattle type and article controller"><code><span class="code-comment">// Generated from openapi.yaml</span>
+<span class="code-key">pub struct</span> ArticleForm {
+    <span class="contract-token" data-type="form" data-link="title">title</span>: String,
+    <span class="contract-token" data-type="form" data-link="description">description</span>: String,
+    <span class="contract-token" data-type="form" data-link="body">body</span>: String,
+    <span class="contract-token" data-type="form" data-link="tags">tags</span>: Option&lt;String&gt;,
+}
+<span class="code-key">use</span> crate::generated::*;
+<span class="code-key">pub fn</span> action&lt;F: RedirectOrJson&lt;PublishedArticle&gt;&gt;(
+    user: <span class="code-type">SignedIn</span>,
+    input: <span class="contract-token contract-input" data-type="request" data-link="request" data-error-label="{{Controller expects ArticleForm|Le contrôleur attend ArticleForm}}">ArticleForm</span>,
+) -&gt; Action&lt;<span class="contract-token" data-type="response" data-link="operation">CreateArticleResponse</span>&lt;F&gt;&gt; {
+    let ArticleForm { title, description, body, tags } = input;
+    // …
+}</code></pre>
 </div>
-<section class="point" id="journal"><div class="wrap split">
-  <div><p class="eyebrow">07 &nbsp; / &nbsp; Journal</p><h2>{{Explore the Journal.|Explorez Journal.}}</h2>
-    <p>{{Follow a request from an OpenAPI operation to a Rattle action, a PostgreSQL query and the HTML that reaches the reader.|Suivez une requête depuis le contrat OpenAPI jusqu’à l’action Rattle, la requête PostgreSQL et le HTML reçu par le lecteur.}}</p>
-    <a class="button button-primary" href="@lang/chapitres/journal/">{{Start the tutorial|Suivre le tutoriel}} ↗</a></div>
-  <a class="shot" href="@lang/code/#examples/journal/routes/get.rt"><img src="@root/assets/journal.png" width="1280" loading="lazy" alt="{{Journal article feed|Fil d’articles de Journal}}"></a>
-</div></section>
+<article class="openapi-box" aria-labelledby="openapi-mcp-title"><div class="contract-heading"><h3 id="openapi-mcp-title" class="file-name">MCP</h3><code>POST /mcp</code></div>
+<pre tabindex="0" aria-label="MCP call to publish an article"><span class="code-comment"># mcp.rt → McpTool::CreateArticle</span>
+<code>{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": <span class="code-string">"tools/call"</span>,
+  "params": {
+    "name": <span class="contract-token" data-type="request" data-link="operation">"createArticle"</span>,
+    "arguments": {
+      "body": {
+        <span class="contract-token" data-type="form" data-link="title">"title"</span>: "Notes from the Observatory",
+        <span class="contract-token" data-type="form" data-link="description">"description"</span>: "First light, just after dusk.",
+        <span class="contract-token" data-type="form" data-link="body">"body"</span>: "The dome opened as the last light faded.",
+        <span class="contract-token" data-type="form" data-link="tags">"tags"</span>: "astronomy, journal"
+      }
+    }
+  }
+}</code></pre>
+</article>
+</div></div></div></section>
+<section class="selling-point point-proofs" id="proofs" aria-labelledby="proofs-title"><div class="wrap"><div class="point-copy"><p class="point-name">{{Dependent types|Types dépendants}}</p><h2 id="proofs-title">{{Let your agent prove laws about your code.|Laissez votre agent prouver les lois de votre code.}}</h2><p>{{With dependent types, you can prove that a rule holds for every valid input, even when there are infinitely many possible inputs. Write the rule in <code>laws.rt</code> and let Rattle check your agent’s proof.|Avec les types dépendants, vous pouvez prouver qu’une règle vaut pour toute entrée valide, même s’il en existe une infinité. Écrivez la règle dans <code>laws.rt</code> et laissez Rattle vérifier la preuve de votre agent.}}</p></div><div class="proof-examples">
+<article class="example contract-demo proof-example" aria-label="Invalid drafts never reach the database" data-feature-animation="data-feature-animation" data-animation-duration="4900" data-mismatch-type="None" data-failed-status="{{Proof failed|Échec de la preuve}}"><div class="contract-heading"><p class="file-name">forms.rt · finish_step</p><span class="contract-status">{{Proof passed|Preuve vérifiée}}</span></div>
+<pre tabindex="0" aria-label="Article publication controller"><code><span class="code-comment">// On submission, both checks must succeed.</span>
+<span class="code-key">fn</span> finish_step(assembled: Option&lt;ArticleForm&gt;,
+               issues: Vec&lt;FormIssue&gt;) -&gt; Decision {
+    match assembled {
+        <span class="contract-input proof-value">Some(_)</span> if issues.is_empty() =&gt; Decision::Publish,
+        _ =&gt; Decision::Feedback(issues),
+    }
+}</code></pre>
+<p class="file-name">laws.rt · {{example|exemple}}</p>
+<pre class="journal-law" tabindex="0" aria-label="Draft publication law"><code><span class="code-key">fn</span> <span class="code-fn">invalid_draft_cannot_publish</span>(
+    draft: Option&lt;ArticleForm&gt;,
+    issues: Vec&lt;FormIssue&gt;,
+) -&gt; Decision
+    <span class="code-key">requires</span> { draft ≡ None }
+    <span class="code-key">ensures</span> { result ≡ Decision.Feedback issues }
+{
+    finish_step(draft, issues)
+}</code></pre>
+</article>
+<article class="example contract-demo proof-example" aria-label="Passwords need at least eight characters" data-feature-animation="data-feature-animation" data-animation-duration="4900" data-mismatch-type="6" data-failed-status="{{Proof failed|Échec de la preuve}}"><div class="contract-heading"><p class="file-name">openapi.yaml</p><span class="contract-status">{{Proof passed|Preuve vérifiée}}</span></div>
+<pre tabindex="0" aria-label="Password schema"><code><span class="code-fn">NewPassword</span>:
+  type: string
+  format: password
+  writeOnly: true
+  minLength: <span class="contract-input proof-value">8</span>
+  maxLength: 256
+<span class="code-comment"># Example of a checked type and constructor.</span></code></pre>
+<p class="file-name">{{Generated Rattle · example|Rattle généré · exemple}}</p>
+<pre tabindex="0" aria-label="Generated password type"><code><span class="code-key">struct</span> <span class="code-type">NewPassword</span> { value: String }
+<span class="code-key">fn</span> checked(value: String) -&gt; NewPassword
+    <span class="code-key">requires</span> { specs.valid_password value }
+{ NewPassword { value } }</code></pre>
+<p class="file-name">laws.rt · {{example|exemple}}</p>
+<pre class="journal-law" tabindex="0" aria-label="Password length law"><code><span class="code-comment">// Prove rejection for every password shorter than 8 characters.</span>
+#[total]
+<span class="code-key">fn</span> <span class="code-fn">password_requires_eight_characters</span>(length: <span class="code-type">u32</span>) -&gt; bool
+    <span class="code-key">requires</span> { length &lt; 8 }
+    <span class="code-key">ensures</span> { result ≡ false }
+{
+    valid_new_password(length)
+}</code></pre>
+</article>
+</div></div></section>
+<section class="selling-point point-sql" id="typedsql" aria-labelledby="sql-title"><div class="wrap sql-layout"><div class="sql-intro"><div class="point-copy"><p class="point-name">TypedSQL</p><h2 id="sql-title">{{Catch SQL errors at build time.|Détectez les erreurs SQL à la compilation.}}</h2></div><div class="point-copy"><p>{{PostgreSQL checks your SQL against the migrated schema. RWF checks parameters and results against the generated column types. It catches a body passed as a title even though both columns store text.|PostgreSQL vérifie votre SQL sur le schéma migré. RWF vérifie les paramètres et les résultats avec les types de colonnes générés. Il détecte un corps transmis à la place du titre même si les deux colonnes contiennent du texte.}}</p><a class="point-link" href="@lang/chapitres/sql-type/">{{Read the TypedSQL guide|Lire le guide TypedSQL}}</a></div></div><div class="example contract-demo sql-demo" data-feature-animation="data-feature-animation" data-animation-duration="4600" data-mismatch-type="u32"><div class="contract-heading"><p class="file-name">routes/article/_slug/get.rt</p><span class="contract-status">{{Type check succeeded|Types vérifiés}}</span></div><div class="sql-projection-layout"><div class="contract-source">
+<pre tabindex="0" aria-label="Article query and surrounding Rattle function"><code><span class="code-key">fn</span> <span class="code-fn">load_view</span>&lt;F: Format&lt;ArticleDetails&gt;&gt;(
+    viewer: <span class="code-type">Option&lt;String&gt;</span>,
+    address: <span class="contract-token contract-input" data-type="request" data-link="address">ArticleSlug</span>,
+) -&gt; <span class="code-type">Action&lt;ArticleResponse&lt;F&gt;&gt;</span> {
+    <span class="code-key">let</span> view = <span class="code-key">one!</span>(load_article <span class="code-key">as</span> <span class="code-type">ArticleView</span>, <span class="code-string">"</span>
+      <span class="code-key">SELECT</span>
+        a.slug <span class="code-key">AS</span> <span class="contract-token" data-type="response" data-link="article.slug">slug</span>,
+        a.title <span class="code-key">AS</span> <span class="contract-token" data-type="response" data-link="article.title">title</span>,
+        a.description <span class="code-key">AS</span> <span class="contract-token" data-type="response" data-link="article.description">description</span>,
+        a.body <span class="code-key">AS</span> <span class="contract-token" data-type="response" data-link="article.body">body</span>,
+        u.username <span class="code-key">AS</span> <span class="contract-token" data-type="response" data-link="article.author.username">username</span>,
+        <span class="code-key">EXISTS</span> (
+          <span class="code-key">SELECT FROM</span> follows f
+          <span class="code-key">WHERE</span> f.followed = a.author_id <span class="code-key">AND</span> f.follower = <span class="code-param">$2</span>
+        ) <span class="code-key">AS</span> <span class="contract-token" data-type="response" data-link="article.author.following">following</span>,
+        <span class="code-fn">COALESCE</span>(<span class="code-fn">array_remove</span>(a.tags, <span class="code-literal">NULL</span>::<span class="code-type">text</span>), <span class="code-string">'{}'</span>::<span class="code-type">text[]</span>)
+          <span class="code-key">AS</span> <span class="code-string">tagList</span>,
+        <span class="code-fn">COALESCE</span>((<span class="code-key">SELECT</span> <span class="code-fn">count</span>(*) <span class="code-key">FROM</span> article_favorites f
+          <span class="code-key">WHERE</span> f.article_id = a.id), <span class="code-literal">0</span>) <span class="code-key">AS</span> <span class="code-string">favoritesCount</span>,
+        <span class="code-key">EXISTS</span> (<span class="code-key">SELECT FROM</span> article_favorites f
+          <span class="code-key">WHERE</span> f.article_id = a.id <span class="code-key">AND</span> f.user_id = <span class="code-param">$2</span>)
+          <span class="code-key">AS</span> <span class="code-string">favorited</span>,
+        <span class="code-fn">COALESCE</span>(<span class="code-fn">to_char</span>(a.created_at, <span class="code-string">'Mon DD, YYYY'</span>), <span class="code-string">''</span>) <span class="code-key">AS</span> published,
+        <span class="code-fn">COALESCE</span>(a.author_id = <span class="code-param">$2</span>, <span class="code-literal">false</span>) <span class="code-key">AS</span> owner
+      <span class="code-key">FROM</span> articles a <span class="code-key">JOIN</span> users u <span class="code-key">ON</span> u.id = a.author_id
+      <span class="code-key">WHERE</span> a.slug = <span class="contract-token" data-type="request" data-link-source="address">$1</span>
+      <span class="code-key">LIMIT</span> <span class="code-literal">1</span>
+    <span class="code-string">"</span>, address, viewer.clone())?;
+    <span class="code-fn">present</span>::&lt;F&gt;(view, viewer)
+}</code></pre>
+</div><aside class="projection-record" aria-label="Selected fields of the Rattle result type"><p class="file-name">generated.rt</p><p class="projection-type"><code>ArticleView</code></p><dl><div class="projection-field"><dt data-link-source="article.slug">slug</dt><dd>ArticleSlug</dd></div><div class="projection-field"><dt data-link-source="article.title">title</dt><dd>String</dd></div><div class="projection-field"><dt data-link-source="article.description">description</dt><dd>String</dd></div><div class="projection-field"><dt data-link-source="article.body">body</dt><dd>String</dd></div><div class="projection-field"><dt data-link-source="article.author.username">username</dt><dd>Username</dd></div><div class="projection-field"><dt data-link-source="article.author.following">following</dt><dd>bool</dd></div></dl><div class="projection-notes"><p class="projection-note projection-correct"><code>u.username</code> supplies <code>Username</code>. <code>EXISTS</code> supplies a bool. Swapping their aliases fails the build.</p><p class="projection-note projection-error">Aliases swapped. <code>username</code> received a bool. <code>following</code> received <code>Username</code>.</p></div></aside></div></div></div></section>
+<section class="selling-point point-htmx" id="htmx" aria-labelledby="htmx-title"><div class="wrap point-layout"><div class="point-copy"><p class="point-name">HTMX</p><h2 id="htmx-title">{{Forms and links are all you need.|Des formulaires et des liens suffisent.}}</h2><p>{{A few HTML attributes tell HTMX when to search, when to load more, and where to put the results.|Quelques attributs HTML indiquent à HTMX quand chercher, quand charger la suite et où afficher les résultats.}}</p><p>{{Compare the same search in HTMX, React, and React with TanStack Query.|Comparez la même recherche avec HTMX, React et React avec TanStack Query.}}</p><a class="point-link" href="@lang/chapitres/htmx/">{{Read the HTMX guide|Lire le guide HTMX}}</a></div><div class="htmx-showcase"><div class="example htmx-demo" id="htmx-demo" data-static-search="data-static-search"><div class="browser-tabs"><span class="browser-lights" aria-hidden="true"></span><span class="browser-tab"><img src="@root/assets/mark.png" alt="">{{RWF Guide|Guide RWF}}</span></div><div class="browser-toolbar"><a class="browser-address" href="@lang/recherche/" target="_blank" rel="noopener" aria-label="Open the guide search in a new tab"><span class="browser-url">/recherche</span><span aria-hidden="true">↗</span></a></div><form class="htmx-search" method="get" action="@lang/recherche/" data-rwf-fields="{&quot;q&quot;:{&quot;type&quot;:&quot;string&quot;,&quot;present&quot;:false}}" data-rwf-closed=""><div class="htmx-search-label"><label for="htmx-query">{{Search the guide|Rechercher dans le guide}}</label></div><input id="htmx-query" type="search" name="q" placeholder="{{Try HTMX or SQL|Essayez HTMX ou SQL}}"></form><div id="htmx-results" tabindex="0" role="region" aria-label="Search results"><ul class="htmx-chapters" lang="@locale">@chapters</ul><p class="htmx-empty" data-search-empty="data-search-empty" hidden="hidden">{{No chapters match this search.|Aucun chapitre ne correspond à cette recherche.}}</p></div><p class="htmx-demo-foot"><span>{{Scroll for more chapters ↓|Faites défiler pour voir la suite ↓}}</span><span id="htmx-guide-count" data-search-count="data-search-count" role="status">@count {{chapters|chapitres}}</span></p></div><div class="example htmx-markup"><div class="search-comparison-header"><select aria-label="Compare HTMX with"><option value="react">React</option><option value="tanstack">React + TanStack Query</option></select><span>HTMX</span></div><div class="search-comparison-surface"><div class="search-comparison-left">
+<pre tabindex="0" aria-label="React search and pagination" data-search-implementation="react"><code data-language="jsx">import { useEffect, useRef, useState } from 'react'
+
+function GuideSearch() {
+  const [draft, setDraft] = useState('')
+  const [q, setQuery] = useState('')
+
+  useEffect(() =&gt; {
+    const timer = setTimeout(() =&gt; setQuery(draft.trim()), 300)
+    return () =&gt; clearTimeout(timer)
+  }, [draft])
+
+  return &lt;&gt;
+    &lt;form onSubmit={event =&gt; {
+      event.preventDefault()
+      setQuery(draft.trim())
+    }}&gt;
+      &lt;input type="search" name="q" aria-label="Search the guide"
+        value={draft} onChange={event =&gt; setDraft(event.target.value)} /&gt;
+    &lt;/form&gt;
+    &lt;ChapterPages key={q} q={q} /&gt;
+  &lt;/&gt;
+}
+
+function ChapterPages({ q }) {
+  const [page, setPage] = useState(1)
+  const [pages, setPages] = useState([])
+  const [failed, setFailed] = useState(false)
+  const busy = !failed &amp;&amp; pages.length &lt; page
+
+  useEffect(() =&gt; {
+    const request = new AbortController()
+    const { signal } = request
+    readPage(q, page, signal).then(result =&gt; {
+      if (!signal.aborted) setPages(current =&gt; [...current, result])
+    }).catch(() =&gt; {
+      if (!signal.aborted) setFailed(true)
+    })
+    return () =&gt; request.abort()
+  }, [q, page])
+
+  const next = pages.at(-1)?.nextPage
+  const loadMore = next &amp;&amp; !busy &amp;&amp; !failed ? () =&gt; setPage(next) : null
+  const list = useRef(null)
+  const more = useRef(null)
+  useEffect(() =&gt; {
+    if (!loadMore || !more.current) return
+    const observer = new IntersectionObserver(([entry]) =&gt; {
+      if (entry.isIntersecting) loadMore()
+    }, { root: list.current })
+    observer.observe(more.current)
+    return () =&gt; observer.disconnect()
+  }, [loadMore])
+
+  return &lt;div ref={list} style={{ maxHeight: 272, overflowY: 'auto' }}&gt;
+    {busy &amp;&amp; &lt;p role="status"&gt;Loading…&lt;/p&gt;}
+    {failed &amp;&amp; &lt;p role="alert"&gt;Couldn’t load chapters.&lt;/p&gt;}
+    &lt;ChapterLinks pages={pages} /&gt;
+    {loadMore &amp;&amp; &lt;div ref={more} style={{ height: 1 }} aria-hidden="true" /&gt;}
+  &lt;/div&gt;
+}</code></pre>
+<pre tabindex="0" aria-label="TanStack Query search and pagination" data-search-implementation="tanstack" hidden="hidden"><code data-language="jsx">import { useEffect, useRef, useState } from 'react'
+import { useInfiniteQuery } from '@tanstack/react-query'
+
+// Mount GuideSearch inside a QueryClientProvider.
+function GuideSearch() {
+  const [draft, setDraft] = useState('')
+  const [q, setQuery] = useState('')
+
+  useEffect(() =&gt; {
+    const timer = setTimeout(() =&gt; setQuery(draft.trim()), 300)
+    return () =&gt; clearTimeout(timer)
+  }, [draft])
+
+  return &lt;&gt;
+    &lt;form onSubmit={event =&gt; {
+      event.preventDefault()
+      setQuery(draft.trim())
+    }}&gt;
+      &lt;input type="search" name="q" aria-label="Search the guide"
+        value={draft} onChange={event =&gt; setDraft(event.target.value)} /&gt;
+    &lt;/form&gt;
+    &lt;ChapterPages key={q} q={q} /&gt;
+  &lt;/&gt;
+}
+
+function ChapterPages({ q }) {
+  const { data, isFetching: busy, isError: failed,
+    hasNextPage, fetchNextPage } = useInfiniteQuery({
+    queryKey: ['chapters', q],
+    queryFn: ({ pageParam, signal }) =&gt; readPage(q, pageParam, signal),
+    initialPageParam: 1,
+    getNextPageParam: page =&gt; page.nextPage ?? undefined,
+  })
+  const pages = data?.pages ?? []
+
+  const loadMore = hasNextPage &amp;&amp; !busy &amp;&amp; !failed
+    ? () =&gt; fetchNextPage({ cancelRefetch: false })
+    : null
+  const list = useRef(null)
+  const more = useRef(null)
+  useEffect(() =&gt; {
+    if (!loadMore || !more.current) return
+    const observer = new IntersectionObserver(([entry]) =&gt; {
+      if (entry.isIntersecting) loadMore()
+    }, { root: list.current })
+    observer.observe(more.current)
+    return () =&gt; observer.disconnect()
+  }, [loadMore])
+
+  return &lt;div ref={list} style={{ maxHeight: 272, overflowY: 'auto' }}&gt;
+    {busy &amp;&amp; &lt;p role="status"&gt;Loading…&lt;/p&gt;}
+    {failed &amp;&amp; &lt;p role="alert"&gt;Couldn’t load chapters.&lt;/p&gt;}
+    &lt;ChapterLinks pages={pages} /&gt;
+    {loadMore &amp;&amp; &lt;div ref={more} style={{ height: 1 }} aria-hidden="true" /&gt;}
+  &lt;/div&gt;
+}</code></pre>
+</div><div class="search-comparison-right">
+<pre tabindex="0" aria-label="HTMX search and pagination"><code data-language="html">&lt;div id="htmx-demo" hx-sync="this:replace"&gt;
+  &lt;form method="get" action="/browse"
+    hx-get="/browse"
+    hx-trigger="load, input delay:300ms, submit"
+    hx-target="#htmx-results" hx-select="#htmx-results"
+    hx-select-oob="#htmx-guide-count" hx-swap="outerHTML show:none"
+    hx-indicator="#htmx-loading"&gt;
+    &lt;label&gt;Search the guide &lt;input name="q" type="search"&gt;&lt;/label&gt;
+    &lt;span id="htmx-loading" class="htmx-indicator"&gt;Searching…&lt;/span&gt;
+  &lt;/form&gt;
+  &lt;div id="htmx-results"&gt;&lt;/div&gt;
+  &lt;span id="htmx-guide-count" role="status"&gt;&lt;/span&gt;
+&lt;/div&gt;
+
+</code><code><span class="code-comment">&lt;!-- /browse returns this trigger after the last result. --&gt;</span>
+<span class="code-tag">&lt;li</span> <span class="code-key">class</span>=<span class="code-string">"htmx-more"</span>
+  <span class="code-key">hx-get</span>=<span class="code-string">"/browse?page=2"</span>
+  <span class="code-key">hx-trigger</span>=<span class="code-string">"intersect once root:#htmx-results"</span>
+  <span class="code-key">hx-select</span>=<span class="code-string">"#htmx-results &amp;gt; ul &amp;gt; li"</span>
+  <span class="code-key">hx-swap</span>=<span class="code-string">"outerHTML"</span>
+  <span class="code-key">hx-sync</span>=<span class="code-string">"#htmx-demo:abort"</span><span class="code-tag">&gt;</span><span class="code-tag">&lt;/li&gt;</span></code></pre>
+</div><div class="search-comparison-divider" role="slider" tabindex="0" aria-label="Code comparison divider" aria-valuemin="0" aria-valuemax="100" aria-valuenow="38" aria-valuetext="38% React, 62% HTMX"><span aria-hidden="true">↔</span></div></div></div></div></div></section>
+<section class="selling-point point-live" id="auto-refresh" aria-labelledby="refresh-title"><div class="wrap point-layout"><div class="point-copy"><p class="point-name">Auto Refresh</p><h2 id="refresh-title">{{Make your site collaborative in real time.|Rendez votre site collaboratif en temps réel.}}</h2><p>{{PostgreSQL is your reactive state. When one request commits a change, RWF refreshes every open view watching that data, across users and tabs. Your frontend renders fresh HTML while RWF handles synchronization.|PostgreSQL est votre état réactif. Dès qu’une requête valide un changement, RWF actualise chaque vue qui suit ces données, pour tous les utilisateurs et onglets. Votre interface affiche le nouveau HTML et RWF gère la synchronisation.}}</p><a class="point-link" href="@lang/chapitres/auto-refresh/">{{Read the Auto Refresh guide|Lire le guide Auto Refresh}}</a></div><div class="example refresh-demo" data-feature-animation="data-feature-animation" data-animation-duration="4200"><dl class="refresh-rule"><dt>When</dt><dd>A comment is saved on this article</dd><dt>Refresh</dt><dd>This article in every reader’s open tab</dd></dl><figure class="collab-demo" data-animation-trigger="data-animation-trigger" aria-label="Illustration of two Journal tabs syncing a comment"><div class="collab-windows"><div class="collab-window collab-author"><p class="collab-tab">{{Camille’s tab|Onglet de Camille}}</p><div class="collab-body"><p class="collab-title">Observatory notes</p><p class="collab-message"><strong>Camille</strong><span>{{The photos are in.|Les photos sont arrivées.}}</span></p><div class="collab-compose"><span class="collab-draft-sent" aria-hidden="true">{{The photos are in.|Les photos sont arrivées.}}</span><span class="collab-placeholder">{{Write a comment…|Écrire un commentaire…}}</span></div><div class="collab-actions"><span class="collab-post-target"><span class="collab-post">{{Post|Publier}}</span><span class="collab-cursor" aria-hidden="true"><span>Camille</span></span></span></div></div></div><div class="collab-window collab-reader"><p class="collab-tab">{{Alex’s tab|Onglet d’Alex}}</p><div class="collab-body"><p class="collab-title">Observatory notes</p><p class="collab-message"><strong>Camille</strong><span>{{The photos are in.|Les photos sont arrivées.}}</span></p><div class="collab-compose" aria-label="Alex’s draft">{{I’ll add the |J’ajouterai les }}<span class="collab-word"><span class="collab-typed"><span class="collab-letters">{{captions.|légendes.}}</span><span class="collab-cursor" aria-hidden="true"><span>Alex</span></span></span></span></div><span class="collab-draft-label">{{Draft preserved|Brouillon conservé}}</span></div></div></div><figcaption class="collab-status"><span>WebSocket</span><span class="collab-wire" aria-hidden="true"></span><strong>{{Comment synced|Commentaire synchronisé}}</strong></figcaption></figure></div></div></section>
+<section class="selling-point point-translations" id="translations" aria-labelledby="translations-title"><div class="wrap point-layout"><div class="point-copy"><p class="point-name">{{Typed translations|Traductions typées}}</p><h2 id="translations-title">{{Catch missing translations at build time.|Détectez les traductions manquantes à la compilation.}}</h2><p>{{Import a MessageFormat 2 catalog and each message becomes a typed Rattle function. If a translation drops a key or changes an argument’s type, the build fails.|Importez un catalogue MessageFormat 2 et chaque message devient une fonction Rattle typée. Si une traduction omet une clé ou change le type d’un argument, la compilation échoue.}}</p><a class="point-link" href="@lang/chapitres/traductions/">{{Read the translation guide|Lire le guide des traductions}}</a></div><div class="example translation-demo"><p class="file-name">messages.mf2.json</p>
+<pre tabindex="0" aria-label="English comment count message in MessageFormat 2"><code><span class="code-fn">comment_count</span>
+<span class="code-key">.input</span> {$article <span class="code-type">:string</span>}
+<span class="code-key">.input</span> {$count <span class="code-type">:integer</span>}
+<span class="code-key">.match</span> $count
+<span class="code-literal">0</span>    {{No comments on {$article}}}
+<span class="code-literal">one</span>  {{One comment on {$article}}}
+<span class="code-literal">*</span>    {{{$count} comments on {$article}}}</code></pre>
+<p class="file-name">translation_demo.rt · {{example|exemple}}</p>
+<pre tabindex="0" aria-label="Call the generated message with a String and an i32"><code><span class="code-key">use</span> crate::generated::msg_comment_count;
+
+html! {
+  <span class="code-tag">&lt;strong&gt;</span>
+    {<span class="code-fn">msg_comment_count</span>(&amp;locale, "Observatory notes", 1234)}
+  <span class="code-tag">&lt;/strong&gt;</span>
+}
+<span class="code-comment">// "1234" fails type checking. count requires i32.</span></code></pre>
+<div class="translation-options"><fieldset class="translation-locales"><legend>Accept-Language</legend><label><input type="radio" name="translation-language" value="en" checked="checked">en</label><label><input type="radio" name="translation-language" value="fr-CA">fr-CA</label></fieldset>
+<fieldset class="translation-locales"><legend>{{Comment count|Nombre de commentaires}}</legend><label><input type="radio" name="translation-count" value="0">0</label><label><input type="radio" name="translation-count" value="1">1</label><label><input type="radio" name="translation-count" value="1234" checked="checked">1234</label></fieldset>
+</div><div aria-live="polite" aria-atomic="true"><div class="translation-result" data-language="en"><code>lang="en"</code><strong lang="en"><span data-count="0">No comments on Observatory notes</span><span data-count="1">One comment on Observatory notes</span><span data-count="1234">1,234 comments on Observatory notes</span></strong></div><div class="translation-result" data-language="fr-CA"><code>lang="fr"</code><strong lang="fr"><span data-count="0">Aucun commentaire sur Observatory notes</span><span data-count="1">Un commentaire sur Observatory notes</span><span data-count="1234">1 234 commentaires sur Observatory notes</span></strong></div></div></div></div></section>
+</div>
+<section class="journal" id="journal" aria-labelledby="journal-title"><div class="wrap journal-inner"><div><h2 id="journal-title">{{Explore the Journal.|Explorez Journal.}}</h2><p>{{Journal is RWF’s implementation of the <a href="https://github.com/realworld-apps/realworld">RealWorld example app</a>. Create an account, publish an article, and trace live comments from the OpenAPI route through PostgreSQL to the HTML view.|Journal est l’implémentation RWF de l’<a href="https://github.com/realworld-apps/realworld">application RealWorld</a>. Créez un compte, publiez un article et suivez les commentaires en direct de la route OpenAPI à la vue HTML en passant par PostgreSQL.}}</p><a class="button button-primary" href="@lang/chapitres/journal/">{{Start the tutorial|Suivre le tutoriel}}</a></div><div class="journal-comparison">
+<table><caption>{{Selected RealWorld apps|Sélection d’applications RealWorld}}</caption><thead>
+<tr><th scope="col">{{Implementation|Implémentation}}</th><th scope="col">{{Client + server lines|Lignes client + serveur}}</th></tr>
+</thead><tbody>
+<tr><th scope="row"><a href="https://github.com/vcombey/rwf/tree/7a8768aed4d70ead482730d6e0fc9453f971b2d9/examples/journal">Journal · 7a8768a</a></th><td>2,194</td></tr>
+<tr><th scope="row">Next.js + tRPC</th><td>2,824</td></tr>
+<tr><th scope="row">Vue + FastAPI</th><td>4,021</td></tr>
+<tr><th scope="row">React + Django Ninja</th><td>4,139</td></tr>
+<tr><th scope="row">React + Express</th><td>4,191</td></tr>
+<tr><th scope="row">Angular + Spring Boot</th><td>4,449</td></tr>
+<tr><th scope="row">React + ASP.NET Core</th><td>6,300</td></tr>
+</tbody></table>
+</div></div></section>
+</main>
+<footer class="site-footer"><div class="wrap footer-inner"><a class="brand" href="@lang/" aria-label="{{RWF home|Accueil RWF}}"><span class="brand-orbit" aria-hidden="true"></span>RWF
+  </a><p>{{Built with Rattle and RWF.|Créé avec Rattle et RWF.}}</p><a href="@lang/guide/">Documentation</a></div></footer>
+</body></html>

@@ -30,14 +30,21 @@ def guide:
   "<div class=\"wrap guide\"><div class=\"eyebrow\">Rattle Web Framework</div><h1>{{Developer guide|Guide de développement}}</h1>" + search +
   "<div class=\"directory\">" + ([ $groups[]|"<section><h2>"+(.name|tr)+"</h2>"+
      ([.pages[]|"<a href=\"@lang/chapitres/"+.slug+"/\">"+(.title|tr)+"<span>↗</span></a>"]|join(""))+"</section>"]|join(""))+"</div></div>";
+def chapter_results:
+  [$groups[].pages[] |
+    ([.slug, (.title|tr), (.intro|tr), (.section|tr), (.detail|tr), (.tips[]|tr),
+      (.steps[]? | (.title|tr), (.detail|tr))] | join(" ") | gsub("<[^>]+>";" ") | @html) as $terms |
+    "<li data-search-text=\""+$terms+"\"><a href=\"@lang/chapitres/"+.slug+"/\">"+
+      (.title|tr|@html)+"</a><p>"+(.intro|tr|@html)+"</p></li>"] | join("\n");
 def render($path;$title;$body):
   (if $locale=="fr" then "/fr" else "" end) as $prefix |
   (if $locale=="fr" then "" else "/fr" end) as $other |
-  ($shell|sub("@body";$body)|translate|gsub("@title";$title)|gsub("@locale";$locale)|
+  (if $path=="" then $body else $shell|sub("@body";$body) end |
+    translate|gsub("@title";$title)|gsub("@locale";$locale)|
     gsub("@other";$base+$other+"/"+$path)|gsub("@lang";$base+$prefix)|gsub("@root";$base)) as $result |
   {path:($prefix+"/"+$path+"index.html"), body:$result};
 
-render("";"RWF — Rattle Web Framework";$landing),
+render("";"RWF — The Singularity Framework";($landing|sub("@chapters";chapter_results)|sub("@count";([$groups[].pages[]]|length|tostring)))),
 render("guide/";"Guide · RWF";guide),
 render("recherche/";"RWF · "+(["Search","Recherche"]|tr);guide),
 render("code/";"Code · RWF";$explorer),

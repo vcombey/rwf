@@ -9,6 +9,23 @@ out=${1:-dist}
 mkdir -p "$out"
 cp -R site/assets "$out/"
 touch "$out/.nojekyll"
+cp browser/rwf-{htmx,layout}.mjs "$out/assets/"
+# Use the same pinned browser distributions as the application.
+(
+    lock=$PWD/tools/archives.json
+    cache=${RWF_ASSET_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/rwf/browser}
+    mkdir -p "$cache"
+    tmp=$(mktemp -d "$cache/.site-XXXXXXXX")
+    trap 'rm -r "$tmp"' EXIT
+    extract_dir=$tmp
+    source tools/archives.sh
+    unpack htmx.org package/dist/htmx.min.js package/LICENSE
+    cp "$tmp/package/dist/htmx.min.js" "$out/assets/"
+    cp "$tmp/package/LICENSE" "$out/assets/htmx.LICENSE.txt"
+    unpack morphdom package/dist/morphdom-esm.js package/LICENSE
+    cp "$tmp/package/dist/morphdom-esm.js" "$out/assets/morphdom.mjs"
+    cp "$tmp/package/LICENSE" "$out/assets/morphdom.LICENSE.txt"
+)
 find src host compiler native examples starter -type f \( -name '*.rt' -o -name '*.yaml' -o -name '*.sql' -o -name '*.antt' -o -name 'messages.mf2.json' \) | LC_ALL=C sort |
 while IFS= read -r file; do jq -Rsc --arg file "$file" '{($file):.}' <"$file"; done |
 jq -sc 'add' > "$out/assets/source.json"

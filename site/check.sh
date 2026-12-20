@@ -6,8 +6,20 @@ base=${PAGES_BASE_PATH-/rwf}
 cd "$root"
 fail() { echo "Broken link $link in $page" >&2; exit 1; }
 jq -e -s 'map(map(.slug)) | .[0]==.[1] and (.[0]|unique|length)==(.[0]|length)' assets/{en,fr}.json >/dev/null
+# Landing interactions pair the highlighted tokens across code, forms and SQL.
+for page in index.html fr/index.html; do
+    [[ $(grep -o '<pre ' "$page" | wc -l) -eq 18 ]]
+    [[ $(grep -o '<li data-search-text=' "$page" | wc -l) -eq $(jq length assets/en.json) ]]
+    grep -Eo 'data-link="[^"]+"' "$page" | cut -d '"' -f2 | sort -u |
+    while read -r key; do
+        grep -Fq "data-link-source=\"$key\"" "$page" || {
+            echo "No source for $key in $page" >&2
+            exit 1
+        }
+    done
+done
 find . -name index.html | while read -r page; do
-    if grep -Eq '@(lang|root|other|locale|body|title)|\{\{[^{}]*\|[^{}]*\}\}' "$page"; then
+    if grep -Eq '@(lang|root|other|locale|body|title|chapters|count)|\{\{[^{}]*\|[^{}]*\}\}' "$page"; then
         echo "Unexpanded marker in $page" >&2
         exit 1
     fi

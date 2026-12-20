@@ -1,12 +1,8 @@
-import { mountHorizon } from './horizon.mjs'
-
 const $ = selector => document.querySelector(selector)
 const all = selector => [...document.querySelectorAll(selector)]
 const {base, locale} = document.documentElement.dataset
 const lang = document.documentElement.lang
 const french = lang === 'fr'
-const scene = $('.scene')
-if (scene) mountHorizon(scene, new AbortController().signal)
 
 function syncLocale() {
   const link = $('.locale')
@@ -57,7 +53,7 @@ async function search() {
   function show() {
     const q = fold(input.value.trim())
     results.replaceChildren()
-    if (!q && !scene && !location.pathname.includes('/recherche/')) return
+    if (!q && !location.pathname.includes('/recherche/')) return
     const matches = items.map(item => {
       const title = fold(item.title)
       const score = item.slug.startsWith(q) || title.startsWith(q) ? 0 : title.includes(q) ? 1
@@ -77,13 +73,11 @@ async function search() {
     if (!results.children.length) results.textContent = french ? 'Aucun résultat' : 'No results'
   }
   input.addEventListener('input', () => {
-    if (!scene) {
-      const url = new URL(location.href)
-      if (input.value) url.searchParams.set('q', input.value)
-      else url.searchParams.delete('q')
-      history.replaceState({}, '', url)
-      syncLocale()
-    }
+    const url = new URL(location.href)
+    if (input.value) url.searchParams.set('q', input.value)
+    else url.searchParams.delete('q')
+    history.replaceState({}, '', url)
+    syncLocale()
     show()
   })
   input.addEventListener('keydown', e => {
@@ -92,44 +86,6 @@ async function search() {
   show()
 }
 if ($('.searchbox')) search()
-
-function demos(files) {
-  for (const el of all('[data-file]')) highlight(el, files[el.dataset.file].trim())
-  for (const button of all('[data-accept]')) button.onclick = () => {
-    const json = button.dataset.accept === 'json'
-    for (const tab of all('[data-accept]')) tab.setAttribute('aria-pressed', tab === button)
-    $('#hello').classList.toggle('json', json)
-    $('#hello').textContent = json ? JSON.stringify({name:'Ada'}) : 'Hello, Ada!'
-  }
-  $('#rows').oninput = e => {
-    const count = Number(e.target.value)
-    $('#count').textContent = count
-    $('#status').textContent = ['404 Not Found','204 No Content'][count] || '500 Internal Server Error'
-  }
-  const sql = $('#sql')
-  const source = sql.textContent
-  $('#swap').onclick = e => {
-    const wrong = e.currentTarget.getAttribute('aria-pressed') !== 'true'
-    e.currentTarget.setAttribute('aria-pressed', wrong)
-    highlight(sql, wrong ? source.replace('comment, user.id, slug','slug, user.id, comment') : source)
-    const verdict = $('#verdict')
-    verdict.textContent = wrong ? verdict.dataset.bad : verdict.dataset.good
-    verdict.classList.toggle('error', wrong)
-  }
-  $('#comment').onsubmit = e => {
-    e.preventDefault()
-    const text = $('#comment input').value.trim()
-    if (!text) return
-    $('#comment input').value = ''
-    for (const el of all('.message')) el.textContent = text
-  }
-  const messages = JSON.parse(files['examples/journal/messages.mf2.json']).locales
-  for (const button of all('[data-locale-option]')) button.onclick = () => {
-    for (const tab of all('[data-locale-option]')) tab.setAttribute('aria-pressed',tab===button)
-    $('#translated').textContent = messages[button.dataset.localeOption].invalid_credentials
-  }
-  $('[data-locale-option="'+lang+'"]').click()
-}
 
 function explorer(files) {
   const tree = $('#tree')
@@ -175,5 +131,4 @@ function explorer(files) {
   filter.addEventListener('input', show)
   show()
 }
-if (scene) data('source').then(demos)
 if ($('#tree')) data('source').then(explorer)
