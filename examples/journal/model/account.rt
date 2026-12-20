@@ -5,16 +5,19 @@ use crate::generated::*;
 pub fn username(value: &mut String, owner: &Option<UserId>) -> Task<Option<Message>> {
     *value = value.trim().to_string();
     let Ok(name) = Username::new(value.clone()) else { return Ok(Some(Message::UsernameInvalid)); };
-    let conflict = sql!(username_owner, "
-      SELECT id FROM users WHERE username = $1 AND id IS DISTINCT FROM $2::uuid LIMIT 1
-    ", name, owner.clone()).optional()?;
+    let current = owner.clone();
+    let conflict = sql!("
+      SELECT id FROM users WHERE username = {name} AND id IS DISTINCT FROM {current}::uuid LIMIT 1
+    ").optional()?;
     Ok(if conflict.is_some() { Some(Message::UsernameTaken) } else { None })
 }
 
 pub fn email(value: &str, owner: &Option<UserId>) -> Task<Option<Message>> {
-    let conflict = sql!(email_owner, "
-      SELECT id FROM users WHERE email = lower($1) AND id IS DISTINCT FROM $2::uuid LIMIT 1
-    ", value.trim().to_string(), owner.clone()).optional()?;
+    let current = owner.clone();
+    let address = value.trim().to_string();
+    let conflict = sql!("
+      SELECT id FROM users WHERE email = lower({address}) AND id IS DISTINCT FROM {current}::uuid LIMIT 1
+    ").optional()?;
     Ok(if conflict.is_some() { Some(Message::EmailTaken) } else { None })
 }
 

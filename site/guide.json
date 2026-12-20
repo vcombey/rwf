@@ -694,7 +694,7 @@
         "file": "examples/journal/routes/article/_slug/get.rt",
         "lines": [
           6,
-          28
+          40
         ],
         "detail": [
           "EXISTS answers whether the viewer follows this author or has saved the article. A separate count gives the total, independent of the viewer.",

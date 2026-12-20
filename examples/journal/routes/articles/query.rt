@@ -3,22 +3,19 @@ use crate::rwf::*;
 use crate::generated::*;
 
 pub fn action(_config: Config, input: ArticleSearch) -> Action<SearchArticlesResponse> {
-    let articles = sql!(search as ArticleHit, "
+    let authors = input.authors.unwrap_or_default();
+    let tags = input.tags.unwrap_or_default();
+    let articles = sql!(as ArticleHit, "
       SELECT a.slug, a.title, u.username AS author
       FROM articles a
       JOIN users u ON u.id = a.author_id
       WHERE
-        (cardinality($1::text[]) = 0 OR u.username = ANY ($1))
-        AND a.tags @> $2::text[]
-        AND a.created_at >= coalesce(to_timestamp($3::bigint), '-infinity'::timestamptz)
-        AND a.created_at < coalesce(to_timestamp($4::bigint), 'infinity'::timestamptz)
+        (cardinality({authors}::text[]) = 0 OR u.username = ANY ({authors}))
+        AND a.tags @> {tags}::text[]
+        AND a.created_at >= coalesce(to_timestamp({input.fromUnix}::bigint), '-infinity'::timestamptz)
+        AND a.created_at < coalesce(to_timestamp({input.untilUnix}::bigint), 'infinity'::timestamptz)
       ORDER BY a.created_at DESC, a.id DESC
       LIMIT 50
-    ",
-      input.authors.unwrap_or_default(),
-      input.tags.unwrap_or_default(),
-      input.fromUnix,
-      input.untilUnix
-    )?;
+    ")?;
     Ok(SearchArticlesResponse::Status200(SearchArticles200Payload { articles }))
 }

@@ -4,9 +4,9 @@ use crate::generated::*;
 use crate::components::fields::*;
 
 pub fn action(user: SignedIn, form: SaveSettingsView) -> Action<SettingsResponse> {
-    let row = sql!(account_settings, "
-      SELECT username, email, bio, image FROM users WHERE id = $1
-    ", user.id)?;
+    let row = sql!("
+      SELECT username, email, bio, image FROM users WHERE id = {user.id}
+    ")?;
     let locale = &user.context.locale;
     Ok(SettingsResponse::Status200(html! {
       <head><title>{msg_settings(locale)}</title></head>

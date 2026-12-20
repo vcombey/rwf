@@ -1,13 +1,13 @@
 #![dialect(Rust)]
 use crate::rwf::*;
-use crate::components::feed::{feed as render_feed, Source};
+use crate::components::feed::{feed, Source};
 use crate::generated::*;
 
 pub fn action(ctx: Context, username: Username, page: Option<PageNumber>, favorites: Option<bool>) -> Action<ProfileFeedResponse> {
-    let profile = sql!(profile_exists, "
-      SELECT id FROM users WHERE username = $1 LIMIT 1
-    ", username)?;
+    let profile = sql!("
+      SELECT id FROM users WHERE username = {username} LIMIT 1
+    ")?;
     crate::refresh::profile(&None, &profile.id, favorites.unwrap_or(false));
-    let posts = render_feed(ctx.user, Source::Profile(username, favorites.unwrap_or(false)), page)?;
+    let posts = feed(ctx.user, Source::Profile(username, favorites.unwrap_or(false)), page)?;
     Ok(ProfileFeedResponse::Status200(posts))
 }

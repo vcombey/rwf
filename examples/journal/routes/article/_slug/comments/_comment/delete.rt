@@ -3,10 +3,10 @@ use crate::rwf::*;
 use crate::generated::*;
 
 pub fn action(user: SignedIn, slug: ArticleSlug, comment: ArticleCommentId) -> Action<DeleteCommentResponse> {
-    sql!(remove_comment, "
+    sql!("
       DELETE FROM article_comments
-      WHERE id = $1 AND author_id = $2 AND article_id = (SELECT id FROM articles WHERE slug = $3)
+      WHERE id = {comment} AND author_id = {user.id} AND article_id = (SELECT id FROM articles WHERE slug = {slug})
       RETURNING id
-    ", comment, user.id, slug)?;
+    ")?;
     Ok(DeleteCommentResponse::Status204)
 }

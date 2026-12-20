@@ -3,8 +3,8 @@ use crate::rwf::*;
 use crate::generated::*;
 
 pub fn action<F: RedirectOrJson<()>>(user: SignedIn, slug: ArticleSlug) -> Action<DeleteArticleResponse<F>> {
-    sql!(remove_article, "
-      DELETE FROM articles WHERE slug = $1 AND author_id = $2 RETURNING id
-    ", slug, user.id)?;
+    sql!("
+      DELETE FROM articles WHERE slug = {slug} AND author_id = {user.id} RETURNING id
+    ")?;
     Ok(DeleteArticleResponse::Success(F::select((), |_| url!(/))))
 }

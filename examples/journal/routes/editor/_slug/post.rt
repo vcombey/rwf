@@ -23,23 +23,16 @@ pub fn issue(field: UpdateArticleField, code: &str) -> Option<Message> {
 }
 
 pub fn action(user: SignedIn, slug: ArticleSlug, input: ArticleForm) -> Action<UpdateArticleResponse> {
-    sql!(update_draft, "
+    sql!("
       UPDATE articles
       SET
-        title = $1,
-        description = $2,
-        body = $3,
-        tags = journal_tags(coalesce($4, '')),
+        title = {input.title},
+        description = {input.description},
+        body = {input.body},
+        tags = journal_tags(coalesce({input.tags}, '')),
         updated_at = now()
-      WHERE slug = $5 AND author_id = $6
+      WHERE slug = {slug} AND author_id = {user.id}
       RETURNING slug
-    ",
-      input.title,
-      input.description,
-      input.body,
-      input.tags,
-      slug,
-      user.id
-    )?;
+    ")?;
     Ok(UpdateArticleResponse::Status303(Redirect::To(url!(/article/{slug}))))
 }

@@ -3,10 +3,10 @@ use crate::rwf::*;
 use crate::generated::*;
 
 pub fn action(user: SignedIn, username: Username, _input: EmptyForm) -> Action<FollowResponse> {
-    sql!(add_follow, "
+    sql!("
       INSERT INTO follows (follower, followed)
-      SELECT $1, id FROM users WHERE username = $2 AND id <> $1
+      SELECT {user.id}, id FROM users WHERE username = {username} AND id <> {user.id}
       ON CONFLICT DO NOTHING
-    ", user.id, username)?;
+    ")?;
     Ok(FollowResponse::Status204)
 }

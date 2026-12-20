@@ -49,7 +49,8 @@ pub fn feed(user_id: Option<UserId>, source: Source, page: Option<PageNumber>) -
     };
     let index = page.map(|v| v.into_inner()).unwrap_or(0);
     let tag = tag.unwrap_or_default();
-    let mut rows = sql!(feed_items, "
+    let offset = index * 10;
+    let mut rows = sql!("
       SELECT
         a.slug,
         a.title,
@@ -59,29 +60,29 @@ pub fn feed(user_id: Option<UserId>, source: Source, page: Option<PageNumber>) -
         to_char(a.created_at, 'Mon DD, YYYY') AS published,
         (SELECT count(*)::int FROM article_favorites WHERE article_id = a.id) AS total,
         EXISTS (
-          SELECT 1 FROM article_favorites WHERE article_id = a.id AND user_id = $5
+          SELECT 1 FROM article_favorites WHERE article_id = a.id AND user_id = {user_id}
         ) AS favorited
       FROM articles a
       JOIN users u ON a.author_id = u.id
       WHERE
         (
-          $1::text IS NULL
-          OR (NOT $2 AND u.username = $1)
+          {author}::text IS NULL
+          OR (NOT {favorites} AND u.username = {author})
           OR (
-            $2
+            {favorites}
             AND EXISTS (
               SELECT 1
               FROM article_favorites f
               JOIN users r ON r.id = f.user_id
-              WHERE r.username = $1 AND f.article_id = a.id
+              WHERE r.username = {author} AND f.article_id = a.id
             )
           )
         )
-        AND ($3::text = '' OR $3 = ANY (a.tags))
-        AND (NOT $4 OR EXISTS (SELECT 1 FROM follows WHERE follower = $5 AND followed = u.id))
+        AND ({tag}::text = '' OR {tag} = ANY (a.tags))
+        AND (NOT {following} OR EXISTS (SELECT 1 FROM follows WHERE follower = {user_id} AND followed = u.id))
       ORDER BY a.created_at DESC, a.id DESC
-      LIMIT 11 OFFSET $6::int
-    ", author, favorites, tag, following, user_id, index*10)?;
+      LIMIT 11 OFFSET {offset}::int
+    ")?;
     let tag = if tag.is_empty() { None } else { Some(tag) };
     let feed = if following { Some(FeedFilter::following()) } else { None };
     let link = |page: PageNumber| match &author {

@@ -29,7 +29,7 @@ reject '.components.securitySchemes.Session.name="wrong_cookie"' 'invalid sessio
 reject '.components.schemas.Missing={"$ref":"#/components/schemas/Absent"}' 'unresolved JSON pointer'
 reject '.components.schemas.Loop={"$ref":"#/components/schemas/Loop"}' 'cyclic OpenAPI reference'
 reject '.components.schemas.Pattern={type:"string",pattern:"(?=unsupported)"}' 'unsupported pattern'
-reject '.["routes/article/_slug/get.rt"] |= sub("a[.]title,";"a.missing_column,")' load_article source.json
+reject '.["routes/article/_slug/get.rt"] |= sub("a[.]title AS";"a.missing_column AS")' 'routes/article/_slug/get.rt:' source.json
 reject '.["routes/articles/post.rt"] |= sub("RETURNING slug";"RETURNING title AS slug")' 'wrong origin' source.json
 echo 'PASS native OpenAPI and TypedSQL rejections'
 "$generator"

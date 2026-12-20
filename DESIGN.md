@@ -9,7 +9,7 @@ A test path names the regression check. An open item is a work item, not a guara
 - **01, 02, 03, 05, 08.** The application owns its routes, domain rules and views. The framework owns the entry point, dispatcher, server, codecs, generator and browser protocol. The source explorer exports the tracked application alone. A directory creates an inline Rattle module containing file modules, so imports use real paths without a handwritten registry. Routes keep operation-based module names to support path parameters and hyphens. The source map preserves file names. A file and folder sharing a module, or a root shadowing a runtime module, fail generation. Check `tests/native.sh`, `tests/cli.sh` and `site/check.sh`.
 - **04.** Journal uses `Source::Home` and `Source::Profile` for the feed. Choosing an author rules out the home-only tag and following filters. The profile tab is a named choice. These types belong to Journal. Check the profile and feed requests in `tests/native_host.sh`.
 - **06, 44.** No implicit demo project. The launcher walks up to an OpenAPI document, or takes `--app`. All applications build to `app`, so renaming a checkout has no effect on deployment. PostgreSQL is opened when a database reference or a statement requires it. The optional `auth.rt` module supplies `login_url() -> Option<Url>`. Without a login destination the server returns 401. The application chooses a checked URL. See `examples/journal/auth.rt` and the disconnected starter test in `tests/native.sh`.
-- **09, 53.** OpenAPI owns the HTTP contract. SQL-only records and view state stay out of it. Journal uses inferred rows for its feed, profile, comments and settings. It explicitly constructs the nested public article payload. Removing five unused internal schema names can affect clients that imported them independently of an operation. The same three operations remain available through the explicit MCP list. Check `examples/journal/openapi.yaml` and `tests/native_host.sh`.
+- **09, 53.** OpenAPI owns the HTTP contract. SQL-only records and view state stay out of it. Journal uses inferred rows for its feed, profile, comments and settings. Its local ArticleView includes the public ArticleDetails payload. Removing five unused internal schema names can affect clients that imported them independently of an operation. The same three operations remain available through the explicit MCP list. Check `examples/journal/openapi.yaml` and `tests/native_host.sh`.
 
 ## Choices specific to Rattle
 
@@ -29,9 +29,13 @@ A test path names the regression check. An open item is a work item, not a guara
 - **07, 23, 24.** A source token reader discovers public actions and optional hooks. An operation gets its own field enum. The catalog supplies the message enum, so a validator selects one key for both JSON and HTML. Only non-secret text fields reach the optional business hook. Normalize the selected value, then validate again before constructing the input. Keep the submitted non-secret text for feedback. Journal shares account lookups and draft rules under `model/`.
 - **25.** A preflight uniqueness check does not reserve an account name. After an unsuccessful write, check both owners, excluding the current account for an update. If neither owner accounts for the conflict, preserve a database failure. See `tests/native_host.sh` for name and email feedback. A simultaneous conflict test is still required.
 
+## SQL at the call site
+
+- **07, 17–19.** A single literal in `sql!` carries value paths such as `{user.id}`. The generator binds them as protocol parameters in first-use order. SQL comments and strings do not introduce bindings. Explicit identifiers remain supported for internal probes. Journal needs none. A raw literal accepts quoted dotted aliases for nested records. `sql!(as ArticleView, ...)` constructs a local projection and reuses the public payload. PostgreSQL checks the SQL and Rattle checks construction. See `routes/article/_slug/get.rt` in Journal, `tests/negative.tsv`, `tests/formatting.sh` and `tests/native.sh`.
+
 ## Open implementation work
 
-- **07, 17–21.** Source parsing, automatic SQL bindings, nested projections, nullability and transaction scopes.
+- **20–21.** Remaining nullability cases and transaction scopes.
 - **15.** Restrict escape hatches.
 - **24–25, 54–55.** Typed form controls, a concurrent conflict test and feedback independent of serialized attribute order.
 - **28–30, 32–33, 35–36.** Error resolution, HTTP parameters and status types, nullable fields, structural layouts, assets and localization.

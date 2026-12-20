@@ -23,16 +23,10 @@ pub fn issue(field: CreateArticleField, code: &str) -> Option<Message> {
 }
 
 pub fn action<F: RedirectOrJson<PublishedArticle>>(user: SignedIn, input: ArticleForm) -> Action<CreateArticleResponse<F>> {
-    let row = sql!(publish as PublishedArticle, "
+    let row = sql!(as PublishedArticle, "
       INSERT INTO articles (slug, author_id, title, description, body, tags)
-      VALUES (journal_slug($1), $2, $1, $3, $4, journal_tags(coalesce($5, '')))
+      VALUES (journal_slug({input.title}), {user.id}, {input.title}, {input.description}, {input.body}, journal_tags(coalesce({input.tags}, '')))
       RETURNING slug
-    ",
-      input.title,
-      user.id,
-      input.description,
-      input.body,
-      input.tags
-    )?;
+    ")?;
     Ok(CreateArticleResponse::Success(F::select(row, |a| url!(/article/{a.slug}))))
 }

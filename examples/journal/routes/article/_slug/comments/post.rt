@@ -11,10 +11,10 @@ pub fn issue(_field: CommentField, code: &str) -> Option<Message> {
 }
 
 pub fn action(user: SignedIn, slug: ArticleSlug, input: CommentForm) -> Action<CommentResponse> {
-    sql!(add_comment, "
+    sql!("
       INSERT INTO article_comments (article_id, author_id, body)
-      SELECT id, $1, $2 FROM articles WHERE slug = $3
+      SELECT id, {user.id}, {input.body} FROM articles WHERE slug = {slug}
       RETURNING id
-    ", user.id, input.body, slug)?;
+    ")?;
     Ok(CommentResponse::Status204)
 }

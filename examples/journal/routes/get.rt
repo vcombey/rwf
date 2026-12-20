@@ -1,18 +1,18 @@
 #![dialect(Rust)]
 use crate::rwf::*;
-use crate::components::feed::{feed as render_feed, Source};
+use crate::components::feed::{feed, Source};
 use crate::generated::*;
 
-pub fn action(ctx: Visitor, tag: Option<String>, feed: Option<FeedFilter>, page: Option<PageNumber>) -> Action<HomeResponse> {
+pub fn action(ctx: Visitor, tag: Option<String>, filter: Option<FeedFilter>, page: Option<PageNumber>) -> Action<HomeResponse> {
     let signed = ctx.user.is_some();
-    let following = feed.is_some() && signed;
+    let following = filter.is_some() && signed;
     crate::refresh::home(&ctx.user, following, &tag, true);
     let active = match &tag {
         Some(t) if !t.is_empty() => format!("#{t}"),
         _ => String::new(),
     };
-    let posts = render_feed(ctx.user, Source::Home(tag, following), page)?;
-    let popular = sql!(popular_tags, "
+    let posts = feed(ctx.user, Source::Home(tag, following), page)?;
+    let popular = sql!("
       SELECT coalesce(tag, '') AS label
       FROM articles
       CROSS JOIN LATERAL unnest(tags) AS tag
@@ -25,7 +25,11 @@ pub fn action(ctx: Visitor, tag: Option<String>, feed: Option<FeedFilter>, page:
     for row in popular { labels.push(row.label); }
     let subscriptions = if signed {
         html! {
-          <ui-button><a data-slot="button" href={url!(/?feed={FeedFilter::following()})}>{"Following"}</a></ui-button>
+          <ui-button>
+            <a data-slot="button" href={url!(/?feed={FeedFilter::following()})}>
+              {"Following"}
+            </a>
+          </ui-button>
         }
     } else { html! {} };
     Ok(HomeResponse::Status200(html! {

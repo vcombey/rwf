@@ -8,17 +8,17 @@ pub enum Tab { Published, Favorites }
 
 pub fn profile(ctx: Context, username: Username, page: Option<PageNumber>, tab: Tab) -> Task<Html> {
     let favorites = matches!(tab, Tab::Favorites);
-    let user = sql!(load_profile, "
+    let user = sql!("
       SELECT
         u.id,
         u.username,
         coalesce(u.bio, '') AS bio,
         coalesce(u.image, '') AS image,
-        EXISTS (SELECT 1 FROM follows WHERE follower = $2 AND followed = u.id) AS following,
-        coalesce(u.id = $2, false) AS owner
+        EXISTS (SELECT 1 FROM follows WHERE follower = {ctx.user} AND followed = u.id) AS following,
+        coalesce(u.id = {ctx.user}, false) AS owner
       FROM users u
-      WHERE u.username = $1
-    ", username, ctx.user)?;
+      WHERE u.username = {username}
+    ")?;
     let signed = ctx.user.is_some();
     crate::refresh::profile(&ctx.user, &user.id, favorites);
     let listing = feed(ctx.user,Source::Profile(username, favorites),page)?;

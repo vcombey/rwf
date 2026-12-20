@@ -3,9 +3,9 @@ use crate::rwf::*;
 use crate::generated::*;
 
 pub fn action(user: SignedIn, slug: ArticleSlug, form: UpdateArticleView) -> Action<EditArticleResponse> {
-    let a = sql!(edit_draft, "
-      SELECT title, description, body, tags FROM articles WHERE slug = $1 AND author_id = $2
-    ", slug, user.id)?;
+    let a = sql!("
+      SELECT title, description, body, tags FROM articles WHERE slug = {slug} AND author_id = {user.id}
+    ")?;
     Ok(EditArticleResponse::Status200(crate::components::editor::editor(
         url!(/editor/{slug}), "Edit article", &form.title.unwrap_or(a.title.into_inner()),
         &form.description.unwrap_or(a.description.into_inner()), &form.body.unwrap_or(a.body.into_inner()), &form.tags.unwrap_or(a.tags.join(","))

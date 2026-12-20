@@ -25,12 +25,12 @@ pub fn preview_message(field: RegisterField) -> Option<Message> {
 
 pub fn action(ctx: Context, input: Registration) -> Action<RegisterResponse> {
     let hash = UserPasswordHash::new(hash_password(&input.password)?).map_err(|_| Failure::Database)?;
-    let account = sql!(new_account, "
+    let account = sql!("
       INSERT INTO users (username, email, password_hash)
-      VALUES ($1, lower(trim($2)), $3)
+      VALUES ({input.username}, lower(trim({input.email})), {hash})
       ON CONFLICT DO NOTHING
       RETURNING id
-    ", input.username, input.email, hash).optional();
+    ").optional();
     match account {
         Ok(Some(row)) => Ok(RegisterResponse::Status303(Redirect::SignIn(row.id,url!(/)))),
         Ok(None) | Err(Failure::Database) => {
