@@ -1,0 +1,40 @@
+openapi: 3.2.1
+info:
+  title: Hello RWF
+  version: 0.1.0
+paths:
+  /:
+    get:
+      operationId: home
+      responses:
+        '200':
+          description: Home page
+          content:
+            text/html:
+              schema: {type: string}
+  /hello/{name}:
+    get:
+      operationId: hello
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: {type: string, minLength: 1, maxLength: 80}
+      responses:
+        '200':
+          description: Greet a visitor
+          content:
+            text/html:
+              schema: {type: string}
+            application/json:
+              schema: {$ref: '#/components/schemas/Greeting'}
+        '400': {description: Invalid name}
+        '406': {description: Unsupported representation}
+components:
+  schemas:
+    Greeting:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name: {type: string}

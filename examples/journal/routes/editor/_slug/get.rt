@@ -1,0 +1,13 @@
+#![dialect(Rust)]
+use crate::rwf::*;
+use crate::generated::*;
+
+pub fn action(user: SignedIn, slug: ArticleSlug, form: UpdateArticleView) -> Action<EditArticleResponse> {
+    let a = one!(edit_draft, "
+      SELECT title, description, body, tags FROM articles WHERE slug = $1 AND author_id = $2
+    ", slug, user.id)?;
+    Ok(EditArticleResponse::Status200(crate::components::editor(
+        url!(/editor/{slug}), "Edit article", &form.title.unwrap_or(a.title),
+        &form.description.unwrap_or(a.description), &form.body.unwrap_or(a.body), &form.tags.unwrap_or(a.tags.join(","))
+    )))
+}

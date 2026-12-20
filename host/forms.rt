@@ -1,0 +1,277 @@
+#![dialect(Rust)]
+use crate::rwf::{escape, quote, Encode};
+use crate::host::*;
+use crate::json::{parse, Value};
+
+pub fn layout(s: &str, locale: &str) -> String {
+    let mut scripts = String::from(
+        r#"<meta name="htmx-config" content="{&quot;historyRestoreAsHxRequest&quot;:false,&quot;allowScriptTags&quot;:false,&quot;defaultSettleDelay&quot;:0}"><script defer src="/static/htmx.min.js"></script><script type="module" src="/static/rwf-htmx.mjs"></script><script type="module" src="/static/rwf-auto-refresh.mjs"></script>"#,
+    );
+    let mut html = s.to_string();
+    let swagger = "<div id=\"swagger-ui\"></div>";
+    if s.contains(swagger) {
+        let spec = escape(&std::fs::read_to_string("openapi.json").unwrap());
+        html = html.replace(
+            swagger,
+            &format!(
+                "<div id=\"swagger-ui\" data-openapi=\"{spec}\" data-submit-methods=\"GET\"></div>"
+            ),
+        );
+        scripts.push_str("<link rel=\"stylesheet\" href=\"/static/swagger-ui/swagger-ui.css\">");
+    }
+    let marker = if html
+        .split("</head>")
+        .next()
+        .unwrap()
+        .contains("<script type=\"module\"")
+    {
+        "<script type=\"module\""
+    } else {
+        "</head>"
+    };
+    let root = if html.contains("<nav ") {
+        " data-rwf-root=\"routes\""
+    } else {
+        ""
+    };
+    html.replacen(marker, &format!("{scripts}{marker}"), 1)
+        .replacen(
+            "<html>",
+            &format!(
+                "<!doctype html><html{root} lang=\"{}\" hx-boost=\"true\">",
+                escape(locale)
+            ),
+            1,
+        )
+}
+
+fn rule(schema: &Value, body: &mut String) -> String {
+    let mut rules = Vec::new();
+    if let Some(Value::Map(fields)) = schema.get("properties") {
+        for (k, v) in fields {
+            let present = matches!(schema.get("required"),Some(Value::List(names)) if names.iter().any(|s|s.text()==Ok(k.as_str())));
+            let mut props = vec![format!("\"present\":{present}")];
+            if !present {
+                props.push("\"blankIsAbsent\":true".to_string());
+            }
+            if matches!(v.get("writeOnly"), Some(Value::Bool(true))) {
+                props.push("\"secret\":true".to_string());
+            }
+            for attr in ["type", "maxLength", "minLength", "enum", "pattern"] {
+                if let Some(value) = v.get(attr) {
+                    props.push(format!("{}:{}", quote(attr), value.encode()));
+                }
+            }
+            rules.push(format!("{}:{{{}}}", quote(k), props.join(",")));
+            let needle = format!(" name=\"{k}\"");
+            if let Some(i) = body.find(&needle) {
+                let mut attrs = String::new();
+                if present {
+                    attrs.push_str(" required=\"\"");
+                }
+                if let Some(max) = v.get("maxLength").and_then(|n| n.integer().ok()) {
+                    let min = v
+                        .get("minLength")
+                        .and_then(|n| n.integer().ok())
+                        .unwrap_or(0);
+                    attrs.push_str(&format!(" maxlength=\"{}\"", max.saturating_mul(2)));
+                    if body[..i].rsplit('<').next().unwrap().starts_with("input ") {
+                        attrs.push_str(&format!(" pattern=\"[\\s\\S]{{{min},{max}}}\""));
+                    }
+                }
+                body.insert_str(i + needle.len(), &attrs);
+            }
+        }
+    }
+    let closed = if matches!(schema.get("additionalProperties"), Some(Value::Bool(false))) {
+        " data-rwf-closed=\"\""
+    } else {
+        ""
+    };
+    format!(
+        " data-rwf-fields=\"{}\"{closed}",
+        escape(&format!("{{{}}}", rules.join(",")))
+    )
+}
+
+const POST: &str = "<form method=\"post\" action=\"";
+pub fn decorate(s: &str, csrf: &str) -> String {
+    let mut html = String::new();
+    let mut rest = s;
+    let lower = s.to_ascii_lowercase();
+    let protect = !csrf.is_empty()
+        && !lower.contains("<base")
+        && !lower.contains("formaction")
+        && !lower.contains("formmethod");
+    while let Some(i) = rest.find(POST) {
+        html.push_str(&rest[..i]);
+        rest = &rest[i..];
+        let Some((tag, after)) = rest.split_once('>') else {
+            break;
+        };
+        let Some((content, next)) = after.split_once("</form>") else {
+            break;
+        };
+        let target = tag[POST.len()..].split('"').next().unwrap();
+        let mut body = content.to_string();
+        html.push_str(tag);
+        let local = target.starts_with('/')
+            && !target.starts_with("//")
+            && !target.contains('\\')
+            && !target.contains('&');
+        if local {
+            for r in crate::generated::routes() {
+                if r.method == "POST" && matches(target, r.path) && r.schema != "null" {
+                    html.push_str(&rule(&parse(r.schema).unwrap(), &mut body));
+                    break;
+                }
+            }
+        }
+        html.push('>');
+        if local && protect {
+            html.push_str(&format!(
+                "<input type=\"hidden\" name=\"_csrf\" value=\"{csrf}\">"
+            ));
+        }
+        html.push_str(&body);
+        html.push_str("</form>");
+        rest = next;
+    }
+    html.push_str(rest);
+    if protect {
+        html = html.replacen(
+            "<head>",
+            &format!("<head><meta name=\"rwf-csrf\" content=\"{csrf}\">"),
+            1,
+        );
+    }
+    html
+}
+
+pub fn feedback(
+    r: &Route,
+    h: &Map,
+    path: &str,
+    fields: Map,
+    issues: Vec<(String, String, String)>,
+    only: bool,
+    status: u32,
+) -> Response {
+    let mut page = String::new();
+    for candidate in r.pages {
+        let mut url = candidate.to_string();
+        for (key, value) in r.path.split('/').zip(path.split('/')) {
+            if key.starts_with('{') {
+                url = url.replace(key, value);
+            }
+        }
+        if url.contains('{') {
+            continue;
+        }
+        if page.is_empty() || *candidate == r.path {
+            page = url.clone();
+        }
+        if ["hx-current-url", "referer"]
+            .iter()
+            .any(|key| get(h, key).split('?').next().unwrap().ends_with(&url))
+        {
+            page = url;
+            break;
+        }
+    }
+    if page.is_empty() {
+        return Response::text(status, "text/plain", "Invalid form".to_string());
+    }
+    let mut views = Map::new();
+    for (k, v) in &fields {
+        views.insert(format!("{}.{k}", r.name), v.clone());
+    }
+    let mut headers = Map::new();
+    for key in ["cookie", "accept-language"] {
+        if let Some(s) = h.get(key) {
+            headers.insert(key.to_string(), s.clone());
+        }
+    }
+    let mut rendered = dispatch("GET", &page, &headers, "", &views, "");
+    if rendered.status != 200 {
+        return rendered;
+    }
+    let whole = &rendered.body;
+    let Some(i) = whole.find(&format!("{POST}{}\"", escape(path))) else {
+        return Response::new(500);
+    };
+    let Some(end) = whole[i..].find("</form>") else {
+        return Response::new(500);
+    };
+    let end = i + end + 7;
+    let mut body = whole[i..end].to_string();
+    if !issues.is_empty() {
+        body = body.replacen("<form ", "<form data-rwf-invalid-form=\"true\" ", 1);
+    }
+    if status == 200 {
+        for field in fields.keys() {
+            if issues.iter().any(|issue| &issue.0 == field) {
+                continue;
+            }
+            if let Some(code) = crate::generated::preview_message(r.name, field) {
+                let slot = format!(
+                    "<div id=\"{}-feedback\" aria-live=\"polite\">",
+                    escape(field)
+                );
+                let hint = crate::generated::issue_message(&language(h), code, &Value::Null);
+                body = body.replace(
+                    &slot,
+                    &format!(
+                        "{slot}<span class=\"text-sm text-muted-foreground\">{}</span>",
+                        escape(&hint)
+                    ),
+                );
+            }
+        }
+    }
+    for (key, _, text) in issues {
+        let k = escape(&key);
+        let mut msg = escape(&text);
+        if crate::generated::preview_message(r.name, &key).is_some() {
+            msg = format!("<strong>{msg}</strong>");
+        }
+        let err=format!("<ui-field-error id=\"error-{k}\" data-slot=\"field-error\" data-rwf-error-for=\"{k}\" match=\"true\" role=\"alert\">{msg}</ui-field-error>");
+        let slot = format!("<div id=\"{k}-feedback\" aria-live=\"polite\">");
+        let needle = format!(" name=\"{k}\"");
+        if let Some(pos) = body.find(&needle) {
+            let start = body[..pos].rfind('<').unwrap_or(pos);
+            let stop = pos + body[pos..].find('>').unwrap_or(0);
+            let mut tag = body[start..stop].to_string();
+            if tag.contains(" aria-describedby=\"") {
+                tag = tag.replacen(
+                    " aria-describedby=\"",
+                    &format!(" aria-describedby=\"error-{k} "),
+                    1,
+                );
+            } else {
+                tag.push_str(&format!(" aria-describedby=\"error-{k}\""));
+            }
+            tag.push_str(&format!(
+                " data-rwf-invalid=\"error-{k}\" aria-invalid=\"true\""
+            ));
+            body.replace_range(start..stop, &tag);
+        }
+        if body.contains(&slot) {
+            body = body.replacen(&slot, &format!("{slot}{err}"), 1);
+        } else {
+            let pos = body
+                .find(&needle)
+                .and_then(|p| body[p..].find("</ui-field>").map(|v| v + p))
+                .unwrap_or(body.len() - 7);
+            body.insert_str(pos, &err);
+        }
+    }
+    rendered.body = if only {
+        body
+    } else {
+        format!("{}{}{}", &whole[..i], body, &whole[end..])
+    };
+    rendered.watches.clear();
+    rendered.status = status;
+    rendered
+}

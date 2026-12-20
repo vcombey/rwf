@@ -1,0 +1,584 @@
+#![dialect(Rust)]
+use crate::*;
+
+pub struct Param {
+    pub name: String,
+    pub kind: String,
+    pub required: bool,
+    pub schema: Value,
+    pub ty: String,
+}
+pub struct Route {
+    pub file: String,
+    pub name: String,
+    pub method: String,
+    pub path: String,
+    pub params: Vec<Param>,
+    pub op: Value,
+    pub body: Value,
+    pub access: String,
+    pub views: Vec<String>,
+    pub media: Vec<String>,
+    pub manual: bool,
+    pub session: bool,
+}
+
+fn security(c: &Contract, op: &Value) -> String {
+    let security = op.get("security").or_else(|| c.document.get("security"));
+    let Some(policy) = security else {
+        return "public".to_string();
+    };
+    let choices = policy.list().expect("security must be a list");
+    let mut anon = false;
+    let mut auth = false;
+    for choice in choices {
+        let keys = choice.object().unwrap();
+        if keys.is_empty() {
+            assert!(!anon);
+            anon = true;
+            continue;
+        }
+        assert!(
+            !auth && keys.len() == 1,
+            "unsupported security requirements"
+        );
+        for (key, scopes) in keys {
+            assert!(scopes.list().unwrap().is_empty());
+            let scheme = c.resolve(c.document.at("components").at("securitySchemes").at(key));
+            assert!(
+                scheme.s("type") == "apiKey"
+                    && scheme.s("in") == "cookie"
+                    && scheme.s("name") == "rwf_session",
+                "invalid session cookie"
+            );
+        }
+        auth = true;
+    }
+    (if !auth {
+        "public"
+    } else if anon {
+        "visitor"
+    } else {
+        "signed"
+    })
+    .to_string()
+}
+
+pub fn discover(c: &Contract, sources: &Value) -> Vec<Route> {
+    let mut routes = Vec::new();
+    for (path, methods) in c.document.at("paths").entries() {
+        let mut folder = "routes".to_string();
+        let mut slots = Vec::new();
+        assert!(path.starts_with('/'));
+        for segment in path.split('/') {
+            if segment.is_empty() {
+                continue;
+            }
+            folder.push('/');
+            if let Some(key) = segment.strip_prefix('{').and_then(|s| s.strip_suffix('}')) {
+                folder.push('_');
+                folder.push_str(checked(key));
+                slots.push(key);
+            } else {
+                assert!(segment
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'));
+                folder.push_str(segment);
+            }
+        }
+        for (method, op) in methods.entries() {
+            if method == "parameters" {
+                continue;
+            }
+            assert!(matches!(
+                method.as_str(),
+                "get" | "query" | "put" | "post" | "patch" | "head" | "delete" | "options"
+            ));
+            assert!(
+                !op.has("x-rwf-access") && !op.has("x-rwf-response-type"),
+                "use security and operationId"
+            );
+            let name = checked(op.s("operationId")).to_string();
+            assert!(!routes.iter().any(|r: &Route| r.name == name));
+            let file = format!("{folder}/{method}.rt");
+            let src = sources
+                .at(&file)
+                .text()
+                .unwrap_or_else(|_| panic!("missing {file}"));
+            let sig = src
+                .split_once("pub fn action")
+                .unwrap()
+                .1
+                .split_once('(')
+                .unwrap()
+                .1
+                .split_once(')')
+                .unwrap()
+                .0;
+            let mut views = Vec::new();
+            for param in sig.split(',') {
+                let ty = param.split_once(':').map(|x| x.1.trim()).unwrap_or("");
+                if ty.ends_with("View") {
+                    views.push(checked(ty).to_string());
+                }
+            }
+            let mut params = Vec::new();
+            for list in [methods.at("parameters"), op.at("parameters")] {
+                for raw in list.items() {
+                    let p = c.resolve(raw);
+                    let k = checked(p.s("name"));
+                    assert!(
+                        matches!(p.s("in"), "path" | "query"),
+                        "unsupported parameter {k}"
+                    );
+                    if p.s("in") == "path" {
+                        assert!(p.yes("required") && slots.contains(&k));
+                    }
+                    assert!(!params.iter().any(|a: &Param| a.name == k));
+                    params.push(Param {
+                        name: k.to_string(),
+                        kind: p.s("in").to_string(),
+                        required: p.yes("required"),
+                        schema: c.schema(p.at("schema")),
+                        ty: c.ty(p.at("schema")),
+                    });
+                }
+            }
+            assert_eq!(
+                params.iter().filter(|p| p.kind == "path").count(),
+                slots.len()
+            );
+            let request = c.resolve(op.at("requestBody"));
+            let mut media = Vec::new();
+            let mut body = Value::Null;
+            for (kind, part) in request.at("content").entries() {
+                if !media.is_empty() {
+                    assert_eq!(body.encode(), part.at("schema").encode());
+                }
+                media.push(kind.clone());
+                body = part.at("schema").copy();
+            }
+            let access = security(c, op);
+            let session = access != "public"
+                || sig.split(',').next().unwrap().contains("Context")
+                || media
+                    .iter()
+                    .any(|m| m == "application/x-www-form-urlencoded");
+            routes.push(Route {
+                file,
+                name,
+                method: method.to_ascii_uppercase(),
+                path: path.clone(),
+                params,
+                op: op.copy(),
+                body,
+                access,
+                views,
+                media,
+                manual: sig.contains("Submission<"),
+                session,
+            });
+        }
+    }
+    routes
+}
+
+fn layout(file: &str, files: &Strings, initial: &str) -> String {
+    let mut expr = initial.to_string();
+    let mut dir = file;
+    while let Some((parent, _)) = dir.rsplit_once('/') {
+        if let Some(module) = files.get(&format!("{parent}/layout.rt")) {
+            expr = format!("crate::{module}::layout({expr},&locale,signed)");
+        }
+        dir = parent;
+    }
+    expr
+}
+
+fn ty(c: &Contract, p: &Param) -> String {
+    c.domains
+        .get(p.schema.s("origin"))
+        .cloned()
+        .unwrap_or_else(|| p.ty.clone())
+}
+fn url(c: &Contract, r: &Route) -> String {
+    let mut pattern = r.path.clone();
+    let mut template = pattern.clone();
+    let mut args = String::new();
+    let mut fields = String::new();
+    let mut defaults = String::new();
+    let mut pushes = String::new();
+    let mut required = false;
+    for key in r.path.split('/').filter(|k| k.starts_with('{')) {
+        let p = r
+            .params
+            .iter()
+            .find(|p| p.name == key[1..key.len() - 1])
+            .unwrap();
+        let k = &p.name;
+        let t = ty(c, p);
+        let full = if c.domains.contains_key(p.schema.s("origin")) {
+            format!("$crate::generated::{t}")
+        } else {
+            t
+        };
+        pattern = pattern.replace(key, &format!("{{$p_{k}:expr}}"));
+        template = template.replace(key, "{}");
+        args.push_str(&format!(
+            ",{{let v:&{full}=&($p_{k}); $crate::rwf::segment(&v.to_string())}}"
+        ));
+    }
+    for p in &r.params {
+        if p.kind != "query" {
+            continue;
+        }
+        let k = &p.name;
+        let t = ty(c, p);
+        if p.required {
+            pattern.push(if required { '&' } else { '?' });
+            pattern.push_str(&format!("{k}={{$q_{k}:expr}}"));
+            required = true;
+            pushes.push_str(&format!(
+                "let v:&{t}=&($q_{k}); url.push_query({k:?},&v.to_string());"
+            ));
+        } else {
+            fields.push_str(&format!("{k}:Option<{t}>,"));
+            defaults.push_str(&format!("{k}:None,"));
+            pushes.push_str(&format!(
+                "if let Some(v)=q.{k} {{url.push_query({k:?},&v.to_string());}}"
+            ));
+        }
+    }
+    let mut rules = String::new();
+    let mut init = String::new();
+    if !fields.is_empty() {
+        let entries = if required {
+            pattern.push_str(" $(& $k:ident = {$v:expr})*");
+            "$($k: ($v).to_owned().into(),)*"
+        } else {
+            let target = pattern.replace(":expr", "");
+            rules.push_str(&format!(
+                "({pattern}? $({{$k:ident}})&+) => {{url!({target}? $($k = {{$k}})&+)}};\n"
+            ));
+            pattern.push_str(" $(? $($k:ident = {$v:expr})&+)?");
+            "$($($k:($v).to_owned().into(),)+)?"
+        };
+        init = format!("struct Query{{{fields}}} let q=Query{{{entries} ..Query{{{defaults}}}}};");
+    }
+    format!("{rules}({pattern})=>{{{{let mut url=$crate::rwf::Url(format!({template:?}{args}));{init}{pushes}url}}}};\n")
+}
+
+fn response(c: &Contract, r: &Route, preview: bool, out: &mut String) -> (bool, bool, bool) {
+    let name = format!("{}Response", title(&r.name));
+    let responses = r.op.at("responses");
+    let redirect = responses.has("303");
+    let mut variants = String::new();
+    let mut arms = String::new();
+    let mut generic = String::new();
+    let mut html = false;
+    let mut json = false;
+    let split = redirect
+        && responses.entries().iter().any(|(n, v)| {
+            n.starts_with('2')
+                && !(preview && *n == "200")
+                && (*n == "204" || c.resolve(v).at("content").has("application/json"))
+        });
+    for (status, raw) in responses.entries() {
+        let n = status.parse::<u32>().unwrap();
+        assert!((100..600).contains(&n));
+        if (n == 200 && preview) || (n == 303 && split) {
+            continue;
+        }
+        let response = c.resolve(raw);
+        let content = response.at("content");
+        let page = content.has("text/html");
+        let api = content.has("application/json");
+        let mut variant = format!("Status{n}");
+        let mut typ = String::new();
+        let send = if n >= 400 {
+            format!("reply({n},\"error\",String::new())")
+        } else if n == 303 {
+            typ = "Redirect".to_string();
+            "redirect(v)".to_string()
+        } else if api || (split && n == 204) {
+            let schema = content.at("application/json").at("schema");
+            let payload = if n == 204 {
+                "()".to_string()
+            } else if schema.s("type") == "object" {
+                let t = format!("{}{n}Payload", title(&r.name));
+                out.push_str(&c.record(&t, schema));
+                t
+            } else {
+                c.ty(schema)
+            };
+            json = api;
+            html = page || split;
+            if split {
+                generic = format!("<F:RedirectOrJson<{payload}>>");
+                variant = "Success".to_string();
+                typ = "F::Output".to_string();
+                format!("F::finish({n},v)")
+            } else if page {
+                generic = format!("<F:Format<{payload}>>");
+                typ = "F::Body".to_string();
+                format!("F::send({n},v,layout)")
+            } else {
+                typ = payload;
+                format!("reply({n},\"json\",v.encode())")
+            }
+        } else if page {
+            html = true;
+            typ = "Html".to_string();
+            format!("reply({n},\"html\",layout(v).0)")
+        } else if content.has("text/plain") {
+            typ = "String".to_string();
+            format!("reply({n},\"text\",v)")
+        } else {
+            format!("reply({n},\"empty\",String::new())")
+        };
+        if typ.is_empty() {
+            variants.push_str(&format!("{variant},"));
+            arms.push_str(&format!("Self::{variant}=>{send},"));
+        } else {
+            variants.push_str(&format!("{variant}({typ}),"));
+            arms.push_str(&format!("Self::{variant}(v)=>{send},"));
+        }
+    }
+    let g = if generic.is_empty() { "" } else { "<F>" };
+    out.push_str(&format!("pub enum {name}{generic} {{ {variants} }}\nimpl{generic} {name}{g} {{fn send(self,layout:impl FnOnce(Html)->Html){{match self{{{arms}}}}}}}\n"));
+    (!generic.is_empty(), html, json)
+}
+
+fn descriptor(c: &Contract, r: &Route, body: &Value) -> String {
+    let mut props = Value::map();
+    let mut required = Vec::new();
+    for p in &r.params {
+        props.put(&p.name, c.clean(&p.schema));
+        if p.required {
+            required.push(p.name.clone());
+        }
+    }
+    if !r.media.is_empty() {
+        props.put("body", c.clean(body));
+        required.push("body".to_string());
+    }
+    let description = if r.op.has("description") {
+        r.op.s("description")
+    } else {
+        r.op.s("summary")
+    };
+    format!("{{\"name\":{},\"description\":{},\"inputSchema\":{{\"type\":\"object\",\"properties\":{},\"required\":{},\"additionalProperties\":false}}}}",quote(&r.name),quote(description),props.encode(),required.encode())
+}
+
+fn fields(body: &Value) -> Vec<String> {
+    let mut names = Vec::new();
+    for (k, v) in body.at("properties").entries() {
+        if !v.yes("writeOnly") && v.s("format") != "password" {
+            names.push(k.clone());
+        }
+    }
+    names
+}
+
+pub fn emit(
+    c: &Contract,
+    routes: &Vec<Route>,
+    src: &Value,
+    files: &Strings,
+    out: &mut String,
+) -> String {
+    let mut urls = Strings::new();
+    let mut arms = String::new();
+    let mut registry = String::new();
+    let mut views = Strings::new();
+    let mut tools = String::new();
+    let mut specs = String::new();
+    if src.s("validation.rt").contains("pub fn preview_message(") {
+        out.push_str("pub use crate::validation::preview_message;\n");
+    } else {
+        out.push_str("pub fn preview_message(_:&str,_:&str)->Option<&'static str>{None}\n");
+    }
+    if src.s("validation.rt").contains("pub fn issue_code(") {
+        out.push_str("pub use crate::validation::issue_code;\n");
+    } else {
+        out.push_str("pub fn issue_code(_:&str,code:String)->String{code}\n");
+    }
+    for (path, module) in files {
+        for (func, n) in [("not_found", 404), ("error", 500)] {
+            if path == &format!("routes/{func}.rt") {
+                let view = format!("crate::{module}::{func}()");
+                let expr = if n == 404 {
+                    format!(
+                        "if fragment {{ {view} }} else {{ {} }}",
+                        layout(path, files, &view)
+                    )
+                } else {
+                    view
+                };
+                arms.push_str(&format!("\"@{n}\"=>reply({n},\"html\",({expr}).0),"));
+            }
+        }
+    }
+    for r in routes {
+        let name = &r.name;
+        let path = &r.path;
+        let method = &r.method;
+        let access = &r.access;
+        let session = r.session;
+        let rules = url(c, r);
+        if let Some(other) = urls.insert(path.clone(), rules.clone()) {
+            assert_eq!(other, rules, "inconsistent parameters {path}");
+        }
+        let mut reads = String::new();
+        let mut params = String::new();
+        for (i, p) in r.params.iter().enumerate() {
+            let t = ty(c, p);
+            let t = if p.required {
+                t
+            } else {
+                format!("Option<{t}>")
+            };
+            reads.push_str(&format!("let Ok(p{i})=crate::input::parameter::<{t}>({:?},request.{}.get({:?})) else {{return reply(400,\"bad\",String::new());}};",p.schema.encode(),p.kind,p.name));
+            params.push_str(&format!(",p{i}"));
+        }
+        let mut provided = String::new();
+        for (i, v) in r.views.iter().enumerate() {
+            let form = routes
+                .iter()
+                .find(|post| format!("{}View", title(&post.name)) == *v && post.method == "POST")
+                .expect("unknown form view");
+            let columns = fields(&c.schema(&form.body));
+            if !views.contains_key(v) {
+                let mut props = String::new();
+                for k in &columns {
+                    props.push_str(&format!("{k}:Option<String>,"));
+                }
+                out.push_str(&format!(
+                    "record!{{pub struct {v}{{{}}}}}\n",
+                    props.trim_end_matches(',')
+                ));
+                views.insert(v.clone(), form.name.clone());
+            }
+            for k in columns {
+                provided.push_str(&format!("({:?},{k:?}),", form.name));
+            }
+            reads.push_str(&format!("let v{i}:{v}=Read::read();"));
+            params.push_str(&format!(",v{i}"));
+        }
+        let view = format!("{}View", title(name));
+        let pages: Vec<&str> = routes
+            .iter()
+            .filter(|v| v.views.contains(&view))
+            .map(|v| v.path.as_str())
+            .collect();
+        let body = if r.media.is_empty() {
+            Value::Null
+        } else {
+            c.schema(&r.body)
+        };
+        let res = r.op.at("responses");
+        let ok = c.resolve(res.at("200"));
+        let err = c.resolve(res.at("422"));
+        let live_html = ok.at("content").has("text/html")
+            && err.at("content").has("text/html")
+            && !pages.is_empty();
+        let live_json = ok.at("content").has("application/json")
+            && err.at("content").has("application/json")
+            && c.resolve(ok.at("content").at("application/json").at("schema"))
+                .at("properties")
+                .has("valid");
+        let preview = method == "POST" && body.has("properties") && (live_html || live_json);
+        assert!(
+            !r.manual
+                || (!preview
+                    && r.media
+                        .iter()
+                        .any(|x| x == "application/x-www-form-urlencoded")),
+            "Submission incompatible with preview"
+        );
+        let array = c
+            .resolve(err.at("content").at("application/json").at("schema"))
+            .s("type")
+            == "array";
+        let status = if res.has("422") { 422 } else { 400 };
+        if !r.media.is_empty() {
+            let t = c.ty(&r.body);
+            let mut keys = String::new();
+            let mut cases = String::new();
+            let mut variants = String::new();
+            for (k, _) in body.at("properties").entries() {
+                keys.push_str(&format!("{k:?},"));
+                let field = title(k);
+                cases.push_str(&format!("Self::{field}=>{k:?},"));
+                variants.push_str(&format!("{field},"));
+            }
+            if preview {
+                let en = format!("{}Field", title(name));
+                out.push_str(&format!("pub enum {en}{{{variants}}} impl {en}{{pub fn reject(self,code:&str,message:String)->Failure{{let k=match self{{{cases}}};Failure::Field(k.to_string(),code.to_string(),message)}}}}\n"));
+            }
+            let hook = if files.contains_key("validation.rt") {
+                "Some(crate::validation::validate)"
+            } else {
+                "None"
+            };
+            let arg = if r.manual {
+                "payload"
+            } else {
+                "Submission::Valid(payload)"
+            };
+            reads.push_str(&format!("let Some({arg})=crate::input::body::<{t}>(request,&ctx,{name:?},SCHEMA_{t},&[{keys}],{hook},{},&policy) else {{return;}};",r.manual));
+            params.push_str(",payload");
+        }
+        let (generic, html, api) = response(c, r, preview, out);
+        let missing = if res.has("404") { 404 } else { 500 };
+        let ctx = match access.as_str() {
+            "signed" => "SignedIn{id:ctx.user.clone().unwrap(),context:ctx}",
+            "visitor" => "Visitor{user:ctx.user}",
+            _ if session => "ctx",
+            _ => "Config",
+        };
+        let call = |g: &str| {
+            format!("match crate::route_{name}::action{g}(ctx{params}) {{Ok(r)=>r.send(layout),Err(e)=>policy.reject(e,{missing})}}")
+        };
+        let dispatch = if generic {
+            format!(
+                "if json {{ {} }} else {{ {} }}",
+                call("::<Json>"),
+                call("::<Page>")
+            )
+        } else {
+            call("")
+        };
+        let page = layout(&r.file, files, "page");
+        arms.push_str(&format!("{name:?}=>{{let policy=crate::errors::Validation{{api:json,status:{status},array:{array}}};let Some(request)=crate::transport::Request::read({path:?}) else {{return;}};{reads} let layout=|page|if fragment{{page}}else{{{page}}};let ctx={ctx};{dispatch}}},\n"));
+        let media = &r.media;
+        let negotiate = res.has("406") || generic;
+        registry.push_str(&format!("Route{{name:{name:?},path:{path:?},method:{method:?},access:{access:?},session:{session},html:{html},api:{api},negotiate:{negotiate},media:&{media:?},pages:&{pages:?},views:&[{provided}],preview:{preview},preview_json:{live_json},preview_html:{live_html},schema:{:?}}},\n",body.encode()));
+        if api && files.contains_key("mcp.rt") {
+            let v = title(name);
+            tools.push_str(&format!("{v},"));
+            let mime = media.first().map(|x| x.as_str()).unwrap_or("");
+            specs.push_str(&format!("Self::{v}=>crate::rpc::Tool{{name:{name:?},method:{method:?},path:{path:?},media:{mime:?},descriptor:{:?}}},",descriptor(c,r,&body)));
+        }
+    }
+    if files.contains_key("mcp.rt") {
+        out.push_str(&format!("pub enum McpTool{{{tools}}} impl McpTool{{fn spec(self)->crate::rpc::Tool{{ match self{{{specs}}} }} }}\n"));
+        let info = c.document.at("info");
+        let server = format!(
+            "{{\"name\":{},\"version\":{}}}",
+            quote(info.s("title")),
+            quote(info.s("version"))
+        );
+        arms.push_str(&format!("\"@mcp\"=>{{let mut tools=Vec::new();for t in crate::mcp::tools(){{tools.push(t.spec());}} crate::rpc::dispatch(tools,{server:?});}},"));
+    }
+    out.push_str(&format!("pub const MCP:bool={}; pub fn routes()->Vec<crate::host::Route>{{use crate::host::Route;vec![{registry}]}}\n",files.contains_key("mcp.rt")));
+    out.push_str("pub fn dispatch(){let name=line();let user:Option<String>=Read::read();let fragment=bool::read();let json=bool::read();let ctx=Context{user,locale:line()};let locale=ctx.locale.clone();let signed=ctx.user.is_some();match name.as_str(){");
+    out.push_str(&arms);
+    out.push_str("_=>reply(404,\"error\",String::new())}}\n");
+    let mut result = String::from("macro_rules! url {\n");
+    for (_, v) in urls {
+        result.push_str(&v);
+    }
+    result.push_str("}\n");
+    result
+}

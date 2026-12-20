@@ -1,0 +1,25 @@
+#![dialect(Rust)]
+use crate::rwf::*;
+use crate::generated::*;
+
+pub fn action(user: SignedIn, slug: ArticleSlug, input: ArticleForm) -> Action<UpdateArticleResponse> {
+    one!(update_draft, "
+      UPDATE articles
+      SET
+        title = $1,
+        description = $2,
+        body = $3,
+        tags = journal_tags(coalesce($4, '')),
+        updated_at = now()
+      WHERE slug = $5 AND author_id = $6
+      RETURNING slug
+    ",
+      input.title.trim().to_string(),
+      input.description.trim().to_string(),
+      input.body,
+      input.tags,
+      slug,
+      user.id
+    )?;
+    Ok(UpdateArticleResponse::Status303(Redirect::To(url!(/article/{slug}))))
+}

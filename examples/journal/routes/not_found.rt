@@ -1,0 +1,13 @@
+#![dialect(Rust)]
+use crate::rwf::*;
+use crate::generated::*;
+
+pub fn not_found() -> Html {
+    html! {
+      <head><title>{"Page not found · Journal"}</title></head>
+      <section data-rwf-page="" class="grid gap-3">
+        <h1 class="text-3xl font-semibold">{"Page not found"}</h1>
+        <a href={url!(/)}>{"Back to the Journal"}</a>
+      </section>
+    }
+}

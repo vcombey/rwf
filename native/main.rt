@@ -1,0 +1,33 @@
+#![dialect(Rust)]
+mod postgres;
+use postgres::Database;
+
+fn main() {
+    let mut db = Database::connect(5432,"journal","journal").unwrap();
+    let sql = "SELECT slug, tags FROM articles WHERE slug=$1";
+    let desc = db.prepare(sql).unwrap();
+    assert_eq!(desc.params,vec![25]);
+    assert_eq!(desc.fields.len(),2);
+    assert_eq!(desc.fields[0].name,"slug");
+    assert_eq!(desc.fields[0].oid,25);
+    assert!(desc.fields[0].table > 0 && desc.fields[0].column > 0);
+    assert_eq!(desc.fields[1].oid,1009);
+    assert!(db.query(sql,&[]).is_err());
+    let article = db.query(sql,&[Some(String::from("the-shortest-map"))]).unwrap();
+    assert_eq!(article.len(),1);
+    let params = vec![Some(String::from("Été\t'quoted'\n$1")),None];
+    let rows = db.query("SELECT $1::text, $2::text",&params).unwrap();
+    assert_eq!(rows[0],params);
+    assert!(db.prepare("SELECT missing FROM articles").is_err());
+    db.query("BEGIN",&[]).unwrap();
+    assert_eq!(db.transaction,b'T');
+    assert!(db.query("SELECT $1::int",&[Some(String::from("oops"))]).is_err());
+    assert_eq!(db.transaction,b'E');
+    db.query("ROLLBACK",&[]).unwrap();
+    assert_eq!(db.transaction,b'I');
+    db.query("LISTEN journal_probe",&[]).unwrap();
+    db.query("SELECT pg_notify('journal_probe','ready')",&[]).unwrap();
+    db.query("SELECT 1",&[]).unwrap();
+    assert_eq!(db.notifications,vec![(String::from("journal_probe"),String::from("ready"))]);
+    println!("PASS PostgreSQL v3, Journal, types, binding, NULL, recovery, transactions and notifications");
+}

@@ -1,0 +1,18 @@
+#![dialect(Rust)]
+use crate::rwf::*;
+use crate::generated::*;
+
+pub fn action(user: SignedIn, slug: ArticleSlug, _input: EmptyForm) -> Action<FavoriteResponse> {
+    one!(add_star, "
+      WITH
+        article AS (SELECT id FROM articles WHERE slug = $1),
+        changed AS (
+          INSERT INTO article_favorites (user_id, article_id)
+          SELECT $2, id FROM article
+          ON CONFLICT DO NOTHING
+        )
+      SELECT id
+      FROM article
+    ", slug, user.id)?;
+    Ok(FavoriteResponse::Status204)
+}

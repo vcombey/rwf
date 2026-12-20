@@ -1,0 +1,796 @@
+openapi: 3.2.1
+info:
+  title: RWF Journal
+  version: 0.1.0
+  description: >
+    The HTTP contract for RWF's Journal example. Browse articles and profiles,
+    sign in, and publish or interact with articles through HTML forms.
+    Signed-in actions use the Journal session, and submitted forms require a CSRF token.
+tags:
+  - name: Documentation and health
+  - name: Feeds
+  - name: Articles
+  - name: Comments
+  - name: Favorites
+  - name: Profiles
+  - name: Account
+paths:
+  /:
+    get:
+      operationId: home
+      tags: [Feeds]
+      summary: Browse the article feed
+      description: List recent articles. Use tag to filter the feed and page to move through the results. Signed-in readers can set feed=following to see articles from authors they follow.
+      security: [{Session: []}, {}]
+      responses: &HomeResponses
+        '200': {$ref: '#/components/responses/Page'}
+        '400': {$ref: '#/components/responses/400'}
+        '500': {$ref: '#/components/responses/500'}
+      parameters: &FeedParameters
+        - {$ref: '#/components/parameters/tag'}
+        - {$ref: '#/components/parameters/feed'}
+        - {$ref: '#/components/parameters/page'}
+  /feed:
+    get:
+      operationId: feed
+      tags: [Feeds]
+      summary: Load the article list for the requested page
+      security: [{Session: []}, {}]
+      parameters: *FeedParameters
+      responses: *HomeResponses
+  /healthz:
+    get:
+      operationId: health
+      tags: [Documentation and health]
+      summary: Check server availability
+      description: Return plain text ok when the HTTP server is responding. This check is independent of PostgreSQL.
+      responses:
+        '200': {$ref: '#/components/responses/Health'}
+  /docs:
+    get:
+      operationId: swagger
+      tags: [Documentation and health]
+      summary: Open Swagger UI
+      description: Display this OpenAPI contract as interactive documentation.
+      responses:
+        '200': {$ref: '#/components/responses/Page'}
+  /editor:
+    get:
+      operationId: editor
+      tags: [Articles]
+      summary: Open the article editor
+      description: Show an empty form for a signed-in author to draft a new article.
+      security: [{Session: []}]
+      responses: &MemberPageResponses
+        '200': {$ref: '#/components/responses/Page'}
+        '500': {$ref: '#/components/responses/500'}
+        '303': {$ref: '#/components/responses/Redirect'}
+  /settings:
+    get:
+      operationId: settings
+      tags: [Account]
+      summary: Open account settings
+      description: Show the signed-in user's profile and password settings.
+      security: [{Session: []}]
+      responses: *MemberPageResponses
+    post:
+      operationId: saveSettings
+      tags: [Account]
+      summary: Save account settings
+      description: Update the user's username, email, biography and avatar. Include a new password to change it, or leave it blank to keep the current one.
+      security: [{Session: []}]
+      responses:
+        '200': {$ref: '#/components/responses/ValidationPreview'}
+        '406': {description: No acceptable representation.}
+        '415': {description: Unsupported request body.}
+        '303': {$ref: '#/components/responses/Redirect'}
+        '400': {$ref: '#/components/responses/400'}
+        '403': {$ref: '#/components/responses/403'}
+        '422': {$ref: '#/components/responses/ValidationErrors'}
+        '500': {$ref: '#/components/responses/500'}
+      requestBody: {$ref: '#/components/requestBodies/SettingsForm'}
+  /login:
+    get:
+      operationId: account
+      tags: [Account]
+      summary: Open the sign-in page
+      description: Return the sign-in form and its session-bound CSRF token.
+      responses: &AccountPageResponses
+        '200': {$ref: '#/components/responses/Page'}
+        '500': {$ref: '#/components/responses/500'}
+    post:
+      operationId: login
+      tags: [Account]
+      summary: Sign in
+      description: Verify the email and password, then start an authenticated session and redirect to the home feed.
+      responses:
+        '200': {$ref: '#/components/responses/ValidationPreview'}
+        '406': {description: No acceptable representation.}
+        '415': {description: Unsupported request body.}
+        '303': {$ref: '#/components/responses/Redirect'}
+        '400': {$ref: '#/components/responses/400'}
+        '403': {$ref: '#/components/responses/403'}
+        '422': {$ref: '#/components/responses/ValidationErrors'}
+        '500': {$ref: '#/components/responses/500'}
+      requestBody: {$ref: '#/components/requestBodies/Credentials'}
+  /register:
+    get:
+      operationId: registerPage
+      tags: [Account]
+      summary: Open the registration page
+      description: Return the form for creating an account and its session-bound CSRF token.
+      responses: *AccountPageResponses
+    post:
+      operationId: register
+      tags: [Account]
+      summary: Create an account
+      description: Register a username, email and password. A successful registration signs the user in and redirects to the home feed.
+      responses:
+        '200': {$ref: '#/components/responses/ValidationPreview'}
+        '406': {description: No acceptable representation.}
+        '415': {description: Unsupported request body.}
+        '303': {$ref: '#/components/responses/Redirect'}
+        '400': {$ref: '#/components/responses/400'}
+        '403': {$ref: '#/components/responses/403'}
+        '422': {$ref: '#/components/responses/ValidationErrors'}
+        '500': {$ref: '#/components/responses/500'}
+      requestBody: {$ref: '#/components/requestBodies/Registration'}
+  /article/{slug}:
+    parameters:
+      - {$ref: '#/components/parameters/slug'}
+    get:
+      operationId: article
+      tags: [Articles]
+      summary: Read an article
+      description: Return the article and its author. The HTML page also includes comments.
+      responses:
+        '200':
+          description: The article as a page or a JSON object, selected by Accept.
+          content:
+            text/html:
+              schema: {type: string}
+            application/json:
+              schema: {$ref: '#/components/schemas/ArticleDetails'}
+        '404': {$ref: '#/components/responses/404'}
+        '406':
+          description: Neither article representation is acceptable.
+          content:
+            text/plain:
+              schema: {type: string}
+        '500': {$ref: '#/components/responses/500'}
+    delete:
+      operationId: deleteArticle
+      tags: [Articles]
+      summary: Delete an article
+      description: Delete an owned article. Browsers return to the feed. JSON clients receive no content.
+      security: [{Session: []}]
+      responses:
+        '204': {description: Article deleted for a JSON client.}
+        '406': {description: No acceptable representation.}
+        '303': {$ref: '#/components/responses/Redirect'}
+        '400': {$ref: '#/components/responses/400'}
+        '403': {$ref: '#/components/responses/403'}
+        '422': {$ref: '#/components/responses/422'}
+        '500': {$ref: '#/components/responses/500'}
+        '404': {$ref: '#/components/responses/404'}
+  /editor/{slug}:
+    parameters:
+      - {$ref: '#/components/parameters/slug'}
+    get:
+      operationId: editArticle
+      tags: [Articles]
+      summary: Open the edit form
+      description: Show the editor populated with the article's current values. Only its author can edit it.
+      security: [{Session: []}]
+      responses:
+        '200': {$ref: '#/components/responses/Page'}
+        '404': {$ref: '#/components/responses/404'}
+        '500': {$ref: '#/components/responses/500'}
+        '303': {$ref: '#/components/responses/Redirect'}
+    post:
+      operationId: updateArticle
+      tags: [Articles]
+      summary: Update an article
+      description: Save the author's changes and redirect to the article. The original slug stays the same.
+      security: [{Session: []}]
+      responses:
+        '200': {$ref: '#/components/responses/Page'}
+        '303': {$ref: '#/components/responses/Redirect'}
+        '400': {$ref: '#/components/responses/400'}
+        '403': {$ref: '#/components/responses/403'}
+        '415': {description: Unsupported request body.}
+        '422':
+          description: The submitted form and its field errors.
+          content:
+            text/html: {schema: {type: string}}
+        '500': {$ref: '#/components/responses/500'}
+        '404': {$ref: '#/components/responses/404'}
+      requestBody: {$ref: '#/components/requestBodies/ArticleForm'}
+  /profile/{username}:
+    parameters:
+      - {$ref: '#/components/parameters/username'}
+    get:
+      operationId: profile
+      tags: [Profiles]
+      summary: View a profile
+      description: Show the user's biography and a paginated feed of their published articles.
+      responses: &ProfilePageResponses
+        '200': {$ref: '#/components/responses/Page'}
+        '400': {$ref: '#/components/responses/400'}
+        '404': {$ref: '#/components/responses/404'}
+        '500': {$ref: '#/components/responses/500'}
+      parameters:
+        - {$ref: '#/components/parameters/page'}
+  /profile/{username}/favorites:
+    parameters:
+      - {$ref: '#/components/parameters/username'}
+    get:
+      operationId: profileFavorites
+      tags: [Profiles]
+      summary: View a user's favorites
+      description: Show a paginated feed of the articles this user has favorited.
+      responses: *ProfilePageResponses
+      parameters:
+        - {$ref: '#/components/parameters/page'}
+  /profile/{username}/feed:
+    parameters:
+      - {$ref: '#/components/parameters/username'}
+    get:
+      operationId: profileFeed
+      tags: [Profiles]
+      summary: Load the published or favorited articles for a profile
+      parameters:
+        - {$ref: '#/components/parameters/page'}
+        - {name: favorites, in: query, schema: {type: boolean}}
+      responses: *ProfilePageResponses
+  /logout:
+    post:
+      operationId: logout
+      tags: [Account]
+      summary: Sign out
+      description: End the current authenticated session and redirect to the home feed.
+      responses:
+        '303': {$ref: '#/components/responses/Redirect'}
+        '400': {$ref: '#/components/responses/400'}
+        '403': {$ref: '#/components/responses/403'}
+        '422': {$ref: '#/components/responses/422'}
+        '500': {$ref: '#/components/responses/500'}
+      requestBody: {$ref: '#/components/requestBodies/EmptyForm'}
+  /articles:
+    query:
+      operationId: searchArticles
+      tags: [Articles]
+      summary: Search published articles
+      description: Return up to 50 articles, newest first. Match any supplied author and all supplied tags. Omitted or empty lists leave that filter unrestricted.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ArticleSearch'}
+      responses:
+        '200':
+          description: Matching articles.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  articles: {type: array, items: {$ref: '#/components/schemas/ArticleHit'}}
+                required: [articles]
+                additionalProperties: false
+        '400': {$ref: '#/components/responses/400'}
+        '500': {$ref: '#/components/responses/500'}
+    post:
+      operationId: createArticle
+      tags: [Articles]
+      summary: Publish an article
+      description: Publish a signed-in author's article. Browsers redirect to the article. JSON clients receive its slug.
+      security: [{Session: []}]
+      responses:
+        '200':
+          description: Feedback for the selected fields without publishing.
+          content:
+            text/html: {schema: {type: string}}
+            application/json: {schema: {$ref: '#/components/schemas/ValidationResult'}}
+        '201':
+          description: The published article identifier.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PublishedArticle'}
+        '303': {$ref: '#/components/responses/Redirect'}
+        '400': {$ref: '#/components/responses/400'}
+        '403': {$ref: '#/components/responses/403'}
+        '406': {description: No acceptable representation.}
+        '415': {description: Unsupported request body.}
+        '422':
+          description: The editor with field errors, or validation errors keyed by field.
+          content:
+            text/html: {schema: {type: string}}
+            application/json: {schema: {type: array, items: {$ref: '#/components/schemas/ValidationIssue'}}}
+        '500': {$ref: '#/components/responses/500'}
+      requestBody: {$ref: '#/components/requestBodies/ArticleForm'}
+  /article/{slug}/favorite:
+    parameters:
+      - {$ref: '#/components/parameters/slug'}
+    post:
+      operationId: favorite
+      tags: [Favorites]
+      summary: Add an article to favorites
+      description: Save an article to the signed-in user's favorites.
+      security: [{Session: []}]
+      responses: &FavoriteResponses
+        '204': {description: Change saved. Auto Refresh updates the current page.}
+        '404': {$ref: '#/components/responses/404'}
+        '400': {$ref: '#/components/responses/400'}
+        '403': {$ref: '#/components/responses/403'}
+        '422': {$ref: '#/components/responses/422'}
+        '500': {$ref: '#/components/responses/500'}
+      requestBody: {$ref: '#/components/requestBodies/EmptyForm'}
+    delete:
+      operationId: unfavorite
+      tags: [Favorites]
+      summary: Remove an article from favorites
+      description: Remove the article from the signed-in user's favorites.
+      security: [{Session: []}]
+      responses: *FavoriteResponses
+  /article/{slug}/comments:
+    parameters:
+      - {$ref: '#/components/parameters/slug'}
+    get:
+      operationId: commentPage
+      tags: [Comments]
+      summary: Open the comment form
+      description: Show the signed-in reader a comment form. Publishing checks that the article still exists.
+      security: [{Session: []}]
+      responses: *MemberPageResponses
+    post:
+      operationId: comment
+      tags: [Comments]
+      summary: Post a comment
+      description: Add a comment to the article as the signed-in user.
+      security: [{Session: []}]
+      responses:
+        '200': {$ref: '#/components/responses/Page'}
+        '204': {description: Change saved. Auto Refresh updates the current page.}
+        '400': {$ref: '#/components/responses/400'}
+        '403': {$ref: '#/components/responses/403'}
+        '415': {description: Unsupported request body.}
+        '422':
+          description: The submitted form and its field errors.
+          content:
+            text/html: {schema: {type: string}}
+        '500': {$ref: '#/components/responses/500'}
+        '404': {$ref: '#/components/responses/404'}
+      requestBody: {$ref: '#/components/requestBodies/CommentForm'}
+  /article/{slug}/comments/{comment}:
+    parameters:
+      - {$ref: '#/components/parameters/slug'}
+      - {name: comment, in: path, required: true, schema: {$ref: '#/components/schemas/CommentId'}}
+    delete:
+      operationId: deleteComment
+      tags: [Comments]
+      summary: Delete a comment
+      description: Remove the specified comment from this article. Only its author can remove it.
+      security: [{Session: []}]
+      responses:
+        '204': {description: Comment deleted. Auto Refresh updates the current page.}
+        '400': {$ref: '#/components/responses/400'}
+        '403': {$ref: '#/components/responses/403'}
+        '404': {$ref: '#/components/responses/404'}
+        '500': {$ref: '#/components/responses/500'}
+  /profile/{username}/follow:
+    parameters:
+      - {$ref: '#/components/parameters/username'}
+    post:
+      operationId: follow
+      tags: [Profiles]
+      summary: Follow a profile
+      description: Add this author to the signed-in user's following feed.
+      security: [{Session: []}]
+      responses: &SocialResponses
+        '204': {description: Change saved. Auto Refresh updates the current page.}
+        '400': {$ref: '#/components/responses/400'}
+        '403': {$ref: '#/components/responses/403'}
+        '422': {$ref: '#/components/responses/422'}
+        '500': {$ref: '#/components/responses/500'}
+      requestBody: {$ref: '#/components/requestBodies/EmptyForm'}
+    delete:
+      operationId: unfollow
+      tags: [Profiles]
+      summary: Unfollow a profile
+      description: Remove this author from the signed-in user's following feed.
+      security: [{Session: []}]
+      responses: *SocialResponses
+components:
+  securitySchemes:
+    Session:
+      type: apiKey
+      in: cookie
+      name: rwf_session
+      description: An active Journal session associated with a signed-in user.
+  parameters:
+    slug:
+      description: Stable article identifier from the article URL.
+      in: path
+      name: slug
+      required: true
+      schema: {$ref: '#/components/schemas/ArticleSlug'}
+    username:
+      description: Public username of the profile.
+      in: path
+      name: username
+      required: true
+      schema: {$ref: '#/components/schemas/Username'}
+    page:
+      description: Zero-based page index. Omit it to start on the first page.
+      in: query
+      name: page
+      schema: {$ref: '#/components/schemas/PageNumber'}
+    tag:
+      description: Show articles with this tag.
+      in: query
+      name: tag
+      schema: {type: string}
+    feed:
+      description: Select the following feed for a signed-in reader. Omit it to show the global feed.
+      in: query
+      name: feed
+      schema: {$ref: '#/components/schemas/FeedFilter'}
+  requestBodies:
+    Credentials:
+      required: true
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Credentials'}
+        application/x-www-form-urlencoded:
+          schema: {$ref: '#/components/schemas/Credentials'}
+    Registration:
+      required: true
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Registration'}
+        application/x-www-form-urlencoded:
+          schema: {$ref: '#/components/schemas/Registration'}
+    SettingsForm:
+      required: true
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/SettingsForm'}
+        application/x-www-form-urlencoded:
+          schema: {$ref: '#/components/schemas/SettingsForm'}
+    ArticleForm:
+      required: true
+      content:
+        application/x-www-form-urlencoded:
+          schema: {$ref: '#/components/schemas/ArticleForm'}
+          example:
+            title: Notes from the Observatory
+            description: First light, just after dusk.
+            body: The dome opened as the last light faded.
+            tags: astronomy, journal
+    CommentForm:
+      required: true
+      content:
+        application/x-www-form-urlencoded:
+          schema: {$ref: '#/components/schemas/CommentForm'}
+    EmptyForm:
+      required: true
+      content:
+        application/x-www-form-urlencoded:
+          schema: {$ref: '#/components/schemas/EmptyForm'}
+  schemas:
+    ArticleTitle:
+      $ref: './Gen/Db.openapi.yaml#/components/schemas/ArticleTitle'
+    ArticleBody:
+      $ref: './Gen/Db.openapi.yaml#/components/schemas/ArticleBody'
+    ArticleDescription:
+      $ref: './Gen/Db.openapi.yaml#/components/schemas/ArticleDescription'
+    ArticleCommentBody:
+      $ref: './Gen/Db.openapi.yaml#/components/schemas/ArticleCommentBody'
+    UserEmail:
+      $ref: './Gen/Db.openapi.yaml#/components/schemas/UserEmail'
+    UserBio:
+      $ref: './Gen/Db.openapi.yaml#/components/schemas/UserBio'
+    UserImage:
+      $ref: './Gen/Db.openapi.yaml#/components/schemas/UserImage'
+    ArticleFormTitle:
+      $ref: '#/components/schemas/ArticleTitle'
+      minLength: 1
+      maxLength: 200
+    ArticleFormDescription:
+      $ref: '#/components/schemas/ArticleDescription'
+      minLength: 1
+      maxLength: 1000
+    ArticleFormBody:
+      $ref: '#/components/schemas/ArticleBody'
+      minLength: 1
+      maxLength: 20000
+    CommentFormBody:
+      $ref: '#/components/schemas/ArticleCommentBody'
+      minLength: 1
+      maxLength: 20000
+    ArticleDetails:
+      description: A published Journal article with favorite information for the signed-in reader.
+      type: object
+      properties:
+        slug: {$ref: '#/components/schemas/ArticleSlug'}
+        title: {$ref: '#/components/schemas/ArticleTitle', description: Headline shown on the article page and in article lists.}
+        description: {$ref: '#/components/schemas/ArticleDescription', description: Short summary shown in article lists.}
+        body:
+          $ref: '#/components/schemas/ArticleBody'
+          description: Article content in Markdown.
+        author:
+          $ref: '#/components/schemas/ArticleAuthor'
+          description: The account that published this article.
+        tagList: {type: array, items: {type: string}, description: Tags assigned to the article.}
+        favoritesCount: {$ref: '#/components/schemas/ArticleFavoritesCount'}
+        favorited: {type: boolean, description: Whether the signed-in reader has favorited the article.}
+      required: [slug, title, description, body, author, tagList, favoritesCount, favorited]
+      additionalProperties: false
+    ArticleAuthor:
+      description: The article author's public identity and follow status.
+      type: object
+      properties:
+        username: {$ref: '#/components/schemas/Username'}
+        following: {type: boolean, description: Whether the signed-in reader follows the author.}
+      required: [username, following]
+      additionalProperties: false
+    ArticleSummary:
+      description: Fields displayed on a feed card.
+      type: object
+      properties:
+        slug: {$ref: '#/components/schemas/ArticleSlug'}
+        title: {$ref: '#/components/schemas/ArticleTitle'}
+        description: {$ref: '#/components/schemas/ArticleDescription'}
+        username: {$ref: '#/components/schemas/Username'}
+        tags: {type: array, items: {type: string}}
+        favoritesCount: {$ref: '#/components/schemas/ArticleFavoritesCount'}
+        favorited: {type: boolean}
+        published: {type: string}
+      required: [slug, title, description, username, tags, favoritesCount, favorited, published]
+      additionalProperties: false
+    ArticleFavoritesCount:
+      type: integer
+      description: Total number of readers who favorited the article.
+    ArticleView:
+      description: Article data with the date label and ownership used by the HTML views.
+      type: object
+      properties:
+        article:
+          $ref: '#/components/schemas/ArticleDetails'
+          description: Article data shown by the view.
+        published: {type: string, description: Formatted publication date used in the view.}
+        owner: {type: boolean, description: Whether the view should show article controls for the author.}
+      required: [article, published, owner]
+      additionalProperties: false
+    Profile:
+      description: A Journal member's public profile and its relationship to the signed-in reader.
+      type: object
+      properties:
+        username: {$ref: '#/components/schemas/Username'}
+        bio: {type: string, description: Biography shown on the profile page.}
+        image: {type: string, description: Profile image URL.}
+        following: {type: boolean, description: Whether the signed-in reader follows this member.}
+        owner: {type: boolean, description: Whether this profile belongs to the signed-in reader.}
+      required: [username, bio, image, following, owner]
+      additionalProperties: false
+    CommentId:
+      $ref: './Gen/Db.openapi.yaml#/components/schemas/ArticleCommentId'
+      minimum: 1
+      description: Comment identifier used by the delete action.
+    Comment:
+      description: A comment posted on a Journal article.
+      type: object
+      properties:
+        id: {$ref: '#/components/schemas/CommentId'}
+        username: {$ref: '#/components/schemas/Username'}
+        body: {$ref: '#/components/schemas/ArticleCommentBody', description: Text submitted by the comment author.}
+        published: {type: string, description: Formatted date shown next to the comment.}
+        owner: {type: boolean, description: Whether the signed-in reader wrote the comment.}
+      required: [id, username, body, published, owner]
+      additionalProperties: false
+    AccountSettings:
+      description: The signed-in member's editable account information.
+      type: object
+      properties:
+        username: {$ref: '#/components/schemas/Username'}
+        email: {$ref: '#/components/schemas/UserEmail', description: Private email address used to sign in.}
+        bio: {type: string, description: Biography shown on the public profile.}
+        image: {type: string, description: Profile image URL.}
+      required: [username, email, bio, image]
+      additionalProperties: false
+    ArticleSearch:
+      type: object
+      properties:
+        authors: {type: array, items: {$ref: '#/components/schemas/Username'}}
+        tags: {type: array, items: {type: string}}
+        fromUnix: {type: integer, format: uint32, description: Earliest publication time in Unix seconds (inclusive).}
+        untilUnix: {type: integer, format: uint32, description: Latest publication time in Unix seconds (exclusive).}
+      additionalProperties: false
+    ArticleHit:
+      type: object
+      properties:
+        slug: {$ref: '#/components/schemas/ArticleSlug'}
+        title: {$ref: '#/components/schemas/ArticleTitle'}
+        author: {$ref: '#/components/schemas/Username'}
+      required: [slug, title, author]
+      additionalProperties: false
+    ValidationResult:
+      type: object
+      required: [valid, errors]
+      additionalProperties: false
+      properties:
+        valid: {type: boolean}
+        errors:
+          type: array
+          items: {$ref: '#/components/schemas/ValidationIssue'}
+    ValidationIssue:
+      type: object
+      required: [field, code, message]
+      additionalProperties: false
+      properties:
+        field: {type: string}
+        code: {type: string}
+        message: {type: string}
+    PublishedArticle:
+      type: object
+      properties:
+        slug: {$ref: '#/components/schemas/ArticleSlug'}
+      required: [slug]
+      additionalProperties: false
+    ArticleSlug:
+      description: Public identifier used in the article URL. The path segments `.` and `..` are reserved.
+      $ref: './Gen/Db.openapi.yaml#/components/schemas/ArticleSlug'
+      minLength: 1
+      not:
+        type: string
+        enum: [., ..]
+    Username:
+      description: Nonempty public account name. The path segments `.` and `..` are reserved.
+      $ref: './Gen/Db.openapi.yaml#/components/schemas/Username'
+      minLength: 1
+      not:
+        type: string
+        enum: [., ..]
+    PageNumber:
+      description: Zero-based index of a page in an article feed.
+      type: integer
+      minimum: 0
+      maximum: 99999
+    FeedFilter:
+      description: Feed selection. The value following limits results to authors the reader follows.
+      type: string
+      enum: [following]
+    Credentials:
+      description: Email and password submitted by the sign-in form.
+      type: object
+      properties:
+        email: {$ref: '#/components/schemas/Email'}
+        password: {type: string, format: password, writeOnly: true, minLength: 1}
+      additionalProperties: false
+      required: [email, password]
+    AccountUsername:
+      $ref: '#/components/schemas/Username'
+      maxLength: 64
+    Email:
+      $ref: '#/components/schemas/UserEmail'
+      format: email
+      minLength: 1
+      maxLength: 254
+    Bio:
+      $ref: '#/components/schemas/UserBio'
+      maxLength: 4000
+    ProfileImage:
+      $ref: '#/components/schemas/UserImage'
+      maxLength: 2048
+    NewPassword:
+      type: string
+      format: password
+      writeOnly: true
+      minLength: 8
+      maxLength: 256
+    Registration:
+      description: Username, email and password for a new account.
+      type: object
+      properties:
+        username: {$ref: '#/components/schemas/AccountUsername'}
+        email: {$ref: '#/components/schemas/Email'}
+        password: {$ref: '#/components/schemas/NewPassword'}
+      additionalProperties: false
+      required: [username, email, password]
+    SettingsForm:
+      description: Profile settings and an optional replacement password.
+      type: object
+      properties:
+        username: {$ref: '#/components/schemas/AccountUsername'}
+        email: {$ref: '#/components/schemas/Email'}
+        bio: {$ref: '#/components/schemas/Bio'}
+        image: {$ref: '#/components/schemas/ProfileImage'}
+        password: {$ref: '#/components/schemas/NewPassword'}
+      additionalProperties: false
+      required: [username, email]
+    ArticleForm:
+      description: Article title, short description, Markdown content and optional comma-separated tags.
+      type: object
+      properties:
+        title: {$ref: '#/components/schemas/ArticleFormTitle'}
+        description: {$ref: '#/components/schemas/ArticleFormDescription'}
+        body: {$ref: '#/components/schemas/ArticleFormBody'}
+        tags: {type: string, maxLength: 1024}
+      additionalProperties: false
+      required: [title, description, body]
+    CommentForm:
+      description: Text submitted for a new article comment.
+      type: object
+      properties:
+        body: {$ref: '#/components/schemas/CommentFormBody'}
+      additionalProperties: false
+      required: [body]
+    EmptyForm:
+      description: A form with no operation-specific fields. The browser may still send the session CSRF token.
+      type: object
+      properties: {}
+      additionalProperties: false
+  responses:
+    ValidationPreview:
+      description: Feedback for the fields selected by RWF-Validate.
+      content:
+        text/html:
+          schema: {type: string}
+        application/json:
+          schema: {$ref: '#/components/schemas/ValidationResult'}
+    ValidationErrors:
+      description: The submitted form and its field errors.
+      content:
+        text/html:
+          schema: {type: string}
+        application/json:
+          schema: {$ref: '#/components/schemas/ValidationResult'}
+    Page:
+      description: Page
+      content:
+        text/html:
+          schema: {type: string}
+    Health:
+      description: Health
+      content:
+        text/plain:
+          schema: {type: string}
+    Redirect:
+      description: See other
+      headers:
+        Location:
+          required: true
+          schema: {type: string, format: uri-reference}
+    '400':
+      description: Bad Request
+      content:
+        text/plain:
+          schema: {type: string}
+    '403':
+      description: Forbidden
+      content:
+        text/plain:
+          schema: {type: string}
+    '404':
+      description: Not Found
+      content: &ErrorContent
+        text/html:
+          schema: {type: string}
+        application/json:
+          schema:
+            type: object
+            required: [statusCode, message]
+            properties:
+              statusCode: {type: integer}
+              message: {type: string}
+        text/plain:
+          schema: {type: string}
+    '422':
+      description: Unprocessable Content
+      content:
+        text/plain:
+          schema: {type: string}
+    '500':
+      description: Internal Server Error
+      content: *ErrorContent

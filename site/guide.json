@@ -1,0 +1,894 @@
+[
+  {
+    "name": [
+      "Getting started",
+      "Premiers pas"
+    ],
+    "pages": [
+      {
+        "slug": "installation",
+        "title": [
+          "Installing RWF",
+          "Installer RWF"
+        ],
+        "intro": [
+          "Create a local project with the rwf command. Running an application requires an isolated Linux x86-64 environment.",
+          "Créez un projet avec la commande rwf. L’exécution demande un environnement Linux x86-64 isolé."
+        ],
+        "section": [
+          "Get the source",
+          "Récupérer le code"
+        ],
+        "sample": "git clone https://github.com/vcombey/rwf.git\ncd rwf\nexport PATH=\"$PWD:$PATH\"\nrwf new --out ../hello\nrwf fmt --check --app ../hello",
+        "detail": [
+          "Creating the starter only requires Bash. Formatting also needs jq, curl, tar, OpenSSL and Chrome or Chromium. Set <code>CHROMIUM</code> to the browser executable if needed. The first run downloads checksum-pinned tooling.",
+          "Le projet de départ nécessite seulement Bash. Le formatage utilise aussi jq, curl, tar, OpenSSL et Chrome ou Chromium. La variable <code>CHROMIUM</code> permet de préciser le chemin du navigateur. Le premier lancement télécharge les outils et vérifie leurs empreintes."
+        ],
+        "steps": [
+          {
+            "id": "prerequisites",
+            "title": [
+              "Compiler and database",
+              "Compilateur et base de données"
+            ],
+            "sample": "export RATTLE_ROOT=/opt/rattle/rattle\nexport PGHOST=127.0.0.1 PGPORT=5432\nexport PGUSER=journal PGDATABASE=journal\nrwf check --app ../hello\nrwf dev --app ../hello --port 8000",
+            "detail": [
+              "Build <a href=\"https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle\">Rattle 3237c14</a> with its pinned Bazel version. Install jq and either yaml2json or Mike Farah’s yq v4. Even the starter needs a PostgreSQL connection during generation. Use a disposable instance accepting local connections without a password. Leave existing authentication rules unchanged. Open <code>http://127.0.0.1:8000/hello/Ada</code>.",
+              "Compilez <a href=\"https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle\">Rattle 3237c14</a> avec sa version de Bazel. Installez jq et yaml2json ou yq v4 de Mike Farah. Même le projet de départ demande PostgreSQL à la génération. Utilisez une instance jetable acceptant les connexions locales sans mot de passe. Préservez les règles d’authentification existantes. Ouvrez <code>http://127.0.0.1:8000/hello/Ada</code>."
+            ]
+          }
+        ],
+        "tips": [
+          [
+            "Missing compiler? Set <code>RATTLE_ROOT</code> to the directory containing <code>MODULE.bazel</code> and <code>build/rattle</code>.",
+            "Compilateur absent ? Pointez <code>RATTLE_ROOT</code> vers le dossier contenant <code>MODULE.bazel</code> et <code>build/rattle</code>."
+          ],
+          [
+            "An existing output directory is refused. Choose a fresh path for each build.",
+            "Un dossier de sortie existant est refusé. Choisissez un nouveau chemin à chaque compilation."
+          ]
+        ]
+      },
+      {
+        "slug": "journal",
+        "title": [
+          "Your first project",
+          "Votre premier projet"
+        ],
+        "intro": [
+          "Run Journal, publish an article and follow a comment from the browser to PostgreSQL.",
+          "Lancez Journal, publiez un article et suivez un commentaire du navigateur à PostgreSQL."
+        ],
+        "section": [
+          "1. Load the demo data",
+          "1. Charger les données de démonstration"
+        ],
+        "sample": "cd examples/journal\npsql -X -v ON_ERROR_STOP=1 -1 \\\n  -f Migrations/000_journal_schema.sql \\\n  -f refresh.sql -f Fixtures.sql\nrwf dev --port 8000",
+        "detail": [
+          "Start at the repository root after installation with a fresh database. Open <code>http://127.0.0.1:8000</code>. Sign in with the public fixture <code>camille@example.test</code> and its demonstration password <code>journal-demo</code>.",
+          "Depuis la racine du dépôt, après installation, utilisez une base vierge. Ouvrez <code>http://127.0.0.1:8000</code>. Connectez-vous avec le compte public <code>camille@example.test</code> et son mot de passe de démonstration <code>journal-demo</code>."
+        ],
+        "steps": [
+          {
+            "id": "write",
+            "title": [
+              "2. Publish an article",
+              "2. Publier un article"
+            ],
+            "file": "examples/journal/routes/articles/post.rt",
+            "detail": [
+              "Choose Write. Enter a title, description and body, then publish. PostgreSQL returns the slug used to redirect the browser. The JSON response exposes the same slug.",
+              "Choisissez Écrire. Renseignez le titre, la description et le corps puis publiez. PostgreSQL renvoie le slug utilisé dans la redirection. La réponse JSON contient ce même slug."
+            ]
+          },
+          {
+            "id": "comment",
+            "title": [
+              "3. Add a comment",
+              "3. Ajouter un commentaire"
+            ],
+            "file": "examples/journal/routes/article/_slug/comments/post.rt",
+            "detail": [
+              "Open your article in two tabs. Post a comment from the first. The action uses the signed-in ID, looks up the article and returns 204 after inserting one row.",
+              "Ouvrez votre article dans deux onglets. Publiez un commentaire depuis le premier. L’action utilise l’identité connectée, retrouve l’article et renvoie 204 après insertion d’une ligne."
+            ]
+          },
+          {
+            "id": "live",
+            "title": [
+              "4. Watch the second tab",
+              "4. Observer le second onglet"
+            ],
+            "file": "examples/journal/refresh.rt",
+            "lines": [
+              19,
+              27
+            ],
+            "detail": [
+              "The other tab updates automatically. Open a different article and repeat the test. Its comment list stays unchanged.",
+              "L’autre onglet se met à jour automatiquement. Ouvrez un article différent et refaites le test. Sa liste de commentaires reste inchangée."
+            ]
+          }
+        ],
+        "tips": [
+          [
+            "A missing relation means the migration ran against another database or was skipped.",
+            "Une relation manquante indique une migration absente ou appliquée sur une autre base."
+          ],
+          [
+            "If changes appear only on reload, check <code>refresh.sql</code> and the WebSocket connection.",
+            "Si les changements ne sont visibles qu’après rechargement, vérifiez <code>refresh.sql</code> et la connexion WebSocket."
+          ]
+        ]
+      },
+      {
+        "slug": "architecture",
+        "title": [
+          "Architecture",
+          "Architecture"
+        ],
+        "intro": [
+          "RWF builds a generator and a native application. The HTTP server, JSON codecs and PostgreSQL client run inside the application.",
+          "RWF construit un générateur et une application native. Le serveur HTTP, les codecs JSON et le client PostgreSQL s’exécutent dans l’application."
+        ],
+        "section": [
+          "Inspect generated modules",
+          "Inspecter les modules générés"
+        ],
+        "sample": "rwf generate --out /tmp/journal-modules\nls /tmp/journal-modules\nrwf check",
+        "detail": [
+          "Generation reads OpenAPI, messages and the migrated schema. <code>generated.rt</code> contains the types and bindings. <code>sources.json</code> maps generated modules to handwritten files. The launcher requests a compiler verdict for both executables before serving.",
+          "La génération lit OpenAPI, les messages et le schéma migré. <code>generated.rt</code> contient les types et liaisons. <code>sources.json</code> associe chaque module généré à son fichier source. Le lanceur demande un verdict du compilateur pour les deux exécutables avant de servir."
+        ],
+        "tips": [
+          [
+            "Edit the original route. Regeneration replaces generated files.",
+            "Modifiez la route originale. La génération remplace les fichiers produits."
+          ],
+          [
+            "A failed rebuild leaves the previous verified server active.",
+            "En cas d’échec, le dernier serveur vérifié reste actif."
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": [
+      "Core concepts",
+      "Concepts essentiels"
+    ],
+    "pages": [
+      {
+        "slug": "migrations",
+        "title": [
+          "Database and migrations",
+          "Base et migrations"
+        ],
+        "intro": [
+          "The generator checks SQL against a live schema. Apply the migration before generating routes.",
+          "Le générateur vérifie le SQL sur un schéma réel. Appliquez la migration avant la génération des routes."
+        ],
+        "section": [
+          "Create Journal tables",
+          "Créer les tables de Journal"
+        ],
+        "sample": "cd examples/journal\npsql -X -v ON_ERROR_STOP=1 -1 -f Migrations/000_journal_schema.sql\nrwf install-refresh",
+        "detail": [
+          "The first command creates users, sessions, articles, comments and relationships on an empty database. The second installs notification triggers.",
+          "La première commande crée les comptes, sessions, articles, commentaires et relations sur une base vide. La seconde installe les déclencheurs de notification."
+        ],
+        "steps": [
+          {
+            "id": "fixtures",
+            "title": [
+              "Demo accounts",
+              "Comptes de démonstration"
+            ],
+            "sample": "psql -X -v ON_ERROR_STOP=1 -1 -f Fixtures.sql",
+            "detail": [
+              "Run once on the new schema. The script inserts fixed identifiers.",
+              "Exécutez cette commande une seule fois sur le nouveau schéma. Le script insère des identifiants fixes."
+            ]
+          }
+        ],
+        "tips": [
+          [
+            "Use the same PG variables for psql and rwf.",
+            "Utilisez les mêmes variables PG pour psql et rwf."
+          ],
+          [
+            "Never apply demo fixtures to a shared database.",
+            "Ne chargez jamais ces données de démonstration dans une base partagée."
+          ]
+        ]
+      },
+      {
+        "slug": "routage",
+        "title": [
+          "Routing",
+          "Routage"
+        ],
+        "intro": [
+          "An OpenAPI path and HTTP method select an action file. A leading underscore marks a captured segment.",
+          "Un chemin OpenAPI et un verbe HTTP désignent une action. Un préfixe souligné indique un segment variable."
+        ],
+        "section": [
+          "Match GET /hello/{name}",
+          "Associer GET /hello/{name}"
+        ],
+        "file": "starter/openapi.yaml",
+        "lines": [
+          13,
+          29
+        ],
+        "detail": [
+          "RWF resolves this operation to <code>routes/hello/_name/get.rt</code>. The path parameter becomes the second argument of the action. <code>url!(/hello/{name})</code> encodes one segment when generating the link.",
+          "RWF associe cette opération à <code>routes/hello/_name/get.rt</code>. Le paramètre de chemin devient le deuxième argument de l’action. <code>url!(/hello/{name})</code> encode un segment lors de la création du lien."
+        ],
+        "steps": [
+          {
+            "id": "models",
+            "title": [
+              "Named schemas",
+              "Schémas nommés"
+            ],
+            "file": "starter/openapi.yaml",
+            "lines": [
+              30,
+              42
+            ],
+            "detail": [
+              "The JSON response references Greeting. All named schemas are checked, including those without a route.",
+              "La réponse JSON référence Greeting. Tous les schémas nommés sont contrôlés, même sans route."
+            ]
+          }
+        ],
+        "tips": [
+          [
+            "Keep capture names identical in the directory and contract.",
+            "Utilisez le même nom pour le dossier et le paramètre du contrat."
+          ],
+          [
+            "An unsupported response format returns 406. Check the Accept header.",
+            "Un format de réponse incompatible produit une 406. Contrôlez l’en-tête Accept."
+          ]
+        ]
+      },
+      {
+        "slug": "controleurs",
+        "title": [
+          "Actions and responses",
+          "Actions et réponses"
+        ],
+        "intro": [
+          "Each action returns a response type derived from its operation ID.",
+          "Chaque action renvoie un type de réponse dérivé de son identifiant d’opération."
+        ],
+        "section": [
+          "Return a health check",
+          "Renvoyer un état de santé"
+        ],
+        "file": "examples/journal/routes/healthz/get.rt",
+        "detail": [
+          "The action takes a Config because this endpoint needs no session. The success variant carries the plain-text body.",
+          "L’action reçoit une Config car cette route ne demande aucune session. La variante de succès transporte le corps en texte brut."
+        ],
+        "tips": [
+          [
+            "A missing variant usually means the status is absent from the contract.",
+            "Une variante manquante signale souvent un statut absent du contrat."
+          ],
+          [
+            "Check the operation ID when the response type is unknown.",
+            "Vérifiez l’identifiant d’opération si le type de réponse est inconnu."
+          ]
+        ]
+      },
+      {
+        "slug": "vues-html",
+        "title": [
+          "HTML views",
+          "Vues HTML"
+        ],
+        "intro": [
+          "Write markup inside a Rattle action with <code>html!</code>. Text expressions are escaped when rendered.",
+          "Écrivez du HTML dans une action Rattle avec <code>html!</code>. Les expressions textuelles sont échappées au rendu."
+        ],
+        "section": [
+          "Link to a typed route",
+          "Créer un lien typé"
+        ],
+        "file": "starter/routes/get.rt",
+        "detail": [
+          "The URL macro checks the shape of the route and the parameter type. The attribute <code>hx-boost</code> expects a boolean.",
+          "La macro d’URL vérifie le chemin et le type du paramètre. L’attribut <code>hx-boost</code> attend un booléen."
+        ],
+        "steps": [
+          {
+            "id": "layouts",
+            "title": [
+              "Shared layout",
+              "Document commun"
+            ],
+            "file": "starter/routes/layout.rt",
+            "detail": [
+              "The layout inserts the rendered Html fragment with <code>@{page}</code>. Keep user text in escaped expressions.",
+              "Le document insère le fragment Html avec <code>@{page}</code>. Conservez les textes saisis dans des expressions échappées."
+            ]
+          }
+        ],
+        "tips": [
+          [
+            "Match each opening and closing tag.",
+            "Vérifiez chaque paire de balises."
+          ],
+          [
+            "Use a typed URL for href. A raw string can fail type checking.",
+            "Employez une URL typée pour href. Une chaîne brute peut échouer au typage."
+          ]
+        ]
+      },
+      {
+        "slug": "formulaires",
+        "title": [
+          "Forms",
+          "Formulaires"
+        ],
+        "intro": [
+          "A GET action can receive a typed view of the submitted fields. Journal restores the email after an unsuccessful sign-in.",
+          "Une action GET peut recevoir une vue typée des champs soumis. Journal restaure l’adresse après un échec de connexion."
+        ],
+        "section": [
+          "Display the login form",
+          "Afficher le formulaire de connexion"
+        ],
+        "file": "examples/journal/routes/login/get.rt",
+        "detail": [
+          "The password is absent from LoginView. The browser submits to the typed login URL, and the server decorates protected forms with a CSRF token.",
+          "Le mot de passe est absent de LoginView. Le navigateur soumet les données à l’URL typée et le serveur ajoute un jeton CSRF aux formulaires protégés."
+        ],
+        "tips": [
+          [
+            "A 403 can indicate a stale token. Reload the form.",
+            "Une 403 peut signaler un jeton périmé. Rechargez le formulaire."
+          ],
+          [
+            "Keep each field name aligned with the request schema.",
+            "Alignez les noms des champs sur le schéma de requête."
+          ]
+        ]
+      },
+      {
+        "slug": "validation",
+        "title": [
+          "Validation",
+          "Validation"
+        ],
+        "intro": [
+          "Check field constraints before a write and return errors in the selected language.",
+          "Contrôlez les contraintes avant écriture et renvoyez les erreurs dans la langue choisie."
+        ],
+        "section": [
+          "Preview a username",
+          "Prévalider un nom"
+        ],
+        "sample": "POST /register HTTP/1.1\nRWF-Validate: username\nContent-Type: application/x-www-form-urlencoded\n\nusername=camille",
+        "detail": [
+          "Send this body with a current session cookie and CSRF token. A preview checks the selected field without creating an account.",
+          "Envoyez ce corps avec le cookie de session et le jeton CSRF courants. La prévalidation vérifie le champ sans créer de compte."
+        ],
+        "steps": [
+          {
+            "id": "contract",
+            "title": [
+              "Check availability",
+              "Vérifier la disponibilité"
+            ],
+            "file": "examples/journal/validation.rt",
+            "lines": [
+              1,
+              17
+            ],
+            "detail": [
+              "Journal checks conflicts against PostgreSQL. The unique constraint remains authoritative when two requests arrive together.",
+              "Journal recherche les conflits dans PostgreSQL. La contrainte d’unicité tranche les soumissions simultanées."
+            ]
+          }
+        ],
+        "tips": [
+          [
+            "Use a unique field name per preview. Duplicate selections return 400.",
+            "Utilisez chaque nom une seule fois. Une sélection répétée renvoie 400."
+          ],
+          [
+            "A regular invalid submission can return 422. Render the returned field issues.",
+            "Une soumission invalide peut renvoyer 422. Affichez les erreurs reçues."
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": [
+      "Common features",
+      "Fonctionnalités courantes"
+    ],
+    "pages": [
+      {
+        "slug": "authentification",
+        "title": [
+          "Authentication",
+          "Authentification"
+        ],
+        "intro": [
+          "Use a credentials form to start a session.",
+          "Ouvrez une session avec le formulaire de connexion."
+        ],
+        "section": [
+          "Check the password",
+          "Vérifier le mot de passe"
+        ],
+        "file": "examples/journal/routes/login/post.rt",
+        "detail": [
+          "The query normalizes the address. A valid password produces a redirect with the account ID. Unknown emails and incorrect passwords share one translated error.",
+          "La requête normalise l’adresse. Un mot de passe valide donne une redirection avec l’identifiant du compte. Adresse inconnue et mot de passe incorrect produisent la même erreur traduite."
+        ],
+        "tips": [
+          [
+            "Use the public account from the Journal tutorial in a fresh fixture database.",
+            "Utilisez le compte public du tutoriel Journal dans une base de démonstration vierge."
+          ]
+        ]
+      },
+      {
+        "slug": "autorisation",
+        "title": [
+          "Authorization",
+          "Autorisations"
+        ],
+        "intro": [
+          "Limit a deletion to the author of a comment on the requested article.",
+          "Réservez la suppression à l’auteur du commentaire sur l’article demandé."
+        ],
+        "section": [
+          "Constrain the write",
+          "Restreindre la suppression"
+        ],
+        "file": "examples/journal/routes/article/_slug/comments/_comment/delete.rt",
+        "detail": [
+          "SignedIn supplies the account. The DELETE checks all three identifiers at once. The one! macro requires one returned row before the action can return 204.",
+          "SignedIn fournit le compte. Le DELETE vérifie les trois identifiants ensemble. La macro one! exige une ligne en retour avant que l’action puisse répondre 204."
+        ],
+        "tips": [
+          [
+            "If the query finds no row, check the session owner and the article slug as well as the comment ID.",
+            "Si la requête ne trouve rien, vérifiez le compte connecté et le slug en plus de l’identifiant du commentaire."
+          ]
+        ]
+      },
+      {
+        "slug": "sessions",
+        "title": [
+          "Sessions",
+          "Sessions"
+        ],
+        "intro": [
+          "End the session from a POST action.",
+          "Terminez la session depuis une action POST."
+        ],
+        "section": [
+          "Sign out",
+          "Déconnexion"
+        ],
+        "file": "examples/journal/routes/logout/post.rt",
+        "detail": [
+          "The redirect carries the sign-out instruction and the typed destination. Follow it and open a protected editor route to check that it requests authentication again.",
+          "La redirection porte l’instruction de déconnexion et la destination typée. Suivez-la puis ouvrez l’éditeur pour vérifier que la connexion est de nouveau requise."
+        ],
+        "tips": [
+          [
+            "Send the form with the same cookie jar you used for login.",
+            "Envoyez le formulaire avec les cookies du navigateur connecté."
+          ]
+        ]
+      },
+      {
+        "slug": "json",
+        "title": [
+          "JSON and MCP",
+          "JSON et MCP"
+        ],
+        "intro": [
+          "Expose a typed response and select the operations available as tools.",
+          "Exposez une réponse typée et choisissez les opérations accessibles comme outils."
+        ],
+        "section": [
+          "Request JSON",
+          "Demander du JSON"
+        ],
+        "sample": "curl -H \"Accept: application/json\" http://127.0.0.1:8000/hello/Ada\n# {\"name\":\"Ada\"}",
+        "detail": [
+          "Run the starter for this example. The action passes a Greeting to the selected representation. Only the HTML branch needs a view.",
+          "Lancez le projet de départ. L’action transmet un Greeting à la représentation choisie. Seule la branche HTML a besoin d’une vue."
+        ],
+        "steps": [
+          {
+            "id": "mcp",
+            "title": [
+              "Select Journal tools",
+              "Choisir les outils de Journal"
+            ],
+            "file": "examples/journal/mcp.rt",
+            "detail": [
+              "Journal selects three operations from the generated enumeration. Check the individual operations in OpenAPI before adding a tool.",
+              "Journal sélectionne trois opérations dans l’énumération générée. Vérifiez les opérations dans OpenAPI avant d’ajouter un outil."
+            ]
+          }
+        ],
+        "tips": [
+          [
+            "If the response is HTML, inspect the Accept header. Content-Type describes the request body.",
+            "Si la réponse est en HTML, vérifiez Accept. Content-Type décrit le corps de la requête."
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": [
+      "Frontend",
+      "Interface"
+    ],
+    "pages": [
+      {
+        "slug": "htmx",
+        "title": [
+          "HTMX fragments",
+          "Fragments HTMX"
+        ],
+        "intro": [
+          "Post a comment and keep the article in place.",
+          "Publiez un commentaire sans quitter l’article."
+        ],
+        "section": [
+          "Handle an empty success response",
+          "Traiter une réponse vide"
+        ],
+        "file": "examples/journal/routes/article/_slug/comments/get.rt",
+        "lines": [
+          8,
+          25
+        ],
+        "detail": [
+          "The form disables history changes and swaps. On 204 the browser clears the body field. A validation error keeps the text available for correction.",
+          "Le formulaire désactive la modification de l’historique et le remplacement du contenu. Sur 204 le navigateur vide le champ body. Une erreur de validation conserve le texte à corriger."
+        ],
+        "tips": [
+          [
+            "A 204 contains no new list. Check the live connection if a saved comment is missing.",
+            "Un 204 ne contient aucune liste. Vérifiez la connexion temps réel si le commentaire enregistré manque."
+          ]
+        ]
+      },
+      {
+        "slug": "auto-refresh",
+        "title": [
+          "Auto Refresh",
+          "Auto Refresh"
+        ],
+        "intro": [
+          "Track a single article across open tabs with PostgreSQL and WebSockets.",
+          "Suivez un article dans plusieurs onglets avec PostgreSQL et les WebSockets."
+        ],
+        "section": [
+          "Choose subscription keys",
+          "Choisir les clés d’abonnement"
+        ],
+        "file": "examples/journal/refresh.rt",
+        "lines": [
+          19,
+          28
+        ],
+        "detail": [
+          "An article watches comments by article ID, the article by slug and its author by user ID. The home feed uses wider subscriptions when a new article can change its contents.",
+          "Un article suit ses commentaires par identifiant d’article, sa page par slug et son auteur par identifiant utilisateur. Le fil utilise des abonnements plus larges quand une publication peut en modifier le contenu."
+        ],
+        "tips": [
+          [
+            "Load refresh.sql or run <code>rwf install-refresh</code> on the Journal database.",
+            "Chargez refresh.sql ou lancez <code>rwf install-refresh</code> sur la base de Journal."
+          ],
+          [
+            "Commit the transaction before checking the other tab. PostgreSQL delivers notifications on commit.",
+            "Validez la transaction avant de regarder le second onglet. PostgreSQL émet les notifications à la validation."
+          ]
+        ]
+      },
+      {
+        "slug": "assets",
+        "title": [
+          "Static assets",
+          "Fichiers statiques"
+        ],
+        "intro": [
+          "Load styles and browser modules in a shared layout.",
+          "Chargez les styles et modules dans le gabarit commun."
+        ],
+        "section": [
+          "Link the assets",
+          "Lier les fichiers"
+        ],
+        "file": "examples/journal/routes/layout.rt",
+        "lines": [
+          14,
+          22
+        ],
+        "detail": [
+          "A build copies the application assets and downloads pinned browser packages into static. Keep that directory alongside the executable and openapi.json.",
+          "La compilation copie les fichiers de l’application et les dépendances du navigateur à version fixe dans static. Conservez ce dossier à côté de l’exécutable et de openapi.json."
+        ],
+        "tips": [
+          [
+            "When a module returns 404, check the working directory of the server.",
+            "Si un module renvoie 404, vérifiez le répertoire de travail du serveur."
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": [
+      "Going further",
+      "Aller plus loin"
+    ],
+    "pages": [
+      {
+        "slug": "sql-type",
+        "title": [
+          "Typed SQL",
+          "SQL typé"
+        ],
+        "intro": [
+          "Search articles by author, tag and date range.",
+          "Recherchez des articles par auteur, tag et période."
+        ],
+        "section": [
+          "Bind a typed search",
+          "Lier une recherche typée"
+        ],
+        "file": "examples/journal/routes/articles/query.rt",
+        "detail": [
+          "The four arguments correspond to the placeholders in order. Empty author and tag arrays remove those restrictions. The upper timestamp is exclusive. Each row must fit ArticleHit.",
+          "Les quatre arguments suivent l’ordre des paramètres SQL. Des listes vides lèvent les filtres auteur et tag. La borne supérieure de temps est exclue. Chaque ligne doit correspondre à ArticleHit."
+        ],
+        "tips": [
+          [
+            "Check the selected column aliases against the fields and apply migrations before generation.",
+            "Vérifiez les alias des colonnes et appliquez les migrations avant la génération."
+          ]
+        ]
+      },
+      {
+        "slug": "relations-sql",
+        "title": [
+          "SQL relationships",
+          "Relations SQL"
+        ],
+        "intro": [
+          "Load article details with author and viewer state.",
+          "Chargez un article avec son auteur et les choix du lecteur."
+        ],
+        "section": [
+          "Compute flags in the query",
+          "Calculer les indicateurs en SQL"
+        ],
+        "file": "examples/journal/routes/article/_slug/get.rt",
+        "lines": [
+          6,
+          26
+        ],
+        "detail": [
+          "EXISTS answers whether the viewer follows this author or has saved the article. A separate count gives the total, independent of the viewer.",
+          "EXISTS indique si le lecteur suit cet auteur ou a ajouté l’article aux favoris. Un comptage séparé donne le total pour tous les lecteurs."
+        ],
+        "tips": [
+          [
+            "Test with an anonymous reader as well. Comparisons against a null viewer ID can yield null.",
+            "Testez aussi la lecture anonyme. Les comparaisons avec un identifiant nul peuvent produire une valeur nulle."
+          ]
+        ]
+      },
+      {
+        "slug": "transactions-sql",
+        "title": [
+          "Atomic writes",
+          "Écritures atomiques"
+        ],
+        "intro": [
+          "Resolve the article and add the comment in one SQL statement.",
+          "Retrouvez l’article et ajoutez le commentaire en une instruction SQL."
+        ],
+        "section": [
+          "Insert from a selection",
+          "Insérer depuis une sélection"
+        ],
+        "file": "examples/journal/routes/article/_slug/comments/post.rt",
+        "detail": [
+          "If the article is missing, SELECT yields no rows and the INSERT writes nothing. RETURNING supplies the row that one! expects. This atomicity covers the single statement.",
+          "Si l’article manque, le SELECT ne renvoie aucune ligne et l’INSERT n’écrit rien. RETURNING fournit la ligne attendue par one!. L’atomicité porte sur cette instruction."
+        ],
+        "tips": [
+          [
+            "Do not assume separate calls share a transaction. Express dependent writes in one statement when possible.",
+            "Des appels séparés ne garantissent aucune transaction commune. Regroupez les écritures dépendantes dans une même instruction si possible."
+          ]
+        ]
+      },
+      {
+        "slug": "pagination",
+        "title": [
+          "Pagination",
+          "Pagination"
+        ],
+        "intro": [
+          "Keep filters while moving through the feed ten articles at a time.",
+          "Conservez les filtres en parcourant le fil par groupes de dix articles."
+        ],
+        "section": [
+          "Fetch one extra row",
+          "Lire une ligne de plus"
+        ],
+        "file": "examples/journal/components.rt",
+        "lines": [
+          320,
+          334
+        ],
+        "detail": [
+          "The eleventh result determines whether to display a next link. Each pair of URLs targets the page and its feed fragment with the same filters.",
+          "La onzième ligne détermine si un lien vers la suite doit apparaître. Chaque paire d’URL cible la page et le fragment du fil avec les mêmes filtres."
+        ],
+        "tips": [
+          [
+            "If you change the page size, update OFFSET, LIMIT, the comparison and the truncation together.",
+            "Si vous changez la taille des pages, adaptez ensemble OFFSET, LIMIT, la comparaison et la troncature."
+          ]
+        ]
+      },
+      {
+        "slug": "traductions",
+        "title": [
+          "Translations",
+          "Traductions"
+        ],
+        "intro": [
+          "Pick a localized validation message using the request context.",
+          "Choisissez la traduction d’une erreur de validation selon la requête."
+        ],
+        "section": [
+          "Name a message",
+          "Nommer un message"
+        ],
+        "file": "examples/journal/messages.mf2.json",
+        "lines": [
+          1,
+          11
+        ],
+        "detail": [
+          "Journal uses invalid_credentials for both login failures. The generated function accepts the locale from the request context.",
+          "Journal utilise invalid_credentials pour les deux échecs de connexion. La fonction générée reçoit la langue du contexte de requête."
+        ],
+        "tips": [
+          [
+            "Keep keys and variables synchronized across locales, then regenerate before checking callers.",
+            "Synchronisez clés et variables entre les langues et régénérez avant de vérifier les appels."
+          ]
+        ]
+      },
+      {
+        "slug": "tests",
+        "title": [
+          "Testing and proofs",
+          "Tests et preuves"
+        ],
+        "intro": [
+          "Test the launcher, formatting and route contracts separately.",
+          "Testez séparément la commande, le formatage et les contrats des routes."
+        ],
+        "section": [
+          "Run the checks",
+          "Exécuter les contrôles"
+        ],
+        "sample": "bash tests/cli.sh\nbash tests/formatting.sh\n./rwf fmt --check examples/journal starter\n./rwf check",
+        "detail": [
+          "The launcher test simulates compiler success and failure. Only the last command invokes the full compiler on Journal. Run it against an isolated database with the schema installed.",
+          "Le test du lanceur simule les succès et échecs de compilation. Seule la dernière commande lance la vérification complète de Journal. Exécutez-la avec le schéma installé sur une base isolée."
+        ],
+        "steps": [
+          {
+            "id": "proof",
+            "title": [
+              "Prove the response policy",
+              "Prouver la règle de réponse"
+            ],
+            "file": "examples/verified-delete/src/policy.rt",
+            "detail": [
+              "The postcondition relates the status to a specification for every supplied count. It says nothing about which rows PostgreSQL actually deleted.",
+              "La postcondition relie le statut à la spécification pour tout nombre fourni. Elle ne dit rien des lignes réellement supprimées par PostgreSQL."
+            ]
+          }
+        ],
+        "tips": [
+          [
+            "If formatting fails to start, set CHROMIUM to a local executable.",
+            "Si le formateur ne démarre pas, indiquez un exécutable local dans CHROMIUM."
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": [
+      "Operations",
+      "Exploitation"
+    ],
+    "pages": [
+      {
+        "slug": "deploiement",
+        "title": [
+          "Running a local build",
+          "Exécuter une compilation locale"
+        ],
+        "intro": [
+          "Package Journal for an isolated Linux x86-64 test environment.",
+          "Préparez Journal pour un environnement de test Linux x86-64 isolé."
+        ],
+        "section": [
+          "Start the executable",
+          "Lancer l’exécutable"
+        ],
+        "sample": "rwf build --out ../journal-build\ncd ../journal-build\n./journal --serve 8000",
+        "detail": [
+          "Run this from the repository root with the same PostgreSQL variables as during installation. Keep the server and database on loopback. This preview is experimental and unsuitable for production.",
+          "Depuis la racine du dépôt, conservez les variables PostgreSQL de l’installation. Gardez le serveur et la base sur la boucle locale. Cette version expérimentale est inadaptée à la production."
+        ],
+        "tips": [
+          [
+            "Transfer the entire output directory, including static files and openapi.json.",
+            "Transférez tout le répertoire de sortie, avec les fichiers statiques et openapi.json."
+          ]
+        ]
+      },
+      {
+        "slug": "depannage",
+        "title": [
+          "Troubleshooting",
+          "Dépannage"
+        ],
+        "intro": [
+          "Separate database, generation and compilation errors.",
+          "Distinguez les erreurs de base de données, de génération et de compilation."
+        ],
+        "section": [
+          "Locate the failing step",
+          "Identifier l’étape en échec"
+        ],
+        "sample": "psql -X -c \"select current_database(), current_user\"\nrwf generate --out ../inspect-journal\nrwf check",
+        "detail": [
+          "Check the database name and role first. Generation checks the inputs and writes the source map. A successful check also verifies the application.",
+          "Vérifiez d’abord la base et le rôle. La génération contrôle les entrées et écrit la correspondance des sources. Un contrôle complet vérifie aussi l’application."
+        ],
+        "tips": [
+          [
+            "A stale development page can mean a rebuild failed. Read the diagnostic in the terminal.",
+            "Une page de développement inchangée peut signaler un échec de compilation. Consultez le diagnostic du terminal."
+          ],
+          [
+            "Use a new output directory on each attempt.",
+            "Choisissez un nouveau répertoire de sortie à chaque tentative."
+          ]
+        ]
+      }
+    ]
+  }
+]

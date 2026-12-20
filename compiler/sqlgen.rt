@@ -1,0 +1,101 @@
+#![dialect(Rust)]
+use crate::*;
+fn sql_type(oid: u32) -> &'static str {
+    match oid {
+        16 => "bool",
+        20 => "i64",
+        23 => "i32",
+        25 | 1043 | 2950 | 1184 | 1082 => "String",
+        1009 => "Vec<String>",
+        _ => panic!("unsupported PostgreSQL oid {oid}"),
+    }
+}
+
+pub fn scan(
+    db: &mut Database,
+    c: &Contract,
+    source: &str,
+    path: &str,
+    seen: &mut Strings,
+    out: &mut String,
+) {
+    let mut rest = source;
+    while let Some(i) = rest.find("!(") {
+        let start = &rest[..i];
+        rest = &rest[i + 2..];
+        if !(start.ends_with("one") || start.ends_with("sql")) {
+            continue;
+        }
+        let (head, tail) = rest.split_once(',').expect("SQL binding");
+        let (name, projection) = head.trim().split_once(" as ").unwrap_or((head.trim(), ""));
+        checked(name);
+        let (sql, after) = tail
+            .trim_start()
+            .strip_prefix('"')
+            .expect("literal SQL")
+            .split_once('"')
+            .unwrap();
+        assert!(!sql.contains('\\'), "use literal SQL without escapes");
+        rest = after;
+        let line = source[..source.len() - tail.len()].lines().count();
+        let desc = db
+            .prepare(sql)
+            .unwrap_or_else(|why| panic!("{path}:{line} {name}: {why}"));
+        let signature = postgres::signature(db, &desc).unwrap();
+        assert!(
+            seen.insert(name.to_string(), format!("({sql:?},{signature:?})"))
+                .is_none(),
+            "duplicate SQL binding {name}"
+        );
+        let mut cols = Vec::new();
+        let mut fields = Vec::new();
+        let mut params = Vec::new();
+        for (i, t) in desc.params.iter().enumerate() {
+            params.push(format!("p{i}:{}", sql_type(*t)));
+        }
+        for f in &desc.fields {
+            let k = checked(&f.name);
+            let (origin, nullable) = postgres::origin(db, f).unwrap();
+            let mut ty = c
+                .domains
+                .get(&origin)
+                .cloned()
+                .unwrap_or_else(|| sql_type(f.oid).to_string());
+            if nullable {
+                ty = format!("Option<{ty}>");
+            }
+            if !projection.is_empty() {
+                let schema = c.schemas().at(projection);
+                let field = schema.at("properties").at(k);
+                let dest = c.resolve(field);
+                assert!(
+                    dest.s("origin").is_empty() || dest.s("origin") == origin,
+                    "{path}:{line} {name}.{k} has wrong origin"
+                );
+                assert_eq!(ty, c.field(schema, k, field), "{name}.{k}");
+            }
+            assert!(!cols.contains(&k), "duplicate column {k}");
+            cols.push(k);
+            fields.push(format!("{k}:{ty}"));
+        }
+        let row = if projection.is_empty() {
+            let ty = format!("{}Row", title(name));
+            out.push_str(&format!(
+                "record! {{ pub struct {ty} {{ {} }} }}\n",
+                fields.join(",")
+            ));
+            ty
+        } else {
+            assert_eq!(
+                cols.len(),
+                c.schemas().at(projection).at("properties").entries().len()
+            );
+            checked(projection).to_string()
+        };
+        out.push_str(&format!(
+            "statement!({name}({}) -> {row} {{ {} }}, {sql:?});\n",
+            params.join(","),
+            cols.join(",")
+        ));
+    }
+}

@@ -1,0 +1,9 @@
+#![dialect(Rust)]
+
+#[macro_use]
+mod rwf;
+mod routes;
+
+fn main() {
+    rwf::run();
+}

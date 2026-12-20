@@ -1,0 +1,428 @@
+#![dialect(Rust)]
+pub struct Route {
+    pub name: &'static str,
+    pub method: &'static str,
+    pub path: &'static str,
+    pub access: &'static str,
+    pub session: bool,
+    pub html: bool,
+    pub api: bool,
+    pub negotiate: bool,
+    pub media: &'static [&'static str],
+    pub pages: &'static [&'static str],
+    pub views: &'static [(&'static str, &'static str)],
+    pub preview: bool,
+    pub preview_json: bool,
+    pub preview_html: bool,
+    pub schema: &'static str,
+}
+use crate::channel::Action;
+use crate::encoding::{quote, Encode};
+use crate::{crypto, generated, postgres};
+use std::collections::BTreeMap;
+
+pub type Map = BTreeMap<String, String>;
+pub fn get<'a>(h: &'a Map, k: &str) -> &'a str {
+    h.get(k).map(|s| s.as_str()).unwrap_or("")
+}
+pub struct Response {
+    pub status: u32,
+    pub headers: Map,
+    pub body: String,
+    pub watches: Vec<(String, String)>,
+}
+impl Response {
+    pub fn new(status: u32) -> Self {
+        Self {
+            status,
+            headers: Map::new(),
+            body: String::new(),
+            watches: Vec::new(),
+        }
+    }
+    pub fn header(&mut self, k: &str, v: &str) {
+        assert!(!v.contains('\n') && !v.contains('\r'));
+        self.headers.insert(k.to_string(), v.to_string());
+    }
+    pub fn text(status: u32, kind: &str, body: String) -> Self {
+        let mut r = Self::new(status);
+        r.header("Content-Type", kind);
+        r.body = body;
+        r
+    }
+    fn redirect(target: &str) -> Self {
+        let mut r = Self::new(303);
+        r.header("Location", target);
+        r
+    }
+}
+
+pub fn cookie<'a>(h: &'a Map, name: &str) -> &'a str {
+    for pair in get(h, "cookie").split(';') {
+        if let Some((k, v)) = pair.trim().split_once('=') {
+            if k == name {
+                return v;
+            }
+        }
+    }
+    ""
+}
+pub fn session(token: &str) -> postgres::Result<Option<(String, String)>> {
+    if token.is_empty() {
+        return Ok(None);
+    }
+    let rows=postgres::open()?.query("SELECT csrf,coalesce(user_id::text,'') FROM rwf_sessions WHERE token=$1 AND expires_at>now()",&[Some(token.to_string())])?;
+    Ok(rows
+        .first()
+        .map(|r| (r[0].clone().unwrap(), r[1].clone().unwrap())))
+}
+fn rotate(old: &str, user: &str, logout: bool) -> postgres::Result<(String, String)> {
+    let mut db = postgres::open()?;
+    db.query("BEGIN", &[])?;
+    if !old.is_empty() {
+        db.query(
+            "DELETE FROM rwf_sessions WHERE token=$1",
+            &[Some(old.to_string())],
+        )?;
+    }
+    let mut csrf = String::new();
+    let mut token = String::new();
+    if !logout {
+        token = crypto::token(32);
+        csrf = crypto::token(32);
+        db.query("INSERT INTO rwf_sessions(token,csrf,user_id,expires_at) VALUES($1,$2,$3,now()+interval '1 day')",
+            &[Some(token.clone()),Some(csrf.clone()),if user.is_empty(){None}else{Some(user.to_string())}])?;
+    }
+    db.query("COMMIT", &[])?;
+    let age = if logout { 0 } else { 86400 };
+    Ok((
+        csrf,
+        format!("rwf_session={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={age}"),
+    ))
+}
+pub fn matches(path: &str, template: &str) -> bool {
+    let mut parts = path.split('/');
+    for slot in template.split('/') {
+        let Some(part) = parts.next() else {
+            return false;
+        };
+        if slot.starts_with('{') {
+            if part.is_empty() {
+                return false;
+            }
+        } else if part != slot {
+            return false;
+        }
+    }
+    parts.next().is_none()
+}
+fn weight(s: &str) -> Option<u32> {
+    let (a, b) = s.split_once('.').unwrap_or((s, ""));
+    if b.len() > 3 || !b.bytes().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    match a {
+        "1" if b.bytes().all(|c| c == b'0') => Some(1000),
+        "0" => format!("{b}000")[..3].parse().ok(),
+        _ => None,
+    }
+}
+fn score(raw: &str, want: &str) -> (u32, u32) {
+    let mut best = (0, 0);
+    for value in raw.split(',') {
+        let mut parts = value.split(';');
+        let kind = parts.next().unwrap().trim();
+        let rank = if kind == want {
+            3
+        } else if kind == "*/*" {
+            1
+        } else if kind == format!("{}/*", want.split('/').next().unwrap()) {
+            2
+        } else {
+            continue;
+        };
+        let mut q = Some(1000);
+        for opt in parts {
+            if let Some(x) = opt.trim().strip_prefix("q=") {
+                q = weight(x);
+            }
+        }
+        if let Some(v) = q {
+            best = best.max((rank, v));
+        }
+    }
+    (best.1, best.0)
+}
+pub fn language(h: &Map) -> String {
+    let mut result = generated::DEFAULT_LOCALE.to_string();
+    let mut best = 0;
+    for value in get(h, "accept-language").to_ascii_lowercase().split(',') {
+        let (tag, q) = value.split_once(';').unwrap_or((value, "q=1"));
+        let lang = tag.trim().split('-').next().unwrap();
+        let v = q.trim().strip_prefix("q=").and_then(weight).unwrap_or(0);
+        if v > best && generated::LOCALES.contains(&lang) {
+            best = v;
+            result = lang.to_string();
+        }
+    }
+    result
+}
+const HX: &str = "HX-Request, HX-History-Restore-Request, HX-Boosted, HX-Target";
+pub fn dispatch(
+    method: &str,
+    url: &str,
+    h: &Map,
+    body: &str,
+    fields: &Map,
+    expected: &str,
+) -> Response {
+    let method = if method == "HEAD" { "GET" } else { method };
+    let (path, query) = url.split_once('?').unwrap_or((url, ""));
+    if !path.starts_with('/') || path.starts_with("//") || path.contains('\\') || path.contains('#')
+    {
+        return Response::new(400);
+    }
+    let raw = get(h, "accept").to_ascii_lowercase();
+    let accept = if raw.is_empty() { "*/*" } else { &raw };
+    let json = score(accept, "application/json");
+    let html = score(accept, "text/html");
+    let locale = language(h);
+    let hx = get(h, "hx-request") == "true"
+        && get(h, "hx-history-restore-request") != "true"
+        && !(method == "GET" && get(h, "hx-boosted") == "true" && !h.contains_key("hx-target"));
+    let media = get(h, "content-type")
+        .split(';')
+        .next()
+        .unwrap()
+        .trim()
+        .to_ascii_lowercase();
+    if expected.is_empty() && generated::MCP && method == "POST" && path == "/mcp" {
+        let mut a = Action::new("@mcp", "", false, true, &locale, h);
+        a.flag(h.contains_key("origin"));
+        a.flag(media == "application/json");
+        a.flag(json.0 > 0);
+        a.add(
+            h.get("mcp-protocol-version")
+                .map(|s| s.as_str())
+                .unwrap_or("2025-06-18"),
+        );
+        a.add(body);
+        let mut res = a.run().response;
+        if res.status != 202 {
+            res.header("Content-Type", "application/json");
+        }
+        return res;
+    }
+    let routes = generated::routes();
+    let matched = routes
+        .iter()
+        .find(|r| r.method == method && matches(path, r.path));
+    let mut result = if let Some(r) = matched {
+        if !expected.is_empty() && (expected != r.name || !r.api) {
+            return Response::new(400);
+        }
+        let preview = h.get("rwf-validate").map(|v| v.as_str());
+        if preview.is_some() && !r.preview {
+            return Response::new(400);
+        }
+        let mut vary = Vec::new();
+        if preview.is_some() || r.negotiate {
+            vary.push("Accept");
+        }
+        if r.html {
+            vary.push(HX);
+        }
+        let mut api = json > html || (r.api && !r.html);
+        if preview.is_some() && !r.preview_json {
+            api = false;
+        }
+        if preview.is_some() && !r.preview_html {
+            api = true;
+        }
+        let mut res =
+            if (preview.is_some() || r.negotiate) && (if api { json.0 } else { html.0 }) == 0 {
+                Response::new(406)
+            } else {
+                run(
+                    r,
+                    h,
+                    path,
+                    query,
+                    body,
+                    &media,
+                    &locale,
+                    preview,
+                    api,
+                    hx && !api,
+                    fields,
+                )
+                .unwrap_or_else(|_| Response::new(500))
+            };
+        if !vary.is_empty() && !res.headers.contains_key("Vary") {
+            res.header("Vary", &vary.join(", "));
+        }
+        res
+    } else {
+        let mut allow = Vec::new();
+        for r in &routes {
+            if matches(path, r.path) {
+                allow.push(r.method);
+                if r.method == "GET" {
+                    allow.push("HEAD");
+                }
+            }
+        }
+        let mut res = Response::new(if allow.is_empty() { 404 } else { 405 });
+        if !allow.is_empty() {
+            allow.sort();
+            res.header("Allow", &allow.join(", "));
+        }
+        res
+    };
+    if matches!(result.status, 404 | 500) && result.body.is_empty() {
+        let status = result.status;
+        let msg = if status == 404 {
+            "Not found"
+        } else {
+            "Request failed"
+        };
+        result = if json > html {
+            Response::text(
+                status,
+                "application/json",
+                format!("{{\"statusCode\":{status},\"message\":{}}}", quote(msg)),
+            )
+        } else if html.0 > 0 {
+            let error = Action::new(&format!("@{status}"), "", hx, false, &locale, h).run();
+            let text = if error.response.body.is_empty() {
+                format!("<h1>{msg}</h1>")
+            } else {
+                error.response.body
+            };
+            Response::text(status, "text/html", text)
+        } else if score(accept, "text/plain").0 > 0 {
+            Response::text(status, "text/plain", msg.to_string())
+        } else {
+            Response::new(status)
+        };
+        result.header("Vary", &format!("Accept-Language, Accept, {HX}"));
+    }
+    if get(&result.headers, "Content-Type") == "text/html" {
+        let vary = get(&result.headers, "Vary");
+        if !vary.contains("Accept-Language") {
+            let joined = if vary.is_empty() {
+                "Accept-Language".to_string()
+            } else {
+                format!("Accept-Language, {vary}")
+            };
+            result.header("Vary", &joined);
+        }
+        if result.body.starts_with("<html>") {
+            result.body = crate::forms::layout(&result.body, &locale);
+        }
+    }
+    result
+}
+
+fn run(
+    r: &Route,
+    h: &Map,
+    path: &str,
+    query: &str,
+    body: &str,
+    media: &str,
+    locale: &str,
+    preview: Option<&str>,
+    api: bool,
+    hx: bool,
+    fields: &Map,
+) -> postgres::Result<Response> {
+    let mutation = !matches!(r.method, "GET" | "QUERY" | "OPTIONS");
+    let token = cookie(h, "rwf_session");
+    let current = if r.session { session(token)? } else { None };
+    let anonymous = current.is_none();
+    let (mut csrf, user) = current.unwrap_or_default();
+    let login = r.access == "signed" && user.is_empty();
+    if login && !mutation {
+        return Ok(Response::redirect("/login"));
+    }
+    let form_type = "application/x-www-form-urlencoded";
+    let empty_form = media.is_empty()
+        && body.is_empty()
+        && r.media.contains(&form_type)
+        && r.schema.contains("\"properties\":{}");
+    let form = media == form_type || empty_form;
+    if !r.media.is_empty() && !r.media.contains(&media) && !empty_form {
+        return Ok(Response::new(415));
+    }
+    let mut a = Action::new(r.name, &user, hx && r.html, api, locale, h);
+    a.csrf = csrf.clone();
+    a.login = login;
+    a.add(path);
+    a.add(query);
+    a.flag(form && !r.media.is_empty());
+    a.optional(preview);
+    a.add(if r.media.is_empty() { "" } else { body });
+    a.flag(mutation && r.session && (r.access != "visitor" || !token.is_empty()));
+    for (post, key) in r.views {
+        a.optional(fields.get(&format!("{post}.{key}")).map(|s| s.as_str()));
+    }
+    let a = a.run();
+    let mut res = a.response;
+    match a.kind.as_str() {
+        "csrf" if res.status == 303 => return Ok(Response::redirect("/login")),
+        "csrf" => {
+            res.body = "Invalid CSRF token".to_string();
+            return Ok(res);
+        }
+        "checked" => {
+            return Ok(crate::forms::feedback(
+                r,
+                h,
+                path,
+                a.fields,
+                a.issues,
+                hx || preview.is_some(),
+                res.status,
+            ));
+        }
+        "in" | "out" | "location" => {
+            let target = res.body.clone();
+            if !target.starts_with('/')
+                || target.starts_with("//")
+                || target.contains('\\')
+                || target.contains('\n')
+                || target.contains('\r')
+            {
+                return Ok(Response::new(500));
+            }
+            if a.kind != "location" {
+                let (_, set) = rotate(token, &a.extra, a.kind == "out")?;
+                res.header("Set-Cookie", &set);
+            }
+            if hx {
+                res.header("HX-Location", &target);
+                res.status = 200;
+            } else {
+                res.header("Location", &target);
+            }
+            res.body.clear();
+        }
+        "html" => {
+            if anonymous && r.session && !mutation && r.access != "visitor" {
+                let (new, set) = rotate("", "", false)?;
+                csrf = new;
+                res.header("Set-Cookie", &set);
+            }
+            res.header("Content-Type", "text/html");
+            res.body = crate::forms::decorate(&res.body, &csrf);
+        }
+        "json" => res.header("Content-Type", "application/json"),
+        "text" => res.header("Content-Type", "text/plain"),
+        _ => {}
+    }
+    Ok(res)
+}
+pub fn main() {
+    crate::http::main();
+}

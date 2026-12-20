@@ -1,0 +1,105 @@
+#![dialect(Rust)]
+
+// Consume the complete request before a callback uses the same pipe. Path
+// segments are split before unescaping. Only form/query components map '+' to space.
+use crate::rwf::{Read, line, reply};
+use crate::json::{Parse, INVALID};
+use crate::wire::frame;
+use std::collections::BTreeMap;
+
+fn hex(b: Option<u8>) -> Parse<u8> {
+    Ok((b.ok_or(INVALID)? as char).to_digit(16).ok_or(INVALID)? as u8)
+}
+
+fn component(value: &str, plus: bool) -> Parse<String> {
+    let mut bytes = value.bytes();
+    let mut result = Vec::new();
+    while let Some(b) = bytes.next() {
+        let c = match b {
+            b'%' => hex(bytes.next())? * 16 + hex(bytes.next())?,
+            b'+' if plus => b' ',
+            _ => b,
+        };
+        result.push(c);
+    }
+    String::from_utf8(result).map_err(|_| INVALID)
+}
+
+fn pairs(raw: &str) -> Parse<Vec<(String,String)>> {
+    let mut result = Vec::new();
+    for item in raw.split('&') {
+        if item.is_empty() { continue; }
+        let (key, value) = item.split_once('=').unwrap_or((item,""));
+        result.push((component(key,true)?,component(value,true)?));
+    }
+    Ok(result)
+}
+
+type Params = BTreeMap<String,String>;
+pub struct Request {
+    pub path: Params,
+    pub query: Params,
+    pub form: Option<Vec<(String,String)>>,
+    pub body: String,
+    pub selection: Option<String>,
+}
+
+impl Request {
+    pub fn read(template: &str) -> Option<Self> {
+        let path = line();
+        let query = line();
+        let form = bool::read();
+        let selection = Option::<String>::read();
+        let body = line();
+        let check = bool::read();
+        let Some((path,query)) = params(template,&path,&query) else {
+            reply(400,"bad",String::new());
+            return None;
+        };
+        let mut token = None;
+        let submitted = if form {
+            let Ok(entries) = pairs(&body) else {
+                reply(400,"bad",String::new());
+                return None;
+            };
+            let mut fields = Vec::new();
+            for (key,value) in entries {
+                if key == "_csrf" {
+                    if token.is_some() {
+                        reply(403,"csrf",String::new());
+                        return None;
+                    }
+                    token = Some(value);
+                } else { fields.push((key,value)); }
+            }
+            Some(fields)
+        } else { None };
+        if check {
+            // The session owner compares the token in constant time.
+            crate::channel::emit(format!("CSRF\t{}",frame(&token.unwrap_or_default())));
+            let status = u32::read();
+            if status != 200 {
+                reply(status,"csrf",String::new());
+                return None;
+            }
+        }
+        Some(Self { path, query, form: submitted, body, selection })
+    }
+}
+
+fn params(template: &str, path: &str, raw: &str) -> Option<(Params,Params)> {
+    let mut segments = path.split('/');
+    let mut fields = Params::new();
+    for slot in template.split('/') {
+        let part = segments.next()?;
+        if slot.starts_with('{') && slot.ends_with('}') && !part.is_empty() {
+            fields.insert(slot[1..slot.len()-1].to_string(),component(part,false).ok()?);
+        } else if part != slot { return None; }
+    }
+    if segments.next().is_some() { return None; }
+    let mut query = Params::new();
+    for (key,value) in pairs(raw).ok()? {
+        if query.insert(key,value).is_some() { return None; }
+    }
+    Some((fields,query))
+}

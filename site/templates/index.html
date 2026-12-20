@@ -1,0 +1,98 @@
+<section class="hero" aria-labelledby="hero-title">
+  <div class="singularity" aria-hidden="true">
+    <div class="scene">
+      <img class="scene-poster" src="@root/assets/horizon.webp" alt="" fetchpriority="high">
+      <canvas class="scene-canvas"></canvas>
+    </div>
+  </div>
+  <div class="wrap hero-inner"><div class="hero-copy">
+    <p class="framework-name">Rattle Web Framework</p>
+    <h1 id="hero-title">{{The Singularity|Le Web avec}}<br><em>{{Framework.|Rattle.}}</em></h1>
+    <div class="hero-summary">
+      <p>{{Build a full-stack web app in|Créez une application web en}} <a href="https://github.com/anthropics/rattle">Rattle</a>. {{Write HTML and SQL alongside your actions. Check each route against OpenAPI and each query against PostgreSQL before serving a request.|Écrivez le HTML et le SQL dans vos actions. Vérifiez chaque route avec OpenAPI et chaque requête avec PostgreSQL avant de servir la première page.}}</p>
+      <p><strong>{{Prove the rules you care about with dependent types.|Prouvez vos règles métier avec les types dépendants.}}</strong></p>
+    </div>
+    <div class="actions">
+      <a class="button button-primary" href="@lang/chapitres/installation/">{{Get started|Démarrer}} <span aria-hidden="true">↗</span></a>
+      <a class="button button-secondary" href="#framework">{{Explore RWF|Explorer RWF}}</a>
+    </div>
+  </div></div>
+</section>
+<div id="framework">
+<section class="point" id="openapi"><div class="wrap split">
+  <div><p class="eyebrow">01 &nbsp; / &nbsp; OpenAPI</p>
+    <h2>{{One route, two representations.|Une route, deux représentations.}}</h2>
+    <p>{{The same action returns a page to a browser and a JSON object to an API client. Switch the Accept header to see the response for|La même action répond en HTML au navigateur et en JSON à un client d’API. Changez l’en-tête Accept pour voir la réponse de}} <code>/hello/Ada</code>.</p>
+    <a class="more" href="@lang/chapitres/routage/">{{Read the routing guide|Guide du routage}} ↗</a>
+  </div>
+  <div class="panel">
+    <div class="bar"><span>starter/routes/hello/_name/get.rt</span><a href="@lang/code/#starter/routes/hello/_name/get.rt">{{Source|Source}} ↗</a></div>
+    <pre><code data-file="starter/routes/hello/_name/get.rt"></code></pre>
+    <div class="controls"><span>Accept</span><button aria-pressed="true" data-accept="html">text/html</button><button aria-pressed="false" data-accept="json">application/json</button></div>
+    <output id="hello">Hello, Ada!</output>
+  </div>
+</div></section>
+<section class="point" id="proofs"><div class="wrap split">
+  <div><p class="eyebrow">02 &nbsp; / &nbsp; {{Proofs|Preuves}}</p>
+    <h2>{{Specify when a delete succeeds.|Précisez quand une suppression réussit.}}</h2>
+    <p>{{A successful response requires exactly one deleted row. In this example, the Rattle proof checks how a supplied count maps to a status. PostgreSQL still decides which rows match.|Une réponse de succès exige exactement une ligne supprimée. Ici, la preuve Rattle vérifie le statut pour chaque nombre de lignes fourni. PostgreSQL détermine quelles lignes correspondent.}}</p>
+    <a class="more" href="@lang/code/#examples/verified-delete/proofs/Lib.antt">{{Read the proof|Lire la preuve}} ↗</a>
+  </div>
+  <div class="panel"><div class="bar">policy.rt <span>#[total]</span></div>
+    <pre><code data-file="examples/verified-delete/src/policy.rt"></code></pre>
+    <div class="controls"><label for="rows">{{Rows deleted|Lignes supprimées}}</label><input type="range" min="0" max="5" value="1" id="rows"><b id="count">1</b></div>
+    <output id="status">204 No Content</output>
+  </div>
+</div></section>
+<section class="point" id="typedsql"><div class="wrap split">
+  <div><p class="eyebrow">03 &nbsp; / &nbsp; TypedSQL</p>
+    <h2>{{Catch SQL errors at build time.|Détectez les erreurs SQL à la compilation.}}</h2>
+    <p>{{A comment ID and an article slug have different types. Swap them below to see why the call fails before a DELETE reaches the database.|Un identifiant de commentaire et un slug d’article ont des types différents. Inversez-les pour voir pourquoi la compilation échoue avant toute suppression.}}</p>
+    <a class="more" href="@lang/chapitres/sql-type/">{{Explore TypedSQL|Découvrir TypedSQL}} ↗</a>
+  </div>
+  <div class="panel"><div class="bar">comments/_comment/delete.rt <button id="swap" aria-pressed="false">{{Swap arguments|Inverser}}</button></div>
+    <pre><code id="sql" data-file="examples/journal/routes/article/_slug/comments/_comment/delete.rt"></code></pre>
+    <output id="verdict" data-good="{{Parameter types match|Types compatibles}}" data-bad="{{Expected a comment ID at $1, found an article slug.|Le paramètre $1 attend un identifiant de commentaire et reçoit un slug.}}">{{Parameter types match|Types compatibles}}</output>
+  </div>
+</div></section>
+<section class="point" id="htmx"><div class="wrap split">
+  <div><p class="eyebrow">04 &nbsp; / &nbsp; HTMX</p>
+    <h2>{{Start with a form.|Commencez par un formulaire.}}</h2>
+    <p>{{Journal inserts its comment form into an article with hx-get. A successful POST clears the field and leaves the reader on the article.|Journal insère le formulaire de commentaire dans un article avec hx-get. Un POST réussi vide le champ et laisse le lecteur sur l’article.}}</p>
+    <a class="more" href="@lang/chapitres/htmx/">{{Read the HTMX guide|Guide HTMX}} ↗</a>
+  </div>
+  <div class="panel"><div class="bar">{{Search the guide|Rechercher dans le guide}} <span>RWF</span></div>
+    <div class="searchbox"><input type="search" aria-label="{{Search the guide|Rechercher dans le guide}}" placeholder="{{Try forms, SQL, JSON…|Formulaires, SQL, JSON…}}" autocomplete="off"></div>
+    <div class="results" data-results aria-live="polite"></div>
+  </div>
+</div></section>
+<section class="point" id="auto-refresh"><div class="wrap split">
+  <div><p class="eyebrow">05 &nbsp; / &nbsp; Auto Refresh</p>
+    <h2>{{Two readers, one article.|Deux lecteurs, un article.}}</h2>
+    <p>{{Journal watches the comments for this article. When a transaction commits, the server checks which tabs need a new snapshot. Try the local simulation.|Journal suit les commentaires de cet article. À chaque transaction validée, le serveur détermine les onglets à actualiser. Essayez la simulation locale.}}</p>
+    <a class="more" href="@lang/chapitres/auto-refresh/">{{How subscriptions work|Comprendre les abonnements}} ↗</a>
+  </div>
+  <div class="panel"><div class="bar">Journal <span>/_rwf/live</span></div>
+    <div class="tabs"><div><small>Camille</small><strong>The shortest map</strong><p class="message"></p></div><div><small>Inès</small><strong>The shortest map</strong><p class="message" aria-live="polite"></p></div></div>
+    <form class="controls" id="comment"><input aria-label="{{Comment|Commentaire}}" maxlength="75" required value="{{Meet at the bridge?|Rendez-vous au pont ?}}"><button>{{Post|Publier}}</button></form>
+  </div>
+</div></section>
+<section class="point" id="translations"><div class="wrap split">
+  <div><p class="eyebrow">06 &nbsp; / &nbsp; MessageFormat 2</p>
+    <h2>{{Keep errors in the reader’s language.|Des erreurs dans la langue du lecteur.}}</h2>
+    <p>{{The login action returns one field error. The generated message function picks the translation from the Journal catalog.|L’action de connexion renvoie une erreur de champ. La fonction générée choisit la traduction dans le catalogue de Journal.}}</p>
+    <a class="more" href="@lang/chapitres/traductions/">{{Explore translations|Voir les traductions}} ↗</a>
+  </div>
+  <div class="panel"><div class="bar">messages.mf2.json <span>invalid_credentials</span></div>
+    <pre><code>msg_invalid_credentials(&amp;ctx.locale)</code></pre>
+    <div class="controls"><button data-locale-option="en">English</button><button data-locale-option="fr">Français</button></div>
+    <output id="translated"></output>
+  </div>
+</div></section>
+</div>
+<section class="point" id="journal"><div class="wrap split">
+  <div><p class="eyebrow">07 &nbsp; / &nbsp; Journal</p><h2>{{Explore the Journal.|Explorez Journal.}}</h2>
+    <p>{{Follow a request from an OpenAPI operation to a Rattle action, a PostgreSQL query and the HTML that reaches the reader.|Suivez une requête depuis le contrat OpenAPI jusqu’à l’action Rattle, la requête PostgreSQL et le HTML reçu par le lecteur.}}</p>
+    <a class="button button-primary" href="@lang/chapitres/journal/">{{Start the tutorial|Suivre le tutoriel}} ↗</a></div>
+  <a class="shot" href="@lang/code/#examples/journal/routes/get.rt"><img src="@root/assets/journal.png" width="1280" loading="lazy" alt="{{Journal article feed|Fil d’articles de Journal}}"></a>
+</div></section>

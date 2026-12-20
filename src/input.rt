@@ -1,0 +1,131 @@
+#![dialect(Rust)]
+
+use crate::rwf::{Context, FormIssue, Submission, Task, failure, reply};
+use crate::json::{Decode, Object, Value, Parse, INVALID, parse};
+use crate::schema::{keys, required, validate};
+use crate::wire::frame;
+use crate::transport::Request;
+
+type Validator = fn(&Context, &str, &str, &str) -> Task<Option<String>>;
+
+fn scalar(spec: &Value, raw: String, form: bool) -> Value {
+    match spec.get("type").and_then(|v| v.text().ok()) {
+        Some("boolean") if raw == "true" || raw == "false" => Value::Bool(raw == "true"),
+        Some("integer") if !raw.starts_with('+') && raw.parse::<i64>().is_ok() => Value::Number(raw),
+        Some("string") if form && spec.get("format").and_then(|v| v.text().ok()) == Some("email") =>
+            Value::Text(raw.trim().to_string()),
+        _ => Value::Text(raw),
+    }
+}
+
+pub fn parameter<T: Decode>(schema: &str, raw: Option<&String>) -> Parse<T> {
+    let Some(text) = raw else { return T::field(None); };
+    let spec = parse(schema)?;
+    let v = scalar(&spec, text.clone(), false);
+    validate(&spec, &v)?;
+    T::decode(&v)
+}
+
+struct Input {
+    raw: Value,
+    repeated: Vec<String>,
+    selected: Vec<String>,
+    preview: bool,
+    form: bool,
+}
+
+impl Input {
+    fn read(request: Request, schema: &Value, names: &[&str]) -> Parse<Self> {
+        let form = request.form.is_some();
+        let selection = request.selection;
+        let mut repeated = Vec::new();
+        let raw = if let Some(submitted) = request.form {
+            let mut fields = Object::new();
+            for (key,value) in submitted {
+                if fields.insert(key.clone(), Value::Text(value)).is_some() && !repeated.contains(&key) {
+                    repeated.push(key);
+                }
+            }
+            Value::Map(fields)
+        } else { parse(&request.body)? };
+        keys(schema, &raw)?;
+        let mut selected = Vec::new();
+        match &selection {
+            Some(s) if s != "*" => {
+                for part in s.split(',') {
+                    let k = part.trim();
+                    if !names.contains(&k) || selected.iter().any(|prev| prev == k) { return Err(INVALID); }
+                    selected.push(k.to_string());
+                }
+            }
+            _ => for name in names { selected.push(name.to_string()); }
+        }
+        if selection.is_some() && raw.object()?.keys().any(|key| !selected.contains(key)) {
+            return Err(INVALID);
+        }
+        Ok(Self { raw, repeated, selected, preview: selection.is_some(), form })
+    }
+}
+
+// Read the complete request before a validation hook can issue a SQL command.
+// Invalid or partial input can never reach an ordinary action.
+pub fn body<T: Decode>(
+    request: Request, ctx: &Context, operation: &str, schema: &str, names: &[&str],
+    validator: Option<Validator>, manual: bool, policy: &crate::errors::Validation,
+) -> Option<Submission<T>> {
+    let bad = || { reply(400, "bad", String::new()); None };
+    let Ok(spec) = parse(schema) else { return bad(); };
+    let Ok(mut input) = Input::read(request, &spec, names) else { return bad(); };
+    let props = spec.get("properties").unwrap();
+    let mut issues = Vec::new();
+    let Value::Map(ref mut fields) = input.raw else { return bad(); };
+    let mut callbacks = Vec::new();
+    for key in &input.selected {
+        let rule = props.get(key).unwrap();
+        let secret = matches!(rule.get("writeOnly"), Some(Value::Bool(true))) ||
+            rule.get("format").and_then(|v| v.text().ok()) == Some("password");
+        let mandatory = required(&spec, key);
+        if input.form {
+            if let Some(Value::Text(s)) = fields.remove(key) {
+                if !secret { crate::channel::emit(format!("FIELD\t{}\t{}", frame(key), frame(&s))); }
+                if mandatory || !s.is_empty() { fields.insert(key.clone(), scalar(rule, s, true)); }
+            }
+        }
+        let raw = fields.get(key);
+        let result = if input.repeated.contains(key) { Err("duplicate_field") }
+            else if let Some(value) = raw { validate(rule, value) }
+            else if mandatory { Err("required_field") }
+            else { Ok(()) };
+        if let Some(Value::Text(text)) = raw {
+            if !secret {
+                if !input.form { crate::channel::emit(format!("FIELD\t{}\t{}", frame(key), frame(text))); }
+                if result.is_ok() { callbacks.push((key,text.clone())); }
+            }
+        }
+        if let Err(code) = result { issues.push((key.clone(),code.to_string())); }
+    }
+    if let Some(check) = validator {
+        for (key, text) in callbacks {
+            match check(ctx,operation,key,&text) {
+                Ok(Some(code)) => issues.push((key.clone(),code)),
+                Ok(None) => {},
+                Err(err) => { failure(err,500); return None; }
+            }
+        }
+    }
+    if input.preview || !issues.is_empty() {
+        let mut errors = Vec::new();
+        for (field, code) in issues {
+            let code = crate::generated::issue_code(&field,code);
+            let message = crate::generated::issue_message(&ctx.locale, &code, props.get(&field).unwrap());
+            errors.push(FormIssue { field, code, message });
+        }
+        if manual && !input.preview { return Some(Submission::Invalid(errors)); }
+        policy.report(input.preview,errors);
+        return None;
+    }
+    match T::decode(&input.raw) {
+        Ok(v) => Some(Submission::Valid(v)),
+        Err(_) => bad(),
+    }
+}

@@ -1,0 +1,72 @@
+#![dialect(Rust)]
+// Oracle for the small experiment's line protocol. Only synthetic single-line values.
+mod postgres;
+use postgres::{Database, origin};
+
+fn line() -> String {
+    let mut s = String::new();
+    assert!(std::io::stdin().read_line(&mut s).unwrap() > 0);
+    assert_eq!(s.pop(), Some('\n'));
+    s
+}
+
+fn describe(db: &mut Database, sql: &str, params: &[u32], columns: &[&str]) -> bool {
+    let desc = db.prepare(sql).unwrap();
+    assert_eq!(desc.params.as_slice(), params);
+    assert_eq!(desc.fields.len(), columns.len());
+    for (field, expected) in desc.fields.iter().zip(columns) {
+        if origin(db, field).unwrap().0 != *expected { return false; }
+    }
+    true
+}
+
+fn main() {
+    let mut db = postgres::open().unwrap();
+    db.query("BEGIN", &[]).unwrap();
+    // Shadow the two tables for this connection, including a private identity sequence.
+    for table in ["articles", "article_comments"] {
+        db.query(&format!("CREATE TEMP TABLE {table} (LIKE public.{table} INCLUDING ALL)"), &[]).unwrap();
+    }
+    let article = line();
+    let comments = line();
+    let delete = line();
+    let projection = ["articles.title", "articles.body"];
+    assert!(describe(&mut db, &article, &[25], &projection));
+    assert!(describe(&mut db, &comments, &[25], &["article_comments.body"]));
+    assert!(describe(&mut db, &delete, &[23, 2950, 25], &["article_comments.id"]));
+    let wrong = "SELECT body AS title, body FROM articles WHERE slug = $1";
+    assert!(!describe(&mut db, wrong, &[25], &projection));
+
+    let alice = line();
+    let bob = line();
+    let special = line();
+    db.query("INSERT INTO articles(author_id,slug,title,body) VALUES
+        ($1,'test','Café <a>','A & B'),($1,'other','Other','Other'),($2,$3,'T','Body')",
+        &[Some(alice),Some(bob.clone()),Some(special)]).unwrap();
+    db.query("INSERT INTO article_comments(article_id,author_id,body)
+        SELECT id,$1,'<hello>' FROM articles WHERE slug='test'", &[Some(bob)]).unwrap();
+
+    loop {
+        let input = line();
+        if input == "stop" { break; }
+        let mut fields = input.split('\t');
+        let name = fields.next().unwrap();
+        let sql = match name {
+            "article" => &article,
+            "comments" => &comments,
+            "delete_comment" => &delete,
+            _ => panic!("unknown binding"),
+        };
+        let params: Vec<_> = fields.map(|s| Some(s.to_string())).collect();
+        let rows = db.query(sql, &params).unwrap();
+        let mut data = vec![rows.len().to_string()];
+        if name != "delete_comment" {
+            for row in rows {
+                for cell in row { data.push(cell.unwrap()); }
+            }
+        }
+        println!("{}", data.join("\t"));
+    }
+    assert!(db.query("SELECT id FROM article_comments", &[]).unwrap().is_empty());
+    db.query("ROLLBACK", &[]).unwrap();
+}

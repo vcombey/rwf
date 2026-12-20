@@ -1,0 +1,47 @@
+#![dialect(Rust)]
+
+use crate::rwf::{Encode, Failure, FormIssue, failure, quote, reply};
+use crate::wire::frame;
+
+impl Encode for FormIssue {
+    fn encode(&self) -> String {
+        format!("{{\"field\":{},\"code\":{},\"message\":{}}}",
+                quote(&self.field), quote(&self.code), quote(&self.message))
+    }
+}
+
+pub struct Validation {
+    pub api: bool,
+    pub status: u32,
+    pub array: bool,
+}
+
+impl Validation {
+    pub fn report(&self, preview: bool, errors: Vec<FormIssue>) {
+        let status = if preview { 200 } else { self.status };
+        if self.api || status == 400 {
+            let body = if self.array && !preview { errors.encode() } else {
+                format!("{{\"valid\":{},\"errors\":{}}}",errors.is_empty(),errors.encode())
+            };
+            reply(status,"json",body);
+        } else {
+            for error in errors {
+                crate::channel::emit(format!("ISSUE\t{}\t{}\t{}",frame(&error.field),frame(&error.code),frame(&error.message)));
+            }
+            reply(status,"checked",String::new());
+        }
+    }
+
+    pub fn reject(&self, error: Failure, missing: u32) {
+        let issue = match error {
+            Failure::Field(field,code,message) => FormIssue { field, code, message },
+            Failure::Invalid(field,message) => FormIssue { field, code: "business".to_string(), message },
+            other => return failure(other,missing),
+        };
+        self.report(false,vec![issue]);
+    }
+}
+
+pub fn problem(status: u32, message: &str) {
+    reply(status,"json",format!("{{\"statusCode\":{status},\"message\":{}}}",quote(message)));
+}

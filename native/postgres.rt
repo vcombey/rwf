@@ -1,0 +1,413 @@
+#![dialect(Rust)]
+
+// PostgreSQL v3, text formats. The peer must be a dedicated loopback instance.
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpStream};
+use std::time::Duration;
+
+pub type Result<T> = std::result::Result<T, &'static str>;
+pub type Cell = Option<String>;
+pub type Rows = Vec<Vec<Cell>>;
+const LIMIT: usize = 16777216;
+
+pub struct Field {
+    pub name: String,
+    pub table: u32,
+    pub column: u16,
+    pub oid: u32,
+}
+
+pub struct Description {
+    pub params: Vec<u32>,
+    pub fields: Vec<Field>,
+}
+
+struct Frame {
+    bytes: Vec<u8>,
+    pos: usize,
+}
+
+impl Frame {
+    fn take(&mut self, n: usize) -> Result<&[u8]> {
+        if n > self.bytes.len() - self.pos {
+            return Err("truncated PostgreSQL frame");
+        }
+        let start = self.pos;
+        self.pos += n;
+        Ok(&self.bytes[start..self.pos])
+    }
+    fn short(&mut self) -> Result<u16> {
+        let s = self.take(2)?;
+        Ok(u16::from_be_bytes([s[0], s[1]]))
+    }
+    fn word(&mut self) -> Result<u32> {
+        let s = self.take(4)?;
+        Ok(u32::from_be_bytes([s[0], s[1], s[2], s[3]]))
+    }
+    fn text(&mut self, n: usize) -> Result<String> {
+        String::from_utf8(self.take(n)?.to_vec()).map_err(|_| "invalid PostgreSQL UTF-8")
+    }
+    fn string(&mut self) -> Result<String> {
+        let n = self.bytes[self.pos..]
+            .iter()
+            .position(|b| *b == 0)
+            .ok_or("missing terminator")?;
+        let s = self.text(n)?;
+        self.pos += 1;
+        Ok(s)
+    }
+    fn finish(&self) -> Result<()> {
+        if self.pos == self.bytes.len() {
+            Ok(())
+        } else {
+            Err("trailing PostgreSQL bytes")
+        }
+    }
+}
+
+fn string(out: &mut Vec<u8>, s: &str) -> Result<()> {
+    if s.as_bytes().contains(&0) {
+        return Err("NUL in PostgreSQL text");
+    }
+    out.extend_from_slice(s.as_bytes());
+    out.push(0);
+    Ok(())
+}
+
+fn append(out: &mut Vec<u8>, tag: u8, data: &[u8]) -> Result<()> {
+    if data.len() > LIMIT {
+        return Err("PostgreSQL request too large");
+    }
+    if tag != 0 {
+        out.push(tag);
+    }
+    out.extend_from_slice(&((data.len() + 4) as u32).to_be_bytes());
+    out.extend_from_slice(data);
+    Ok(())
+}
+
+pub struct Database {
+    socket: TcpStream,
+    pub transaction: u8,
+    pub notifications: Vec<(String, String)>,
+}
+
+impl Database {
+    pub fn connect(port: u16, database: &str, user: &str) -> Result<Self> {
+        let socket = TcpStream::connect(SocketAddr::from(([127, 0, 0, 1], port)))
+            .map_err(|_| "PostgreSQL connection failed")?;
+        let timeout = Some(Duration::from_secs(10));
+        socket
+            .set_read_timeout(timeout)
+            .map_err(|_| "read timeout")?;
+        socket
+            .set_write_timeout(timeout)
+            .map_err(|_| "write timeout")?;
+        let mut db = Self {
+            socket,
+            transaction: 0,
+            notifications: Vec::new(),
+        };
+        let mut data = vec![0, 3, 0, 0];
+        for s in [
+            "user",
+            user,
+            "database",
+            database,
+            "client_encoding",
+            "UTF8",
+            "application_name",
+            "rwf-rattle",
+            "",
+        ] {
+            string(&mut data, s)?;
+        }
+        let mut packet = Vec::new();
+        append(&mut packet, 0, &data)?;
+        db.write(&packet)?;
+        let mut authenticated = false;
+        loop {
+            let (kind, mut frame) = db.next()?;
+            match kind {
+                b'R' => {
+                    if frame.word()? != 0 {
+                        return Err("PostgreSQL requires authentication");
+                    }
+                    authenticated = true;
+                }
+                b'S' | b'K' | b'N' => {}
+                b'Z' if authenticated => {
+                    db.ready(&mut frame)?;
+                    return Ok(db);
+                }
+                _ => return Err("PostgreSQL startup rejected"),
+            }
+        }
+    }
+
+    fn write(&mut self, packet: &[u8]) -> Result<()> {
+        self.socket
+            .write_all(packet)
+            .map_err(|_| "PostgreSQL write failed")
+    }
+
+    fn next(&mut self) -> Result<(u8, Frame)> {
+        let mut header = [0u8; 5];
+        self.socket
+            .read_exact(&mut header)
+            .map_err(|_| "PostgreSQL read failed")?;
+        let n = u32::from_be_bytes([header[1], header[2], header[3], header[4]]) as usize;
+        if n < 4 || n > LIMIT + 4 {
+            return Err("invalid PostgreSQL length");
+        }
+        let mut bytes = vec![0u8; n - 4];
+        self.socket
+            .read_exact(&mut bytes)
+            .map_err(|_| "PostgreSQL short read")?;
+        Ok((header[0], Frame { bytes, pos: 0 }))
+    }
+
+    fn ready(&mut self, frame: &mut Frame) -> Result<()> {
+        self.transaction = frame.take(1)?[0];
+        frame.finish()
+    }
+
+    fn notify(&mut self, frame: &mut Frame) -> Result<()> {
+        frame.word()?;
+        let channel = frame.string()?;
+        let data = frame.string()?;
+        frame.finish()?;
+        if self.notifications.len() >= 4096 {
+            return Err("notification backlog");
+        }
+        self.notifications.push((channel, data));
+        Ok(())
+    }
+
+    // The unnamed statement is always described before it is bound. Drain errors
+    // through ReadyForQuery so a failed statement cannot desynchronise the next.
+    pub fn prepare(&mut self, sql: &str) -> Result<Description> {
+        let mut parse = vec![0];
+        string(&mut parse, sql)?;
+        parse.extend_from_slice(&[0, 0]);
+        let mut packet = Vec::new();
+        append(&mut packet, b'P', &parse)?;
+        append(&mut packet, b'D', &[b'S', 0])?;
+        append(&mut packet, b'S', &[])?;
+        self.write(&packet)?;
+        let mut desc = Description {
+            params: Vec::new(),
+            fields: Vec::new(),
+        };
+        let mut failed = false;
+        let mut described = false;
+        loop {
+            let (kind, mut frame) = self.next()?;
+            match kind {
+                b'1' | b'N' | b'S' => {}
+                b'A' => self.notify(&mut frame)?,
+                b't' => {
+                    for _ in 0..frame.short()? {
+                        desc.params.push(frame.word()?);
+                    }
+                    frame.finish()?;
+                }
+                b'T' => {
+                    for _ in 0..frame.short()? {
+                        let name = frame.string()?;
+                        let table = frame.word()?;
+                        let column = frame.short()?;
+                        let oid = frame.word()?;
+                        frame.take(8)?;
+                        desc.fields.push(Field {
+                            name,
+                            table,
+                            column,
+                            oid,
+                        });
+                    }
+                    frame.finish()?;
+                    described = true;
+                }
+                b'n' => described = true,
+                b'E' => failed = true,
+                b'Z' => {
+                    self.ready(&mut frame)?;
+                    if failed || !described {
+                        return Err("PostgreSQL prepare failed");
+                    }
+                    return Ok(desc);
+                }
+                _ => return Err("unexpected PostgreSQL describe response"),
+            }
+        }
+    }
+
+    pub fn execute(&mut self, desc: &Description, params: &[Cell]) -> Result<Rows> {
+        if desc.params.len() != params.len() {
+            return Err("wrong PostgreSQL parameter count");
+        }
+        let mut bind = vec![0, 0, 0, 0];
+        bind.extend_from_slice(&(params.len() as u16).to_be_bytes());
+        for v in params {
+            if bind.len() + 4 > LIMIT {
+                return Err("PostgreSQL request too large");
+            }
+            if let Some(s) = v {
+                if s.len() > LIMIT - bind.len() - 4 || s.as_bytes().contains(&0) {
+                    return Err("invalid PostgreSQL value");
+                }
+                bind.extend_from_slice(&(s.len() as u32).to_be_bytes());
+                bind.extend_from_slice(s.as_bytes());
+            } else {
+                bind.extend_from_slice(&[255, 255, 255, 255]);
+            }
+        }
+        bind.extend_from_slice(&[0, 0]);
+        let mut packet = Vec::new();
+        append(&mut packet, b'B', &bind)?;
+        append(&mut packet, b'E', &[0, 0, 0, 0, 0])?;
+        append(&mut packet, b'S', &[])?;
+        self.write(&packet)?;
+        let mut rows = Vec::new();
+        let mut failed = false;
+        let mut complete = false;
+        let mut total = 0usize;
+        loop {
+            let (kind, mut frame) = self.next()?;
+            match kind {
+                b'2' | b'N' | b'S' => {}
+                b'A' => self.notify(&mut frame)?,
+                b'C' => complete = true,
+                b'D' => {
+                    if failed {
+                        continue;
+                    }
+                    total += frame.bytes.len();
+                    if total > LIMIT || rows.len() >= 65536 {
+                        failed = true;
+                        continue;
+                    }
+                    let n = frame.short()?;
+                    if n as usize != desc.fields.len() {
+                        return Err("PostgreSQL result shape changed");
+                    }
+                    let mut row = Vec::new();
+                    for _ in 0..n {
+                        let size = frame.word()?;
+                        row.push(if size == u32::MAX {
+                            None
+                        } else {
+                            Some(frame.text(size as usize)?)
+                        });
+                    }
+                    frame.finish()?;
+                    rows.push(row);
+                }
+                b'E' => failed = true,
+                b'Z' => {
+                    self.ready(&mut frame)?;
+                    if failed || !complete {
+                        return Err("PostgreSQL execute failed");
+                    }
+                    return Ok(rows);
+                }
+                _ => return Err("unexpected PostgreSQL execute response"),
+            }
+        }
+    }
+
+    pub fn query(&mut self, sql: &str, params: &[Cell]) -> Result<Rows> {
+        let desc = self.prepare(sql)?;
+        self.execute(&desc, params)
+    }
+}
+
+pub fn open() -> Result<Database> {
+    let get = |key: &str, default: &str| std::env::var(key).unwrap_or_else(|_| default.to_string());
+    let host = get("PGHOST", "127.0.0.1");
+    if host != "127.0.0.1" && host != "localhost" {
+        return Err("loopback PostgreSQL required");
+    }
+    Database::connect(
+        get("PGPORT", "5432")
+            .parse()
+            .map_err(|_| "invalid PGPORT")?,
+        &get("PGDATABASE", "journal"),
+        &get("PGUSER", "journal"),
+    )
+}
+
+pub fn origin(db: &mut Database, f: &Field) -> Result<(String, bool)> {
+    if f.table == 0 || f.column == 0 {
+        return Ok((String::new(), false));
+    }
+    let sql="SELECT attrelid::regclass::text || '.' || attname, attnotnull FROM pg_attribute WHERE attrelid=$1::oid AND attnum=$2::smallint";
+    let rows = db.query(
+        sql,
+        &[Some(f.table.to_string()), Some(f.column.to_string())],
+    )?;
+    let row = rows.first().ok_or("column disappeared")?;
+    Ok((
+        row[0].clone().ok_or("unnamed column")?,
+        row[1].as_deref() != Some("t"),
+    ))
+}
+
+pub fn signature(db: &mut Database, desc: &Description) -> Result<String> {
+    let mut sig = format!("{:?}", desc.params);
+    for f in &desc.fields {
+        let (source, nullable) = origin(db, f)?;
+        sig.push_str(&format!("|{}:{}:{}:{}", f.name, f.oid, source, nullable));
+    }
+    Ok(sig)
+}
+
+impl Database {
+    pub fn checked(&mut self, sql: &str, expected: &str, params: &[Cell]) -> Result<Rows> {
+        self.query("BEGIN", &[])?;
+        let result = self.checked_inner(sql, expected, params);
+        self.query(if result.is_ok() { "COMMIT" } else { "ROLLBACK" }, &[])?;
+        result
+    }
+    fn checked_inner(&mut self, sql: &str, expected: &str, params: &[Cell]) -> Result<Rows> {
+        let desc = self.prepare(sql)?;
+        if signature(self, &desc)? != expected {
+            return Err("TypedSQL schema changed");
+        }
+        self.query(sql, params)
+    }
+}
+
+impl Database {
+    // Let the existing frame decoder drain asynchronous notifications through
+    // ReadyForQuery only when the socket has bytes waiting.
+    pub fn pending(&mut self) -> Result<Vec<String>> {
+        self.socket
+            .set_read_timeout(Some(Duration::from_millis(1)))
+            .map_err(|_| "timeout")?;
+        let peek = self.socket.peek(&mut [0u8; 1]);
+        self.socket
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .map_err(|_| "timeout")?;
+        match peek {
+            Ok(0) => return Err("connection closed"),
+            Ok(_) => {
+                self.query("SELECT 1", &[])?;
+            }
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) => {}
+            Err(_) => return Err("notification read"),
+        }
+        let mut changes = Vec::new();
+        for (name, data) in std::mem::take(&mut self.notifications) {
+            if name == "rwf_rattle" {
+                changes.push(data);
+            }
+        }
+        Ok(changes)
+    }
+}

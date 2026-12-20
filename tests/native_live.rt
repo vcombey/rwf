@@ -1,0 +1,173 @@
+// Append to a temporary copy of live.rt, in an isolated Journal test database.
+pub fn test() {
+    assert_eq!(
+        crypto::accept("dGhlIHNhbXBsZSBub25jZQ=="),
+        "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
+    );
+    assert_eq!(
+        crypto::digest("abc"),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
+    let mut db = postgres::open().unwrap();
+    let slug = crypto::token(12);
+    let other = crypto::token(12);
+    let email = format!("{slug}@example.test");
+    db.query(
+        "INSERT INTO users(email,password_hash) VALUES($1,'unused')",
+        &[Some(email.clone())],
+    )
+    .unwrap();
+    for s in [&slug, &other] {
+        db.query("INSERT INTO articles(author_id,slug,title,body) SELECT id,$1,'before','body' FROM users WHERE email=$2",
+            &[Some(s.to_string()), Some(email.clone())]).unwrap();
+    }
+    let req = http::Request {
+        method: "GET".to_string(),
+        url: format!("/article/{slug}"),
+        h: Map::new(),
+        body: String::new(),
+    };
+    let mut page = dispatch("GET", &req.url, &req.h, "", &Map::new(), "");
+    assert_eq!(page.status, 200);
+    let stamp = crypto::digest(&page.body);
+    let keys = page.watches.clone();
+    capture(&req, &mut page);
+    let key = page
+        .body
+        .split("data-rwf-subscription=\"")
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap();
+    let mut headers = Map::new();
+    headers.insert(
+        "cookie".to_string(),
+        get(&page.headers, "Set-Cookie")
+            .split(';')
+            .next()
+            .unwrap()
+            .to_string(),
+    );
+    assert!(replay(&Map::new(), key, &stamp, None).is_err());
+    let mut subs = Subs::new();
+    let data = format!("+1\n{key}\n{stamp}");
+    let mut bytes = vec![129, 254, 0, data.len() as u8, 1, 2, 3, 4];
+    for (i, b) in data.bytes().enumerate() {
+        bytes.push(b ^ (i % 4 + 1) as u8);
+    }
+    let (op, raw) = receive(&mut bytes.as_slice()).unwrap();
+    assert_eq!(op, 1);
+    subscribe(&String::from_utf8(raw).unwrap(), &mut subs).unwrap();
+    let mut out = Vec::new();
+    assert!(send(&headers, &mut subs, "1", None, &mut out));
+    assert!(out.is_empty());
+    let mut listener = postgres::open().unwrap();
+    listener.query("LISTEN rwf_rattle", &[]).unwrap();
+    for s in [&other, &slug] {
+        db.query(
+            "UPDATE articles SET title='after-update' WHERE slug=$1",
+            &[Some(s.to_string())],
+        )
+        .unwrap();
+        listener.query("SELECT 1", &[]).unwrap();
+        let changes = listener.pending().unwrap();
+        assert_eq!(changes.len(), 1);
+        assert_eq!(relevant(&keys, &changes), s == &slug);
+        assert!(send(&headers, &mut subs, "1", Some(&changes), &mut out));
+        assert_eq!(out.is_empty(), s == &other);
+    }
+    assert!(out.windows(12).any(|s| s == b"after-update"));
+    let fetch_keys = |url: &str| {
+        let mut h = Map::new();
+        h.insert("hx-request".to_string(), "true".to_string());
+        let res = dispatch("GET", url, &h, "", &Map::new(), "");
+        assert_eq!(res.status, 200);
+        assert!(!res.watches.is_empty());
+        res.watches
+    };
+    let profile = db
+        .query(
+            "SELECT username FROM users WHERE email=$1",
+            &[Some(email.clone())],
+        )
+        .unwrap()[0][0]
+        .clone()
+        .unwrap();
+    let author = fetch_keys(&format!("/profile/{profile}"));
+    let feed = fetch_keys(&format!("/profile/{profile}/feed"));
+    let favorites = fetch_keys(&format!("/profile/{profile}/favorites"));
+    let topic = fetch_keys("/feed?tag=rust");
+    let home = fetch_keys("/?tag=rust");
+    let mut change = |sql: &str, args: &[Option<String>]| {
+        db.query(sql, args).unwrap();
+        listener.query("SELECT 1", &[]).unwrap();
+        let notices = listener.pending().unwrap();
+        assert_eq!(notices.len(), 1);
+        assert!(!notices[0].contains("private"));
+        notices
+    };
+    let update = "UPDATE articles SET tags=ARRAY[$1::text] WHERE slug=$2";
+    assert!(relevant(&keys, &["article_comments".to_string()]));
+    let tagged = fetch_keys(&format!("/feed?tag=a%2509%0A%09%2F{}", "%C3%A9".repeat(80)));
+    let long_tag = format!("a%09\n\t/{}", "é".repeat(80));
+    let notices = change(update, &[Some(long_tag), Some(other.clone())]);
+    assert!(relevant(&tagged, &notices));
+    assert!(!relevant(&topic, &notices));
+    for tag in ["sql", "rust", "other"] {
+        let notices = change(update, &[Some(tag.to_string()), Some(other.clone())]);
+        assert_eq!(relevant(&tagged, &notices), tag == "sql");
+        assert_eq!(relevant(&topic, &notices), tag != "sql");
+        for group in [&author, &feed, &favorites, &home] {
+            assert!(relevant(group, &notices));
+        }
+        assert!(!relevant(&keys, &notices));
+    }
+    let add="INSERT INTO article_favorites(user_id,article_id) SELECT author_id,id FROM articles WHERE slug=$1";
+    for key in [&other, &slug] {
+        let notices = change(add, &[Some(key.to_string())]);
+        assert_eq!(relevant(&keys, &notices), key == &slug);
+    }
+    let notices=change("INSERT INTO article_comments(article_id,author_id,body) SELECT id,author_id,'private' FROM articles WHERE slug=$1",&[Some(other.clone())]);
+    assert!(!relevant(&keys, &notices));
+    let notices=change("UPDATE article_comments SET article_id=(SELECT id FROM articles WHERE slug=$1) WHERE article_id=(SELECT id FROM articles WHERE slug=$2)",&[Some(slug.clone()),Some(other.clone())]);
+    assert!(relevant(&keys, &notices));
+    let notices = change(update, &[Some("x".repeat(9000)), Some(other.clone())]);
+    assert_eq!(notices[0], "articles");
+    assert!(relevant(&keys, &notices));
+    drop(change);
+    let token = crypto::token(32);
+    db.query("INSERT INTO rwf_sessions(token,csrf,user_id,expires_at) SELECT $1,'test',id,now()+interval '1 hour' FROM users WHERE email=$2",&[Some(token.clone()),Some(email.clone())]).unwrap();
+    let mut signed = req;
+    signed
+        .h
+        .insert("cookie".to_string(), format!("rwf_session={token}"));
+    let mut protected = dispatch("GET", &signed.url, &signed.h, "", &Map::new(), "");
+    capture(&signed, &mut protected);
+    let id = protected
+        .body
+        .split("data-rwf-subscription=\"")
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap();
+    assert!(matches!(replay(&headers, id, "-", None), Err("expired")));
+    assert!(matches!(replay(&signed.h, id, "-", None), Ok(Some(_))));
+    db.query(
+        "UPDATE rwf_sessions SET expires_at=now() WHERE token=$1",
+        &[Some(token)],
+    )
+    .unwrap();
+    assert!(matches!(
+        replay(&signed.h, id, "-", Some(&["unrelated".to_string()])),
+        Err("auth")
+    ));
+    subscribe("-1", &mut subs).unwrap();
+    assert!(subs.is_empty());
+    db.query("DELETE FROM users WHERE email=$1", &[Some(email)])
+        .unwrap();
+    println!(
+        "PASS native LISTEN, row selection, cookie, masked rwf3 subscription, snapshot and replay"
+    );
+}

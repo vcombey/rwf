@@ -1,0 +1,89 @@
+#![dialect(Rust)]
+
+// The catalog supplies declarations. Rattle expands readers, domain-specific
+// bindings, statement signatures and JSON codecs from those declarations.
+macro_rules! domain {
+    ($name:ident, $base:ty) => {
+        pub struct $name($base);
+        impl $crate::rwf::Read for $name {
+            fn read() -> Self { Self($crate::rwf::Read::read()) }
+        }
+        impl $crate::rwf::Encode for $name {
+            fn encode(&self) -> String { self.0.encode() }
+        }
+        impl $crate::json::Decode for $name {
+            fn decode(value: &$crate::json::Value) -> $crate::json::Parse<Self> {
+                Ok(Self($crate::json::Decode::decode(value)?))
+            }
+        }
+        impl $crate::rows::Column for $name {
+            fn column(raw: Option<String>) -> $crate::rwf::Task<Self> {
+                Ok(Self($crate::rows::Column::column(raw)?))
+            }
+        }
+        impl $crate::wire::Parameter for $name {
+            fn parameter(&self) -> Option<String> { Some(self.0.to_string()) }
+        }
+        impl $crate::rwf::Bind<$base> for $name {}
+        impl $crate::rwf::Bind<$base> for Option<$name> {}
+        impl $crate::rwf::Bind<Vec<$base>> for Vec<$name> {}
+        impl std::ops::Deref for $name {
+            type Target = $base;
+            fn deref(&self) -> &$base { &self.0 }
+        }
+    }
+}
+
+macro_rules! record {
+    (pub struct $name:ident { $($key:ident: $ty:ty),* }) => {
+        pub struct $name { $(pub $key: $ty),* }
+        impl $crate::rwf::Read for $name {
+            fn read() -> Self { Self { $($key: $crate::rwf::Read::read()),* } }
+        }
+    }
+}
+
+macro_rules! reader {
+    (pub fn $reader:ident -> $ty:ty, $spec:ident = $schema:literal) => {
+        const $spec: &str = $schema;
+        pub fn $reader(input: &str) -> Result<$ty,String> {
+            $crate::schema::read($spec,input)
+        }
+    }
+}
+
+macro_rules! statement {
+    ($name:ident($($arg:ident: $ty:ty),*) -> $row:ident { $($key:ident),* }, $sql:literal) => {
+        pub fn $name(statement: &str $(, $arg: &impl $crate::rwf::Bind<$ty>)*) -> $crate::rwf::Task<Vec<$row>> {
+            if statement != $sql { return Err($crate::rwf::Failure::Database); }
+            let keys: &[&str] = &[$(stringify!($key)),*];
+            $crate::rows::query(stringify!($name), vec![$($arg.parameter()),*], keys.len() as u32,
+                |row| Ok($row { $($key: row.next()?),* }))
+        }
+    }
+}
+
+// Keep the wire reader, typed decoder and writer tied to the same field list.
+macro_rules! model {
+    (pub struct $name:ident { $($key:ident: $ty:ty),* }) => {
+        record! { pub struct $name { $($key: $ty),* } }
+        impl $crate::json::Decode for $name {
+            fn decode(value: &$crate::json::Value) -> $crate::json::Parse<Self> {
+                let obj = value.object()?;
+                Ok(Self { $($key: $crate::json::Decode::field(obj.get(stringify!($key)))?),* })
+            }
+        }
+        impl $crate::rwf::Encode for $name {
+            fn encode(&self) -> String {
+                let mut fields: Vec<String> = Vec::new();
+                $(
+                    let encoded = self.$key.encode();
+                    if encoded != "null" {
+                        fields.push(format!("{}:{}", $crate::rwf::quote(stringify!($key)), encoded));
+                    }
+                )*
+                format!("{{{}}}", fields.join(","))
+            }
+        }
+    }
+}

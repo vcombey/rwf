@@ -1,0 +1,414 @@
+#![dialect(Rust)]
+use crate::rwf::*;
+use crate::generated::*;
+
+pub fn submit(label: &str) -> Html {
+    html! {
+      <ui-button>
+        <button data-slot="button" data-variant="solid" type="submit" class="justify-self-start">
+          {label}
+        </button>
+      </ui-button>
+    }
+}
+
+fn labeled(id: &str, label: &str, control: Html) -> Html {
+    html! {
+      <ui-field data-slot="field" data-rwf-field="">
+        <ui-field-label id={format!("{id}-label")} data-slot="field-label"><label for={id}>{label}</label></ui-field-label>
+        @{control}
+      </ui-field>
+    }
+}
+
+pub fn textarea(prefix: &str, key: &str, label: &str, value: &str, rows: &str) -> Html {
+    let id = format!("{prefix}-{key}");
+    labeled(&id,label,html! {
+      <ui-textarea><textarea name={key} data-slot="textarea" id={id} rows={rows}>{value}</textarea></ui-textarea>
+    })
+}
+
+pub fn account_field(prefix: &str, key: &str, label: &str, value: &str, action: Url) -> Html {
+    let id = format!("{prefix}-{key}");
+    let target = format!("#{key}-feedback");
+    let feedback = format!("{key}-feedback");
+    let trigger = match (prefix,key) {
+        ("registration","username") => "input changed delay:400ms",
+        ("registration","email") => "blur",
+        _ => "change",
+    };
+    let kind = match key { "image" => "url", "email" => "email", _ => "text" };
+    let autocomplete = if key == "image" { "url" } else { key };
+    let headers = format!("{{\"RWF-Validate\":\"{key}\"}}");
+    labeled(&id,label,html! {
+      <ui-input>
+        <input
+          type={kind}
+          name={key}
+          value={value}
+          data-slot="input"
+          id={id}
+          autocomplete={autocomplete}
+          aria-describedby={feedback}
+          hx-post={action}
+          hx-trigger={trigger}
+          hx-headers={headers}
+          hx-params={key}
+          hx-select={target}
+          hx-target={target}
+          hx-swap="outerHTML"
+          hx-sync="this:replace"
+        />
+      </ui-input>
+      <div id={feedback} aria-live="polite"></div>
+    })
+}
+
+pub fn password(prefix: &str, locale: &str) -> Html {
+    let id = format!("{prefix}-password");
+    let autocomplete = if prefix == "login" { "current-password" } else { "new-password" };
+    let label = if prefix == "settings" { msg_new_password(locale) } else { msg_password_label(locale) };
+    let hint = if prefix == "settings" {
+        html! {
+          <ui-field-description id="settings-password-hint" data-slot="field-description">
+            {msg_password_hint(locale)}
+          </ui-field-description>
+        }
+    } else { html! {} };
+    labeled(&id,&label,html! {
+      <ui-password-input data-slot="password-input">
+        <input
+          type="password"
+          name="password"
+          data-slot="password-input-control"
+          id={id}
+          autocomplete={autocomplete}
+        />
+        <ui-password-input-toggle class="[&:not(:defined)]:hidden">
+          <button
+            data-slot="password-input-toggle"
+            type="button"
+            aria-label={msg_show_password(locale)}
+          ></button>
+        </ui-password-input-toggle>
+      </ui-password-input>
+      @{hint}
+    })
+}
+
+fn editor_field(key: &str, label: &str, value: &str) -> Html {
+    let id = format!("editor-{key}");
+    let hint = if key == "tags" {
+        html! {
+          <ui-field-description id="editor-tags-hint" data-slot="field-description">
+            {"Separate each tag with a comma."}
+          </ui-field-description>
+        }
+    } else { html! {} };
+    labeled(&id,label,html! {
+      <ui-input><input type="text" name={key} value={value} data-slot="input" id={id} /></ui-input>
+      @{hint}
+    })
+}
+
+pub fn editor(action: Url, heading: &str, title: &str, description: &str, body: &str, tags: &str) -> Html {
+    html! {
+      <head><title>{heading}</title></head>
+      <section data-rwf-page="" class="mx-auto grid w-full max-w-xl gap-4">
+        <h1 class="text-3xl font-semibold">{heading}</h1>
+        <form method="post" action={action} data-rwf-form-error="journal-form-error">
+          <section class="grid gap-4">
+            @{editor_field("title","Title",title)}
+            @{editor_field("description","Description",description)}
+            @{textarea("editor","body","Body",body,"12")}
+            @{editor_field("tags","Tags",tags)}
+            @{submit("Save article")}
+          </section>
+        </form>
+      </section>
+    }
+}
+
+pub fn tags(items: Vec<String>) -> Html {
+    let mut links = String::new();
+    for tag in items {
+        if tag.is_empty() { continue; }
+        let link = html! {
+          <ui-button>
+            <a
+              data-slot="button"
+              class="max-w-full whitespace-normal wrap-anywhere"
+              href={url!(/?{tag})}
+            >
+              {tag}
+            </a>
+          </ui-button>
+        };
+        links.push_str(&link.0);
+    }
+    Html(links)
+}
+
+pub fn favorite(slug: &ArticleSlug, count: i32, mine: bool, signed: bool) -> Html {
+    if !signed {
+        html! {
+          <ui-button>
+            <a data-slot="button" href={url!(/login)} aria-label="Sign in to favorite">
+              {format!("♡ {count}")}
+            </a>
+          </ui-button>
+        }
+    } else if mine {
+        html! {
+          <ui-button>
+            <button
+              data-slot="button"
+              data-variant="solid"
+              type="button"
+              hx-push-url="false"
+              hx-target="this"
+              hx-swap="none"
+              data-rwf-form-error="journal-form-error"
+              hx-delete={url!(/article/{slug}/favorite)}
+              aria-label="Remove favorite"
+            >
+              {format!("♥ {count}")}
+            </button>
+          </ui-button>
+        }
+    } else {
+        html! {
+          <form
+            method="post"
+            action={url!(/article/{slug}/favorite)}
+            hx-push-url="false"
+            hx-target="this"
+            hx-swap="none"
+            data-rwf-form-error="journal-form-error"
+          >
+            <ui-button>
+              <button data-slot="button" type="submit" aria-label="Favorite article">
+                {format!("♡ {count}")}
+              </button>
+            </ui-button>
+          </form>
+        }
+    }
+}
+
+pub fn follow(name: &Username, following: bool, owner: bool, signed: bool) -> Html {
+    if owner {
+        html! {
+          <ui-button><a data-slot="button" href={url!(/settings)}>{"Edit profile"}</a></ui-button>
+        }
+    } else if !signed {
+        html! {
+          <ui-button>
+            <a data-slot="button" href={url!(/login)}>
+              {"Follow "}
+              {name}
+            </a>
+          </ui-button>
+        }
+    } else if following {
+        html! {
+          <ui-button>
+            <button
+              data-slot="button"
+              data-variant="solid"
+              type="button"
+              hx-push-url="false"
+              hx-target="this"
+              hx-swap="none"
+              data-rwf-form-error="journal-form-error"
+              hx-delete={url!(/profile/{name}/follow)}
+            >
+              {"Unfollow "}
+              {name}
+            </button>
+          </ui-button>
+        }
+    } else {
+        html! {
+          <form
+            method="post"
+            action={url!(/profile/{name}/follow)}
+            hx-push-url="false"
+            hx-target="this"
+            hx-swap="none"
+            data-rwf-form-error="journal-form-error"
+          >
+            <ui-button>
+              <button data-slot="button" type="submit">
+                {"Follow "}
+                {name}
+              </button>
+            </ui-button>
+          </form>
+        }
+    }
+}
+
+fn page_link(link: &impl Fn(i32) -> (Url, Url), page: i32, label: &str) -> Html {
+    if page < 0 || page > 99999 { return html! {}; }
+    let (href, target) = link(page);
+    html! {
+      <ui-pagination-item>
+        <ui-pagination-link page={(page+1).to_string()}>
+          <a
+            data-slot="pagination-link"
+            hx-target="#article-feed"
+            hx-swap="outerHTML"
+            hx-get={target}
+            hx-push-url={Url(href.0.clone())}
+            href={href}
+          >
+            {label}
+          </a>
+        </ui-pagination-link>
+      </ui-pagination-item>
+    }
+}
+
+fn pagination(link: impl Fn(i32) -> (Url, Url), page: i32, more: bool) -> Html {
+    if page == 0 && !more { return html! {}; }
+    let count = page + if more { 2 } else { 1 };
+    html! {
+      <ui-pagination aria-label="Pagination" page={(page+1).to_string()} page-count={count.to_string()}>
+        <ui-pagination-list data-slot="pagination-list">
+          @{page_link(&link,page-1,"Previous")}
+          @{if more { page_link(&link,page+1,"Next") } else { html! {} }}
+        </ui-pagination-list>
+      </ui-pagination>
+    }
+}
+
+pub fn feed(user_id: Option<String>, author: Option<Username>, favorites: bool, tag: Option<String>, following: bool, page: Option<i32>) -> Task<Html> {
+    let index = page.unwrap_or(0);
+    let tag = tag.unwrap_or_default();
+    let mut rows = sql!(feed_items, "
+      SELECT
+        a.slug,
+        a.title,
+        a.description,
+        u.username,
+        array_remove(a.tags, NULL::text) AS tags,
+        to_char(a.created_at, 'Mon DD, YYYY') AS published,
+        (SELECT count(*)::int FROM article_favorites WHERE article_id = a.id) AS total,
+        EXISTS (
+          SELECT 1 FROM article_favorites WHERE article_id = a.id AND user_id = $5
+        ) AS favorited
+      FROM articles a
+      JOIN users u ON a.author_id = u.id
+      WHERE
+        (
+          $1::text IS NULL
+          OR (NOT $2 AND u.username = $1)
+          OR (
+            $2
+            AND EXISTS (
+              SELECT 1
+              FROM article_favorites f
+              JOIN users r ON r.id = f.user_id
+              WHERE r.username = $1 AND f.article_id = a.id
+            )
+          )
+        )
+        AND ($3::text = '' OR $3 = ANY (a.tags))
+        AND (NOT $4 OR EXISTS (SELECT 1 FROM follows WHERE follower = $5 AND followed = u.id))
+      ORDER BY a.created_at DESC, a.id DESC
+      LIMIT 11 OFFSET $6::int
+    ", author, favorites, tag, following, user_id, index*10)?;
+    let tag = if tag.is_empty() { None } else { Some(tag) };
+    let feed = if following { Some(String::from("following")) } else { None };
+    let link = |page: i32| match &author {
+        Some(name) if favorites => (
+            url!(/profile/{name}/favorites?{page}),
+            url!(/profile/{name}/feed?{page}&{favorites}),
+        ),
+        Some(name) => (url!(/profile/{name}?{page}), url!(/profile/{name}/feed?{page})),
+        None => (url!(/?{tag}&{feed}&{page}), url!(/feed?{tag}&{feed}&{page})),
+    };
+    let more = rows.len() > 10;
+    rows.truncate(10);
+    let entries = if rows.is_empty() {
+        html! {
+          <p class="py-4 text-(--ui-muted-foreground)">{"There are no articles here yet."}</p>
+        }
+    } else {
+        html! {
+          <div class="divide-y divide-(--ui-border)">
+            for a in rows {
+              <article class="grid gap-2 py-4 wrap-anywhere">
+                <header
+                  class="flex flex-wrap items-center justify-between gap-2 text-sm text-(--ui-muted-foreground)"
+                >
+                  <div>
+                    <a href={url!(/profile/{a.username})}>{a.username}</a>
+                    <small class="ms-2">{a.published}</small>
+                  </div>
+                  @{favorite(&a.slug,a.total,a.favorited,user_id.is_some())}
+                </header>
+                <section>
+                  <h2 class="text-lg font-semibold">
+                    <a href={url!(/article/{a.slug})}>{a.title}</a>
+                  </h2>
+                  <p>{a.description}</p>
+                </section>
+                <footer class="flex flex-wrap gap-2 empty:hidden">@{tags(a.tags)}</footer>
+              </article>
+            }
+          </div>
+        }
+    };
+    Ok(html! {
+      <div id="article-feed">
+        @{entries}
+        @{pagination(link,index,more)}
+      </div>
+    })
+}
+
+pub fn profile(ctx: Context, username: Username, page: Option<i32>, favorites: bool) -> Task<Html> {
+    let user = one!(load_profile, "
+      SELECT
+        u.id,
+        u.username,
+        coalesce(u.bio, '') AS bio,
+        coalesce(u.image, '') AS image,
+        EXISTS (SELECT 1 FROM follows WHERE follower = $2 AND followed = u.id) AS following,
+        coalesce(u.id = $2, false) AS owner
+      FROM users u
+      WHERE u.username = $1
+    ", username, ctx.user)?;
+    let signed = ctx.user.is_some();
+    crate::refresh::profile(&ctx.user, &user.id, favorites);
+    let listing = feed(ctx.user,Some(username),favorites,None,false,page)?;
+    let avatar = if user.image.starts_with("https://") || user.image.starts_with("http://") {
+        html! {
+          <ui-avatar data-slot="avatar" aria-hidden="true">
+            <img data-slot="avatar-image" src={user.image} alt="" referrerpolicy="no-referrer" />
+          </ui-avatar>
+        }
+    } else { html! {} };
+    Ok(html! {
+      <head><title>{"Profile • Journal"}</title></head>
+      <header data-rwf-page="" class="grid gap-3 justify-items-start wrap-anywhere">
+        @{avatar}
+        <h1 class="text-3xl font-semibold">{user.username}</h1>
+        <p>{user.bio}</p>
+        @{follow(&user.username,user.following,user.owner,signed)}
+      </header>
+      <nav data-rwf-page="" class="flex flex-wrap gap-2" aria-label="Profile feeds">
+        <ui-button>
+          <a data-slot="button" href={url!(/profile/{user.username})}>{"Published articles"}</a>
+        </ui-button>
+        <ui-button>
+          <a data-slot="button" href={url!(/profile/{user.username}/favorites)}>
+            {"Favorited articles"}
+          </a>
+        </ui-button>
+      </nav>
+      @{listing}
+    })
+}

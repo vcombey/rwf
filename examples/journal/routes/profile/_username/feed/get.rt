@@ -1,0 +1,12 @@
+#![dialect(Rust)]
+use crate::rwf::*;
+use crate::generated::*;
+
+pub fn action(ctx: Context, username: Username, page: Option<i32>, favorites: Option<bool>) -> Action<ProfileFeedResponse> {
+    let profile = one!(profile_exists, "
+      SELECT id FROM users WHERE username = $1 LIMIT 1
+    ", username)?;
+    crate::refresh::profile(&None, &profile.id, favorites.unwrap_or(false));
+    let posts = crate::components::feed(ctx.user, Some(username), favorites.unwrap_or(false), None, false, page)?;
+    Ok(ProfileFeedResponse::Status200(posts))
+}

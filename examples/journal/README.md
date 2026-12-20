@@ -1,0 +1,30 @@
+# Journal
+
+A publishing app built with RWF. [Follow the tutorial](https://vcombey.github.io/rwf/chapitres/journal/) or [read it in French](https://vcombey.github.io/rwf/fr/chapitres/journal/).
+
+![Journal article feed](../../site/assets/journal.png)
+
+## Run locally
+
+Follow the [toolchain instructions](../../README.md#start-a-project). Use a separate empty test database with the PostgreSQL environment variables set. Open a shell in this directory.
+
+```sh
+psql -X -v ON_ERROR_STOP=1 -1 \
+  -f Migrations/000_journal_schema.sql -f refresh.sql -f Fixtures.sql
+../../rwf dev --port 8000
+```
+
+Open http://127.0.0.1:8000 and sign in with the public fixture `camille@example.test` and its demo password `journal-demo`. Publish an article and open it in two tabs. Posting a comment in one tab refreshes the other. The [subscription keys](refresh.rt) determine which changes matter to each view.
+
+[OpenAPI](openapi.yaml) describes the HTTP surface. Explore the [article page](routes/article/_slug/get.rt), [comment action](routes/article/_slug/comments/post.rt) and [MCP tool selection](mcp.rt). The stylesheet in `static/` is precompiled.
+
+## Tests
+
+Run from the repository root. These tests write to the database. Use fresh disposable databases for independent runs.
+
+- `bash tests/native.sh` checks generation, HTTP responses, notifications, JSON and the starter offline. Its fast test binaries skip proofs and never serve requests.
+- `./rwf generate --out ../modules` followed by `bash tests/negative.sh ../modules` exercises invalid programs and URL encoding.
+- `./rwf build --out ../journal-app` followed by `(cd ../journal-app && bash ../rwf/tests/native_host.sh ./journal)` replays HTTP against the verified executable when the checkout is named `rwf`.
+- With a verified server running on a fresh fixture database, run `bash tests/native_browser.sh http://127.0.0.1:8000` in a second terminal.
+
+The launcher uses Bazel targets with `proved = True`. The scope of those checks depends on the upstream Rattle libraries and compiler settings. No production security guarantee is implied.

@@ -1,0 +1,361 @@
+// The same Prettier plugins and PostgreSQL parser for Rattle templates.
+// This module only receives strings. It has no access to the filesystem.
+import {format as prettier} from "prettier"
+import htmlPlugin from "prettier-html"
+import * as sqlCst from "prettier-plugin-sql-cst"
+import {scan, parse} from "libpg-query"
+
+// Treat Rattle expressions, attribute values and text as opaque. Prettier sees
+// neutral block elements so HTML recovery rules cannot restructure RWF tags.
+async function html(node, slice, indent, newline) {
+  const printWidth = Math.max(40, 100 - indent.length);
+  const parts = [];
+  function token(mask, value) {
+    parts.push({ mask, value });
+  }
+  function visit([name, start, opening, end, attrs, children]) {
+    token('<div', '<' + name);
+    for (const [key, values] of attrs) {
+      let field = key;
+      if (values.length) {
+        const [[a, b]] = values;
+        field += '=' + (["'", '"'].includes(slice(a - 1, a)) ? slice(a - 1, b + 1) : slice(a, b));
+      }
+      token('a'.repeat(field.length), field);
+    }
+    if (opening === end) {
+      token('/>', slice(opening - 2, opening) === '/>' ? '/>' : '>');
+      return;
+    }
+    token('>', '>');
+    for (const child of children) {
+      // Rattle loops and adjacent splices each occupy a block.
+      if (typeof child === 'function')
+        token(children.length === 1 ? 'x'.repeat(printWidth + 1) : '<div />', child);
+      else if (child.length === 6) visit(child);
+      else {
+        const value = slice(...child);
+        token('x'.repeat(value.length), value);
+      }
+    }
+    token('</div>', '</' + name + '>');
+  }
+  visit(node);
+  const input = parts.map(({ mask }) => (mask.startsWith('a') ? ' ' : '') + mask).join('');
+  const layout = await prettier(input, {
+    parser: 'html',
+    plugins: [htmlPlugin],
+    htmlWhitespaceSensitivity: 'ignore',
+    printWidth,
+  });
+  let result = '',
+    offset = 0;
+  for (const { mask, value, text } of parts) {
+    const next = layout.indexOf(mask, offset);
+    const gap = layout.slice(offset, next);
+    if (next < 0 || gap.trim()) throw Error('Unexpected HTML formatter output');
+    if (gap.includes('\n'))
+      result += newline + indent + gap.split('\n').at(-1);
+    else if (mask.startsWith('a') || value === '/>') result += ' ';
+    result += typeof value === 'function' ? await value(indent + gap.split('\n').at(-1)) : value;
+    offset = next + mask.length;
+  }
+  if (layout.slice(offset).trim()) throw Error('Unexpected trailing HTML');
+  return result;
+}
+
+async function tree(sql) {
+  return JSON.stringify(await parse(sql), (key, value) =>
+    ['location', 'stmt_location', 'stmt_len', 'list_start', 'list_end'].includes(key)
+      ? undefined
+      : value,
+  );
+}
+
+async function sqlLayout(original, pieces, indent, newline) {
+  const body = await prettier(pieces.map(({ mask }) => mask).join(''), {
+    plugins: [sqlCst],
+    parser: 'postgresql',
+    printWidth: Math.max(40, 100 - indent.length - 2),
+    sqlWrap: 'collapse',
+    sqlParamTypes: ['$nr'],
+    sqlKeywordCase: 'preserve',
+    sqlLiteralCase: 'preserve',
+    sqlTypeCase: 'preserve',
+    sqlCanonicalSyntax: false,
+    sqlFinalSemicolon: false,
+    embeddedLanguageFormatting: 'off',
+  });
+  if ((await tree(original)) !== (await tree(body))) throw Error('PostgreSQL parse tree changed');
+
+  // Only take whitespace from Prettier. Restore source expressions verbatim.
+  const line = newline + indent + '  ';
+  let result = line;
+  let at = 0;
+  for (const { mask, value } of pieces) {
+    if (!mask.trim()) continue;
+    const next = body.indexOf(mask, at);
+    if (next < 0 || body.slice(at, next).trim()) throw Error('SQL formatter changed a token');
+    result += body.slice(at, next).replaceAll('\n', line) + value;
+    at = next + mask.length;
+  }
+  if (body.slice(at).trim()) throw Error('Unexpected trailing SQL');
+  return result + newline + indent;
+}
+
+// Only interpret RWF macros. Keep host expressions, strings and comments opaque.
+// Matching delimiter indices let the HTML parser skip a whole expression at once.
+function lex(source) {
+  const pattern =
+    /\s+|\/\/[^\r\n]*|\/\*|(?:br|r)(#*)"|b?"(?:\\[\s\S]|[^"\\])*"|b?'(?:\\(?:u\{[\da-fA-F_]+\}|x[\da-fA-F]{2}|.)|[^'\\])'|[\p{ID_Start}_][\p{ID_Continue}]*|\d+|./guy;
+  const tokens = [],
+    stack = [];
+  const pairs = new Map([
+    ['(', ')'],
+    ['[', ']'],
+    ['{', '}'],
+  ]);
+  let match;
+  while ((match = pattern.exec(source))) {
+    const [value, hashes] = match;
+    if (/^\s/.test(value)) continue;
+    if (hashes !== undefined) {
+      const close = source.indexOf('"' + hashes, pattern.lastIndex);
+      if (close < 0) throw Error('Unclosed raw string');
+      pattern.lastIndex = close + hashes.length + 1;
+    } else if (value === '/*') {
+      const delimiters = /\/\*|\*\//g;
+      delimiters.lastIndex = pattern.lastIndex;
+      for (let depth = 1; depth;) {
+        const delimiter = delimiters.exec(source);
+        if (!delimiter) throw Error('Unclosed block comment');
+        depth += delimiter[0] === '/*' ? 1 : -1;
+      }
+      pattern.lastIndex = delimiters.lastIndex;
+    } else if (value === '"') throw Error('Unclosed string');
+    const start = match.index,
+      end = pattern.lastIndex;
+    const token = { start, end, value: source.slice(start, end), next: tokens.length + 1 };
+    if (pairs.has(value)) stack.push(token);
+    else if ([')', ']', '}'].includes(value)) {
+      const open = stack.pop();
+      if (pairs.get(open?.value) !== value) throw Error('Unmatched ' + value);
+      open.next = token.next;
+    }
+    tokens.push(token);
+  }
+  if (stack.length) throw Error('Unclosed ' + stack.at(-1).value);
+  return tokens;
+}
+
+export async function formatRattle(source, html, sqlLayout) {
+  const tokens = lex(source);
+  const statements = new Map();
+  const at = (i) => tokens[i]?.value;
+  const slice = (a, b) => source.slice(a, b);
+  const span = (i, end) => slice(tokens[i].start, tokens[end - 1].end);
+  const newline = source.includes('\r\n') ? '\r\n' : '\n';
+  const padding = (pos) => slice(source.lastIndexOf('\n', pos) + 1, pos).match(/^[ \t]*/)[0];
+  const comment = (i) => /^\/[/*]/.test(at(i));
+
+  async function sql(i, end, indent) {
+    const comma = i + (at(i + 1) === 'as' ? 3 : 1);
+    const literal = at(comma + 1);
+    if (at(comma) !== ',' || !literal?.startsWith('"') || literal.includes('\\'))
+      throw Error('Expected a SQL literal without backslash escapes');
+    const original = literal.slice(1, -1);
+    const bytes = new TextEncoder().encode(original)
+    const decode = (lo, hi) => new TextDecoder('utf-8', {fatal:true}).decode(bytes.subarray(lo,hi));
+    const pieces = [];
+    let offset = 0;
+    for (const token of (await scan(original)).tokens) {
+      // libpg-query reports UTF-8 byte positions, JS indexes UTF-16.
+      const gap = decode(offset, token.start);
+      if (gap.trim()) throw Error('Unrecognized SQL token');
+      if (gap) pieces.push({ mask: gap, value: gap });
+      const value = decode(token.start, token.end);
+      pieces.push({ mask: value, value });
+      offset = token.end;
+    }
+    if (!pieces.length || decode(offset).trim()) throw Error('Invalid SQL');
+    const body = await sqlLayout(original, pieces, indent, newline);
+    const before = pieces.filter(({ value }) => value.trim());
+    const after = (await scan(body)).tokens;
+    if (before.length !== after.length || before.some(({ value }, i) => value !== after[i].text))
+      throw Error('SQL token sequence changed');
+    statements.set(comma + 1, '"' + body + '"');
+    let result = span(i, comma) + ', "' + body + '"';
+    const args = [];
+    for (let pos = comma + 2; pos < end;) {
+      if (at(pos++) !== ',' || pos === end) throw Error('Expected a SQL parameter');
+      const first = pos;
+      while (pos < end && at(pos) !== ',') {
+        if (comment(pos)) return result + slice(tokens[comma + 1].end, tokens[end].start);
+        pos = tokens[pos].next;
+      }
+      args.push(span(first, pos));
+    }
+    if (!args.length) return result;
+    const tail = ', ' + args.join(', ');
+    if (indent.length + tail.length + 4 <= 100 && !tail.includes('\n')) return result + tail;
+    const line = newline + indent;
+    return result + ',' + line + '  ' + args.join(',' + line + '  ') + line;
+  }
+
+  // Construct tag tuples, using native JS offsets.
+  function view(start, end) {
+    let i = start;
+    function expect(value) {
+      if (at(i) !== value) throw Error('Expected ' + value + ' in html!, found ' + at(i));
+      i++;
+    }
+    function name() {
+      const first = i++;
+      while (at(i) === '-') i += 2;
+      const key = span(first, i);
+      if (!/^[\w]+(?:\s*-\s*[\w]+)*$/.test(key)) throw Error('Invalid HTML name ' + key);
+      return key.replace(/\s+/g, '');
+    }
+    function node() {
+      const first = i;
+      if (comment(i)) {
+        const value = at(i++);
+        return () => value;
+      }
+      if (at(i) === 'for') {
+        i += 2;
+        expect('in');
+        i++;
+        const open = i;
+        expect('{');
+        i = tokens[open].next;
+        const body = view(open + 1, i - 1);
+        return async (indent) => span(first, open) + ' {' + (await body(indent)) + '}';
+      }
+      if (at(i) === '@') i++;
+      if (at(i) === '{') {
+        i = tokens[i].next;
+        const stop = i;
+        const expr = [tokens[first].start, tokens[i - 1].end];
+        return /\n|\b(?:html|sql|one)\s*!/.test(slice(...expr))
+          ? (indent) => rewrite(first, stop, indent)
+          : expr;
+      }
+      expect('<');
+      const tag = name(),
+        attrs = [];
+      while (i < end && !['/', '>'].includes(at(i))) {
+        const key = name();
+        expect('=');
+        const value = tokens[i];
+        i = value.next;
+        attrs.push([key, [[value.start, tokens[i - 1].end]]]);
+      }
+      const empty = at(i) === '/';
+      if (empty) i++;
+      expect('>');
+      const opening = tokens[i - 1].end;
+      const children = [];
+      if (!empty) {
+        while (i < end && !(at(i) === '<' && at(i + 1) === '/')) children.push(node());
+        expect('<');
+        expect('/');
+        if (name() !== tag) throw Error('Expected </' + tag + '>');
+        expect('>');
+      }
+      // Spaces between Rattle nodes are never emitted.
+      if (children.length > 1) {
+        for (const [j, child] of children.entries()) {
+          if (Array.isArray(child) && child.length === 2) children[j] = () => slice(...child);
+        }
+      }
+      if (empty && slice(opening - 2, opening) !== '/>') throw Error('Expected />');
+      return [tag, tokens[first].start, opening, tokens[i - 1].end, attrs, children];
+    }
+
+    const roots = [];
+    while (i < end) roots.push(node());
+    return async (indent) => {
+      if (!roots.length) return '';
+      const inner = indent + '  ';
+      let output = '';
+      for (const root of roots) {
+        output += newline + inner;
+        if (typeof root === 'function') output += await root(inner);
+        else if (root.length === 2) output += slice(...root);
+        else output += await html(root, slice, inner, newline);
+      }
+      return output + newline + indent;
+    };
+  }
+
+  async function rewrite(start, end, base) {
+    let cursor = tokens[start].start,
+      result = '',
+      depth = 0;
+    for (let i = start; i < end; i++) {
+      const token = tokens[i];
+      if (at(i) === 'macro_rules' && at(i + 1) === '!') {
+        i = tokens[i + 3].next - 1;
+        continue;
+      }
+      // Reindent only whitespace between tokens inside a multiline splice.
+      if (at(i) === '}') depth--;
+      const indent =
+        base === undefined ? padding(token.start) : base + '  '.repeat(Math.max(0, depth - 1));
+      if (base !== undefined && slice(cursor, token.start).includes('\n')) {
+        result += newline + indent;
+        cursor = token.start;
+      }
+      if (at(i) === '{') depth++;
+      const isHtml = at(i) === 'html' && at(i + 2) === '{';
+      const isSql = ['sql', 'one'].includes(at(i)) && at(i + 2) === '(';
+      if (at(i + 1) === '!' && (isHtml || isSql)) {
+        const close = tokens[i + 2].next - 1;
+        try {
+          result +=
+            slice(cursor, token.start) +
+            token.value +
+            (isHtml
+              ? '! {' + (await view(i + 3, close)(indent)) + '}'
+              : '!(' + (await sql(i + 3, close, indent)) + ')');
+        } catch (error) {
+          throw Error(
+            'line ' + source.slice(0, token.start).split('\n').length + ': ' + error.message,
+          );
+        }
+        i = close;
+        cursor = tokens[i].end;
+      } else if (base !== undefined) {
+        result += slice(cursor, token.end);
+        cursor = token.end;
+      }
+    }
+    return result + slice(cursor, tokens[end - 1].end);
+  }
+
+  if (!tokens.length) return source;
+  const output =
+    slice(0, tokens[0].start) + (await rewrite(0, tokens.length)) + slice(tokens.at(-1).end);
+  // Even a moved line comment must never absorb the next closing tag.
+  const after = lex(output);
+  if (
+    tokens.length !== after.length ||
+    tokens.some((t, i) => (statements.get(i) ?? t.value) !== after[i].value)
+  )
+    throw Error('Rattle formatter changed a token');
+  return output;
+}
+
+globalThis.formatFiles = async files => {
+  const changes = []
+  for (const [index, source] of files.entries()) {
+    try {
+      const result = await formatRattle(source, html, sqlLayout)
+      if (result !== source) changes.push({index, result})
+    } catch (e) {
+      return {index, error:e.message}
+    }
+  }
+  return {changes}
+}

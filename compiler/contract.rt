@@ -1,0 +1,364 @@
+#![dialect(Rust)]
+use crate::*;
+
+pub fn checked(name: &str) -> &str {
+    assert!(
+        !name.is_empty()
+            && name.bytes().enumerate().all(|(i, b)| b == b'_'
+                || b.is_ascii_alphabetic()
+                || (i > 0 && b.is_ascii_digit())),
+        "invalid identifier {name}"
+    );
+    name
+}
+pub fn title(s: &str) -> String {
+    let mut out = String::new();
+    for part in checked(s).split('_') {
+        if !part.is_empty() {
+            out.push_str(&part[..1].to_ascii_uppercase());
+            out.push_str(&part[1..]);
+        }
+    }
+    out
+}
+pub fn model(s: &str) -> String {
+    if !s.is_empty()
+        && s.bytes()
+            .enumerate()
+            .all(|(i, c)| c == b'_' || c.is_ascii_alphabetic() || (i > 0 && c.is_ascii_digit()))
+    {
+        return s.to_string();
+    }
+    let mut out = String::from("Model_");
+    for b in s.bytes() {
+        out.push_str(&format!("{b:02x}"));
+    }
+    out
+}
+
+impl Value {
+    pub fn copy(&self) -> Value {
+        parse(&self.encode()).unwrap()
+    }
+    pub fn at(&self, k: &str) -> &Value {
+        self.get(k).unwrap_or(&Value::Null)
+    }
+    pub fn s(&self, k: &str) -> &str {
+        self.at(k).text().unwrap_or("")
+    }
+    pub fn yes(&self, k: &str) -> bool {
+        matches!(self.get(k), Some(Value::Bool(true)))
+    }
+    pub fn has(&self, k: &str) -> bool {
+        self.get(k).is_some()
+    }
+    pub fn entries(&self) -> Vec<(&String, &Value)> {
+        let mut out = Vec::new();
+        if let Value::Map(map) = self {
+            for (k, v) in map {
+                out.push((k, v));
+            }
+        }
+        out
+    }
+    pub fn items(&self) -> &[Value] {
+        match self {
+            Value::List(xs) => xs.as_slice(),
+            _ => &[],
+        }
+    }
+    pub fn required(&self, k: &str) -> bool {
+        self.at("required")
+            .items()
+            .iter()
+            .any(|v| v.text() == Ok(k))
+    }
+    pub fn put(&mut self, k: &str, v: Value) {
+        if let Value::Map(obj) = self {
+            obj.insert(k.to_string(), v);
+        } else {
+            panic!("expected map");
+        }
+    }
+    pub fn map() -> Value {
+        Value::Map(Object::new())
+    }
+}
+
+fn pointer(s: &str) -> String {
+    let mut bytes = Vec::new();
+    let mut input = s.bytes();
+    while let Some(c) = input.next() {
+        if c != b'%' {
+            bytes.push(c);
+            continue;
+        }
+        let a = (input.next().unwrap() as char).to_digit(16).unwrap();
+        let b = (input.next().unwrap() as char).to_digit(16).unwrap();
+        bytes.push((16 * a + b) as u8);
+    }
+    String::from_utf8(bytes)
+        .unwrap()
+        .replace("~1", "/")
+        .replace("~0", "~")
+}
+pub struct Contract {
+    pub document: Value,
+    db: Value,
+    pub domains: Strings,
+}
+impl Contract {
+    pub fn new(document: Value, db: &mut Database) -> Self {
+        let mut columns = Value::map();
+        let rows=db.query("SELECT c.relname,a.attname,a.atttypid FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid WHERE c.relkind IN ('r','p') AND c.relnamespace=current_schema()::regnamespace AND a.attnum>0 AND NOT a.attisdropped",&[]).unwrap();
+        for row in rows {
+            let table = row[0].as_ref().unwrap();
+            let field = row[1].as_ref().unwrap();
+            let kind = match row[2].as_deref().unwrap() {
+                "16" => "boolean",
+                "20" | "23" => "integer",
+                "1009" => "array",
+                "25" | "1043" | "2950" | "1184" | "1082" => "string",
+                _ => continue,
+            };
+            let prefix = title(table.strip_suffix('s').unwrap_or(table));
+            let mut k = title(field);
+            if !k.starts_with(&prefix) {
+                k = format!("{prefix}{k}");
+            }
+            let mut spec = Value::map();
+            spec.put("type", Value::Text(kind.to_string()));
+            spec.put("origin", Value::Text(format!("{table}.{field}")));
+            if kind == "array" {
+                spec.put("items", parse(r#"{"type":"string"}"#).unwrap());
+            }
+            columns.put(&k, spec);
+        }
+        Self {
+            document,
+            db: columns,
+            domains: Strings::new(),
+        }
+    }
+    pub fn schemas(&self) -> &Value {
+        self.document.at("components").at("schemas")
+    }
+    fn resolve_at(&self, v: &Value, depth: u32) -> Value {
+        assert!(depth < 50, "cyclic OpenAPI reference");
+        let key = v.s("$ref");
+        if !v.has("$ref") {
+            return v.copy();
+        }
+        let mut dest =
+            if let Some(part) = key.strip_prefix("./Gen/Db.openapi.yaml#/components/schemas/") {
+                self.db
+                    .get(&pointer(part))
+                    .expect("unknown database column")
+            } else {
+                assert!(
+                    key.starts_with("#/components/"),
+                    "unsupported reference {key}"
+                );
+                let mut target = &self.document;
+                for k in key[2..].split('/') {
+                    target = target
+                        .get(&pointer(k))
+                        .unwrap_or_else(|| panic!("unresolved JSON pointer {key}"));
+                }
+                target
+            };
+        let mut answer = self.resolve_at(dest, depth + 1);
+        for (k, x) in v.entries() {
+            if k != "$ref" {
+                answer.put(k, x.copy());
+            }
+        }
+        answer
+    }
+    pub fn resolve(&self, v: &Value) -> Value {
+        self.resolve_at(v, 0)
+    }
+    pub fn schema(&self, v: &Value) -> Value {
+        self.expand(v, 0)
+    }
+    fn expand(&self, v: &Value, depth: u32) -> Value {
+        assert!(depth < 32, "recursive JSON schema");
+        let mut spec = self.resolve(v);
+        if spec.has("pattern") {
+            assert_eq!(
+                spec.s("pattern"),
+                "^[a-z0-9]+(-[a-z0-9]+)*$",
+                "unsupported pattern"
+            );
+        }
+        match spec.s("type") {
+            "object" => {
+                let mut fields = Value::map();
+                for (key, field) in spec.at("properties").object().unwrap() {
+                    fields.put(checked(key), self.expand(field, depth + 1));
+                }
+                spec.put("properties", fields);
+            }
+            "array" => {
+                let items = self.expand(spec.at("items"), depth + 1);
+                spec.put("items", items);
+            }
+            "integer" | "string" | "boolean" => {}
+            _ => panic!("unsupported schema {}", v.encode()),
+        }
+        spec
+    }
+    pub fn domain(&mut self, s: &Value) {
+        let origin = s.s("origin");
+        if !origin.is_empty() {
+            for (name, column) in self.db.entries() {
+                if column.s("origin") == origin {
+                    self.domains.insert(origin.to_string(), name.clone());
+                    return;
+                }
+            }
+            panic!("unknown domain");
+        }
+    }
+    pub fn ty(&self, raw: &Value) -> String {
+        let v = self.resolve(raw);
+        if let Some(name) = self.domains.get(v.s("origin")) {
+            return name.clone();
+        }
+        match v.s("type") {
+            "object" => model(&pointer(raw.s("$ref").rsplit('/').next().unwrap())),
+            "array" => format!("Vec<{}>", self.ty(v.at("items"))),
+            _ => base(&v).to_string(),
+        }
+    }
+    pub fn field(&self, obj: &Value, k: &str, raw: &Value) -> String {
+        let ty = self.ty(raw);
+        if obj.required(k) {
+            ty
+        } else {
+            format!("Option<{ty}>")
+        }
+    }
+    pub fn record(&self, name: &str, obj: &Value) -> String {
+        let mut fields = Vec::new();
+        for (key, raw) in obj.at("properties").entries() {
+            fields.push(format!("{}: {}", checked(key), self.field(obj, key, raw)));
+        }
+        format!(
+            "model! {{ pub struct {name} {{ {} }} }}\n",
+            fields.join(",")
+        )
+    }
+    pub fn models(&self, out: &mut String) {
+        for (_, domain) in &self.domains {
+            out.push_str(&format!(
+                "domain!({domain},{});\n",
+                base(self.db.at(domain))
+            ));
+        }
+        for (key, raw) in self.schemas().entries() {
+            let name = model(key);
+            let schema = self.schema(raw);
+            if raw.s("type") == "object" {
+                out.push_str(&self.record(&name, raw));
+            } else if !self.domains.values().any(|n| *n == name) {
+                out.push_str(&format!("pub type {name} = {};\n", self.ty(raw)));
+            }
+            out.push_str(&format!(
+                "reader!(pub fn read_json_{name} -> {name}, SCHEMA_{name} = {:?});\n",
+                schema.encode()
+            ));
+        }
+    }
+    pub fn public(&self) -> Value {
+        self.clean(&self.document)
+    }
+    pub fn clean(&self, v: &Value) -> Value {
+        if v.s("$ref").starts_with("./Gen/Db.openapi.yaml#") {
+            return self.clean(&self.resolve(v));
+        }
+        match v {
+            Value::Map(map) => {
+                let mut out = Value::map();
+                for (k, x) in map {
+                    if k != "origin" && k != "x-rwf-models" {
+                        out.put(k, self.clean(x));
+                    }
+                }
+                out
+            }
+            Value::List(xs) => {
+                let mut out = Vec::new();
+                for x in xs {
+                    out.push(self.clean(x));
+                }
+                Value::List(out)
+            }
+            _ => v.copy(),
+        }
+    }
+}
+
+fn base(spec: &Value) -> &'static str {
+    match spec.s("type") {
+        "string" => "String",
+        "integer" if spec.s("format") == "uint32" => "u32",
+        "integer" => "i32",
+        "boolean" => "bool",
+        _ => panic!("expected scalar"),
+    }
+}
+
+pub fn messages(data: &Value, out: &mut String) {
+    let default = data.s("default");
+    let locales = data.at("locales");
+    let names: Vec<&str> = locales.entries().iter().map(|(k, _)| k.as_str()).collect();
+    out.push_str(&format!(
+        "pub const DEFAULT_LOCALE:&str={default:?};pub const LOCALES:&[&str]=&{names:?};\n"
+    ));
+    let mut cases = String::new();
+    for (key, raw) in locales.at(default).entries() {
+        checked(key);
+        let integer = raw.text().unwrap().starts_with(".input");
+        let arg = if integer { ", value:i32" } else { "" };
+        out.push_str(&format!(
+            "pub fn msg_{key}(locale:&str{arg})->String {{ match locale {{\n"
+        ));
+        for (locale, map) in locales.entries() {
+            let t = map.at(key).text().unwrap();
+            let expr = if integer {
+                let (header, template) = t.split_once('\n').unwrap();
+                let param = header
+                    .strip_prefix(".input {$")
+                    .unwrap()
+                    .strip_suffix(" :integer}")
+                    .unwrap();
+                let body = template
+                    .strip_prefix("{{")
+                    .unwrap()
+                    .strip_suffix("}}")
+                    .unwrap();
+                format!("{body:?}.replace(\"{{\u{24}{param}}}\",&value.to_string())")
+            } else {
+                format!("{t:?}.to_string()")
+            };
+            out.push_str(&format!("{locale:?}=>{expr},"));
+        }
+        out.push_str(&format!(
+            "_=>msg_{key}({default:?}{}) }} }}\n",
+            if integer { ",value" } else { "" }
+        ));
+        let extra = if integer {
+            let k = if key == "too_short" {
+                "minLength"
+            } else {
+                "maxLength"
+            };
+            format!(",rule.get(\"{k}\").and_then(|v| v.integer().ok()).unwrap_or(0) as i32")
+        } else {
+            String::new()
+        };
+        cases.push_str(&format!("{key:?}=>msg_{key}(locale{extra}),"));
+    }
+    out.push_str(&format!("pub fn issue_message(locale:&str,code:&str,rule:&crate::json::Value)->String {{match code {{ {cases} _=>code.replace(\"_\",\" \") }} }}\n"));
+}

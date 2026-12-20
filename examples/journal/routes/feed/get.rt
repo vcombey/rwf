@@ -1,0 +1,10 @@
+#![dialect(Rust)]
+use crate::rwf::*;
+use crate::generated::*;
+
+pub fn action(ctx: Visitor, tag: Option<String>, feed: Option<String>, page: Option<i32>) -> Action<FeedResponse> {
+    let following = feed.is_some() && ctx.user.is_some();
+    crate::refresh::home(&ctx.user, following, &tag, false);
+    let posts = crate::components::feed(ctx.user, None, false, tag, following, page)?;
+    Ok(FeedResponse::Status200(posts))
+}

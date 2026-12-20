@@ -1,0 +1,22 @@
+#![dialect(Rust)]
+use crate::rwf::*;
+use crate::generated::*;
+use crate::components::*;
+
+pub fn action(ctx: Context, form: LoginView) -> Action<AccountResponse> {
+    let locale = &ctx.locale;
+    Ok(AccountResponse::Status200(html! {
+      <head><title>{msg_sign_in(locale)}</title></head>
+      <section data-rwf-page="" class="mx-auto grid w-full max-w-sm gap-4">
+        <h1 class="text-3xl font-semibold">{msg_sign_in(locale)}</h1>
+        <p><a href={url!(/register)}>{msg_create_account(locale)}</a></p>
+        <form method="post" action={url!(/login)} data-rwf-form-error="journal-form-error">
+          <section class="grid gap-4">
+            @{account_field("login","email",&msg_email_label(locale),&form.email.unwrap_or_default(),url!(/login))}
+            @{password("login",locale)}
+            @{submit(&msg_sign_in(locale))}
+          </section>
+        </form>
+      </section>
+    }))
+}

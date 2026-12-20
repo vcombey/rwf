@@ -1,0 +1,126 @@
+#![dialect(Rust)]
+
+// JSON-RPC is decoded here. The host can only re-enter a selected HTTP route,
+// with the original session and CSRF header. It never interprets arguments.
+use crate::rwf::{Encode, Read, line, quote, reply, segment};
+use crate::json::{Value, Object, parse};
+use crate::wire::frame;
+
+const PROTOCOL: &str = "2025-06-18";
+
+pub struct Tool {
+    pub name: &'static str,
+    pub method: &'static str,
+    pub path: &'static str,
+    pub media: &'static str,
+    pub descriptor: &'static str,
+}
+
+fn send(status: u32, id: &str, key: &str, value: &str) {
+    reply(status,"json",format!("{{\"jsonrpc\":\"2.0\",\"id\":{id},\"{key}\":{value}}}"));
+}
+fn error(status: u32, id: &str, code: i32, message: &str) {
+    send(status,id,"error",&format!("{{\"code\":{code},\"message\":{}}}",quote(message)));
+}
+fn scalar(v: &Value) -> Option<String> {
+    match v {
+        Value::Text(s) => Some(s.clone()),
+        Value::Number(_) | Value::Bool(_) => Some(v.encode()),
+        _ => None,
+    }
+}
+fn pair(k: &str, v: &Value) -> Option<String> {
+    Some(format!("{}={}",segment(k),segment(&scalar(v)?)))
+}
+
+fn request(tool: &Tool, args: &Object) -> Option<(String,String)> {
+    let descriptor = parse(tool.descriptor).ok()?;
+    let schema = descriptor.get("inputSchema")?;
+    let props = schema.get("properties")?;
+    for k in schema.get("required")?.list().ok()? {
+        if !args.contains_key(k.text().ok()?) { return None; }
+    }
+    let mut path = tool.path.to_string();
+    let mut query = Vec::new();
+    let mut body = String::new();
+    for (key,value) in args {
+        props.get(key)?;
+        let slot = format!("{{{key}}}");
+        if key == "body" && !tool.media.is_empty() {
+            let fields = value.object().ok()?;
+            if fields.contains_key("_csrf") { return None; }
+            if tool.media == "application/json" {
+                body = value.encode();
+            } else {
+                let mut form = Vec::new();
+                for (k,v) in fields {
+                    if let Value::List(items) = v {
+                        for item in items { form.push(pair(k,item)?); }
+                    } else { form.push(pair(k,v)?); }
+                }
+                body = form.join("&");
+            }
+        } else if path.contains(&slot) {
+            path = path.replace(&slot,&segment(&scalar(value)?));
+        } else { query.push(pair(key,value)?); }
+    }
+    if !query.is_empty() { path.push('?'); path.push_str(&query.join("&")); }
+    Some((path,body))
+}
+
+pub fn dispatch(tools: Vec<Tool>, server: &str) {
+    let origin = bool::read();
+    let json = bool::read();
+    let accepts = bool::read();
+    let protocol = line();
+    let body = line();
+    if origin { return error(403,"null",-32600,"Origin is not allowed"); }
+    if !json { return error(415,"null",-32600,"Expected application/json"); }
+    if !accepts { return error(406,"null",-32600,"Expected Accept for application/json"); }
+    if protocol != PROTOCOL { return error(400,"null",-32600,"Unsupported MCP protocol version"); }
+    let Ok(rpc) = parse(&body) else { return error(400,"null",-32700,"Parse error"); };
+    let text = |k: &str| rpc.get(k).and_then(|v| v.text().ok());
+    if text("jsonrpc") != Some("2.0") || text("method").is_none() {
+        return error(400,"null",-32600,"Invalid request");
+    }
+    let Some(ident) = rpc.get("id") else { return reply(202,"empty",String::new()); };
+    if !matches!(ident, Value::Text(_) | Value::Number(_)) {
+        return error(400,"null",-32600,"Invalid id");
+    }
+    let id = ident.encode();
+    match text("method").unwrap() {
+        "initialize" => send(200,&id,"result",&format!(
+            "{{\"protocolVersion\":\"{PROTOCOL}\",\"capabilities\":{{\"tools\":{{}}}},\"serverInfo\":{server}}}"
+        )),
+        "tools/list" => {
+            let mut list = Vec::new();
+            for tool in &tools { list.push(tool.descriptor); }
+            send(200,&id,"result",&format!("{{\"tools\":[{}]}}",list.join(",")));
+        }
+        "tools/call" => {
+            let params = rpc.get("params");
+            let name = params.and_then(|p| p.get("name")).and_then(|v| v.text().ok());
+            let Some(tool) = tools.iter().find(|t| Some(t.name) == name) else {
+                return error(200,&id,-32602,"Unknown tool");
+            };
+            let empty = Value::Map(Object::new());
+            let args = params.and_then(|p| p.get("arguments")).unwrap_or(&empty);
+            let Some((path,body)) = args.object().ok().and_then(|a| request(tool,a)) else {
+                return error(200,&id,-32602,"Invalid arguments");
+            };
+            crate::channel::emit(format!("CALL\t{}\t{}\t{}\t{}\t{}",tool.name,tool.method,frame(&path),tool.media,frame(&body)));
+            let success = bool::read();
+            let json_response = bool::read();
+            let data = line();
+            let mut result = format!("{{\"content\":[{{\"type\":\"text\",\"text\":{}}}]",quote(&data));
+            if !success { result.push_str(",\"isError\":true"); }
+            else if json_response && matches!(parse(&data),Ok(Value::Map(_))) {
+                result.push_str(",\"structuredContent\":");
+                result.push_str(&data);
+            }
+            result.push('}');
+            send(200,&id,"result",&result);
+        }
+        _ => error(200,&id,-32601,"Method not found"),
+    }
+}

@@ -1,0 +1,29 @@
+#![dialect(Rust)]
+
+use super::rwf::{article_url, CommentId, DeleteResponse, Format, Request, SignedIn, Slug, Writer};
+
+// GET /article/{slug}
+pub fn article<F: Format>(db: &mut Request<F>, slug: &Slug) -> Option<F::Body> {
+    let post = sql!(db, article(slug), "SELECT title, body FROM articles WHERE slug = $1")?;
+    Some(db.respond(post, |page, post| {
+        let comments = sql!(page, comments(slug),
+            "SELECT c.body FROM article_comments c JOIN articles a ON a.id = c.article_id
+             WHERE a.slug = $1 ORDER BY c.id DESC");
+        html! {
+            <article>
+                <h1><a href={article_url(slug)} hx-boost={true}>{post.title}</a></h1>
+                <p>{post.body}</p>
+                <ul>
+                    for comment in comments { <li>{comment}</li> }
+                </ul>
+            </article>
+        }
+    }))
+}
+
+// DELETE /article/{slug}/comments/{comment}
+pub fn delete(db: &mut impl Writer, user: &SignedIn, slug: &Slug, comment: CommentId) -> DeleteResponse {
+    sql!(db, delete_comment(comment, user, slug),
+        "DELETE FROM article_comments WHERE id = $1 AND author_id = $2
+         AND article_id = (SELECT id FROM articles WHERE slug = $3) RETURNING id")
+}

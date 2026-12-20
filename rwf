@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+set -euo pipefail
+launcher=$0
+while [[ -L $launcher ]]; do
+    target=$(readlink "$launcher")
+    if [[ $target == /* ]]; then launcher=$target; else launcher=$(dirname "$launcher")/$target; fi
+done
+root=$(cd "$(dirname "$launcher")" && pwd -P)
+journal=$root/examples/journal
+fail() { echo "$*" >&2; exit 1; }
+usage='rwf new|generate|build --out DIR | check | dev [--port PORT] | install-refresh | fmt [--check] [paths...]  [--app DIR]'
+mode=${1:-help}
+case $mode in
+    help|-h|--help) echo "$usage"; exit ;;
+    new|generate|build|check|dev|install-refresh|fmt|format) shift ;;
+    *) fail "$usage" ;;
+esac
+app= out= port=8000
+paths=()
+while (( $# )); do
+    case $1 in
+        --app|--out|--port)
+            [[ -n ${2:-} ]] || fail "$usage"
+            case $1 in --app) app=$2 ;; --out) out=$2 ;; --port) port=$2 ;; esac
+            shift 2 ;;
+        *) paths+=("$1"); shift ;;
+    esac
+done
+if [[ -z $app ]]; then
+    app=$(pwd -P)
+    while [[ $app != / && ! -f $app/routes/get.rt ]]; do app=$(dirname "$app"); done
+    if [[ $app == / ]]; then app=$journal; fi
+else
+    app=$(cd "$app" && pwd -P)
+fi
+if [[ $mode == fmt || $mode == format ]]; then
+    exec bash "$root/tools/format.sh" "$app" ${paths[@]+"${paths[@]}"}
+fi
+(( ${#paths[@]} == 0 )) || fail "$usage"
+contract=$app
+case $mode in
+    new|build|generate)
+        [[ -n $out && ! -e $out && ! -L $out ]] || fail '--out must name a new directory'
+        mkdir -p "$(dirname "$out")"
+        out=$(cd "$(dirname "$out")" && pwd -P)/$(basename "$out")
+        if [[ $mode == new ]]; then
+            mkdir "$out"
+            cp -R "$root/starter/." "$out/"
+            exit
+        fi ;;
+esac
+
+# Only the isolated loopback database is supported by the Rattle driver.
+decode() {
+    local text=$1
+    [[ $text != *\\* && $text != *%00* && ! ${text//%[0-9a-fA-F][0-9a-fA-F]/} =~ % ]] || fail 'Invalid database URL encoding'
+    printf '%b' "${text//%/\\x}"
+}
+if [[ -n ${DATABASE_URL:-} ]]; then
+    pattern='^postgres(ql)?://(([^@:/?#]+)@)?(localhost|127[.]0[.]0[.]1)(:([0-9]+))?/([^/?#]+)$'
+    [[ $DATABASE_URL =~ $pattern ]] || fail 'Expected a local PostgreSQL URL without password or options'
+    PGUSER=${BASH_REMATCH[3]:-journal} PGPORT=${BASH_REMATCH[6]:-5432} PGDATABASE=${BASH_REMATCH[7]} PGHOST=127.0.0.1
+    PGUSER=$(decode "$PGUSER")
+    PGDATABASE=$(decode "$PGDATABASE")
+fi
+case ${PGHOST-127.0.0.1} in localhost|127.0.0.1) ;; *) fail 'Loopback PostgreSQL required' ;; esac
+export PGHOST=127.0.0.1 PGPORT=${PGPORT-5432} PGUSER=${PGUSER-journal} PGDATABASE=${PGDATABASE-journal}
+[[ -n $PGUSER && -n $PGDATABASE && $PGDATABASE != *[=/]* ]] || fail 'Invalid local database or user'
+valid_port() { [[ $1 =~ ^[0-9]{1,5}$ ]] && (( 10#$1 >= 1 && 10#$1 <= 65535 )); }
+valid_port "$PGPORT" || fail 'Invalid database port'
+if [[ $mode == install-refresh ]]; then
+    [[ $app == "$journal" ]] || fail 'Only Journal defines refresh triggers'
+    exec psql -X -v ON_ERROR_STOP=1 -1 -f "$app/refresh.sql"
+fi
+[[ -n ${RATTLE_ROOT:-} ]] || fail 'Set RATTLE_ROOT to the Rattle Bazel workspace on Linux x86-64'
+build() { bash "$root/tools/build.sh" "$mode" "$app" "$contract" "$1"; }
+if [[ $mode == check ]]; then build ''; exit; fi
+if [[ $mode != dev ]]; then
+    tmp=$(mktemp -d "$(dirname "$out")/.rwf-XXXXXXXX")
+    trap 'rm -r "$tmp"' EXIT
+    build "$tmp/out"
+    [[ ! -e $out && ! -L $out ]] || fail 'Output already exists'
+    mv "$tmp/out" "$out"
+    exit
+fi
+
+valid_port "$port" || fail 'Invalid port'
+snapshot() {
+    (
+        find "$app" "$root"/{src,host,compiler,native} -name '*.rt' -type f -print
+        printf '%s\n' "$root/host/modules.txt" "$contract/openapi.yaml"
+        if [[ -f $contract/messages.mf2.json ]]; then echo "$contract/messages.mf2.json"; fi
+    ) | LC_ALL=C sort | while IFS= read -r path; do
+        printf '%s\0' "$path"
+        openssl dgst -sha256 -binary <"$path" || exit 1
+    done | openssl dgst -sha256
+}
+active= last=
+stop() {
+    if [[ -n $active ]]; then
+        kill "$active" 2>/dev/null || :
+        wait "$active" || :
+        active=
+    fi
+}
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/rwf-XXXXXXXX")
+trap 'stop; rm -r "$tmp"' EXIT
+trap 'exit 0' INT TERM
+while :; do
+    if ! digest=$(snapshot); then
+        [[ -n $active ]] || fail 'Cannot read project'
+    elif [[ $digest != "$last" ]]; then
+        last=$digest
+        if build "$tmp/next"; then
+            if [[ $(snapshot) == "$digest" ]]; then
+                stop
+                if [[ -d $tmp/current ]]; then rm -r "$tmp/current"; fi
+                mv "$tmp/next" "$tmp/current"
+                (cd "$tmp/current" && exec ./journal --serve "$port") &
+                active=$!
+                echo "RWF http://127.0.0.1:$port"
+            fi
+        elif [[ -z $active ]]; then exit 1
+        fi
+        if [[ -d $tmp/next ]]; then rm -r "$tmp/next"; fi
+    fi
+    sleep 0.5
+    if [[ -n $active ]]; then kill -0 "$active" 2>/dev/null || fail 'Journal exited'; fi
+done

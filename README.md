@@ -1,0 +1,78 @@
+# RWF · Rattle Web Framework
+
+Build a full-stack web application in [Rattle](https://github.com/anthropics/rattle). Keep HTML, SQL and typed URLs next to the action that uses them.
+
+[Website and demos](https://vcombey.github.io/rwf/) · [Guide](https://vcombey.github.io/rwf/guide/) · [Guide en français](https://vcombey.github.io/rwf/fr/guide/) · [Source explorer](https://vcombey.github.io/rwf/code/)
+
+[![RWF website](site/preview.png)](https://vcombey.github.io/rwf/)
+
+> Experimental preview for isolated Linux x86-64 environments. Keep the application and database on loopback. Do not deploy this preview to production.
+
+## One route, two responses
+
+In [the starter](starter/routes/hello/_name/get.rt), a browser gets an HTML greeting and an API client gets the same name in JSON. The [OpenAPI contract](starter/openapi.yaml) defines the operation, path parameter and response.
+
+```rust
+pub fn action<F: Format<Greeting>>(_config: Config, name: String) -> Action<HelloResponse<F>> {
+    let body = F::respond(Greeting { name }, |g| {
+        Ok(html! {
+          <h1>
+            {"Hello, "}
+            {g.name}
+            {"!"}
+          </h1>
+        })
+    })?;
+    Ok(HelloResponse::Status200(body))
+}
+```
+
+- **Typed SQL** checks statements against PostgreSQL during generation. [Search articles](examples/journal/routes/articles/query.rt) with optional filters.
+- **HTML and HTMX** share actions, typed links and validation. [Post a comment](examples/journal/routes/article/_slug/comments/get.rt) without losing your place.
+- **Auto Refresh** uses PostgreSQL notifications and WebSockets. [Choose which changes a page watches](examples/journal/refresh.rt) by table or key.
+- **Translations** come from [a MessageFormat 2 catalog](examples/journal/messages.mf2.json). [Login](examples/journal/routes/login/post.rt) uses the request locale for errors.
+- **Dependent types** let you state a property of a function. The [deletion example](examples/verified-delete/src/policy.rt) checks how a supplied row count maps to an HTTP status. This property does not verify the database, the supplied count or the entire application.
+
+## Start a project
+
+```sh
+git clone https://github.com/vcombey/rwf.git
+cd rwf
+export PATH="$PWD:$PATH"
+rwf new --out ../hello
+cd ../hello
+```
+
+Creating the starter requires Bash. To run it, prepare a writable [Rattle workspace at 3237c14](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle) with its compiler and Bazel. Install jq, either yaml2json (Haskell yaml) or Mike Farah’s yq v4, curl, tar and OpenSSL. The formatter also uses Chrome or Chromium. Set `CHROMIUM` to its executable if needed.
+
+Even the starter needs a PostgreSQL connection for generation. Use a disposable local instance with a dedicated role and database. The driver supports local connections without a password or TLS. Leave authentication on existing instances unchanged.
+
+```sh
+export RATTLE_ROOT=/opt/rattle/rattle
+export PGHOST=127.0.0.1 PGPORT=5432 PGUSER=journal PGDATABASE=journal
+rwf fmt --check
+rwf dev --port 8000
+```
+
+Visit [the greeting](http://127.0.0.1:8000/hello/Ada) and edit `routes/hello/_name/get.rt`. The development server keeps the last verified build available during a rebuild. A failed check leaves it running.
+
+## Commands
+
+| Command | Result |
+| --- | --- |
+| `rwf fmt` | Format embedded HTML and SQL in place. Add `--check` to keep files unchanged. |
+| `rwf generate --out ../modules` | Verify the generator and emit Rattle modules, OpenAPI JSON and a source map. |
+| `rwf check` | Verify both generator and application with Bazel. |
+| `rwf build --out ../app` | Package the checked executable, contract and browser assets. |
+| `rwf dev` | Watch sources and serve verified builds on loopback. |
+
+Use a fresh output directory for each build. Pass `--app DIR` to choose an application explicitly. From the repository root, the default is [Journal](examples/journal/README.md).
+
+## Development
+
+- [compiler](compiler) generates the routing, bindings and types. [src](src), [host](host) and [native](native) implement the framework, HTTP server and PostgreSQL protocol in Rattle.
+- [browser](browser) contains browser modules. Downloads are [pinned by checksum](tools/archives.json).
+- Run `bash tests/cli.sh` and `bash tests/formatting.sh` for the launcher and formatter. See [Journal](examples/journal/README.md) for database and browser tests.
+- Build the bilingual site with `bash site/build.sh`, then run `bash site/check.sh`. The default path is `/rwf/`. Set `PAGES_BASE_PATH=''` for a root deployment. The site reads examples directly from the source tree.
+
+[MIT license](LICENSE) · [Space Grotesk](site/assets/space-grotesk.OFL.txt) · [Instrument Serif](site/assets/instrument-serif.OFL.txt)

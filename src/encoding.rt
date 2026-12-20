@@ -1,0 +1,34 @@
+#![dialect(Rust)]
+use std::fmt::Write;
+
+pub trait Encode { fn encode(&self) -> String; }
+pub fn quote(s: &str) -> String {
+    let mut out = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\0'..='\u{1f}' => write!(&mut out, "\\u{:04x}", c as u32).unwrap(),
+            _ => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+impl Encode for String { fn encode(&self) -> String { quote(self) } }
+impl Encode for bool { fn encode(&self) -> String { self.to_string() } }
+impl Encode for i32 { fn encode(&self) -> String { self.to_string() } }
+impl Encode for u32 { fn encode(&self) -> String { self.to_string() } }
+impl Encode for i64 { fn encode(&self) -> String { self.to_string() } }
+impl<T: Encode> Encode for Vec<T> {
+    fn encode(&self) -> String {
+        let mut items = Vec::new();
+        for item in self { items.push(item.encode()); }
+        format!("[{}]", items.join(","))
+    }
+}
+impl<T: Encode> Encode for Option<T> {
+    fn encode(&self) -> String {
+        match self { Some(v) => v.encode(), None => String::from("null") }
+    }
+}

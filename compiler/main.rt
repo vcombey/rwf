@@ -1,0 +1,89 @@
+#![dialect(Rust)]
+mod contract;
+mod encoding;
+mod json;
+mod postgres;
+mod routes;
+mod sqlgen;
+
+use contract::*;
+use encoding::{quote, Encode};
+use json::{parse, Object, Value};
+use postgres::Database;
+use std::collections::BTreeMap;
+use std::fs;
+
+type Strings = BTreeMap<String, String>;
+fn load(path: &str) -> Value {
+    parse(&fs::read_to_string(path).unwrap()).unwrap()
+}
+fn write(name: &str, data: &str) {
+    fs::write(name, data.as_bytes()).unwrap();
+}
+fn main() {
+    let source = load("source.json");
+    let mut db = postgres::open().expect("RWF PostgreSQL connection");
+    let mut contract = Contract::new(load("openapi.input.json"), &mut db);
+    let mut code = String::from("#![dialect(Rust)]\nuse crate::rwf::*;\n");
+    let mut modules = String::new();
+    let mut files = Strings::new();
+    let mut statements = Strings::new();
+    let mut routes = routes::discover(&contract, &source);
+    for route in &routes {
+        for p in &route.params {
+            if p.kind == "path" {
+                contract.domain(&p.schema);
+            }
+        }
+    }
+    contract.models(&mut code);
+    let mut index = 0;
+    for (path, text) in source.object().unwrap() {
+        let src = text.text().unwrap();
+        assert!(
+            src.starts_with("#![dialect(Rust)]"),
+            "missing dialect in {path}"
+        );
+        let mut name = format!("source_{index}");
+        if !path.contains('/') {
+            name = checked(path.strip_suffix(".rt").unwrap()).to_string();
+        }
+        for r in &mut routes {
+            if r.file == *path {
+                name = format!("route_{}", r.name);
+            }
+        }
+        let filename = format!("{name}.rt");
+        sqlgen::scan(&mut db, &contract, src, path, &mut statements, &mut code);
+        write(&filename, src);
+        modules.push_str(&format!("mod {name};\n"));
+        files.insert(path.clone(), name);
+        index += 1;
+    }
+    code.push_str(
+        "pub fn statement(key:&str)->Option<(&'static str,&'static str)> { match key {\n",
+    );
+    for (k, v) in &statements {
+        code.push_str(&format!("\"{k}\" => Some({v}),\n"));
+    }
+    code.push_str("_=>None } }\n");
+    contract::messages(&load("messages.input.json"), &mut code);
+    let paths = routes::emit(&contract, &routes, &source, &files, &mut code);
+    write("generated.rt", &code);
+    let main = format!(
+        "#![dialect(Rust)]\n{paths}\n{}\n{modules}\nfn main() {{ host::main(); }}\n",
+        fs::read_to_string("modules.txt").unwrap()
+    );
+    write("main.rt", &main);
+    write("openapi.json", &contract.public().encode());
+    let mut origins = Object::new();
+    for (path, module) in files {
+        origins.insert(format!("{module}.rt"), Value::Text(path));
+    }
+    write("sources.json", &Value::Map(origins).encode());
+    println!(
+        "RWF: {} routes, {} statements",
+        routes.len(),
+        statements.len()
+    );
+}

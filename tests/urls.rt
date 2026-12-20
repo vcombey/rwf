@@ -1,0 +1,11 @@
+fn main() {
+    let slug = generated::read_json_ArticleSlug(r#""a/b ?#é%""#).unwrap();
+    let comment = generated::read_json_CommentId("42").unwrap();
+    let tag = String::from("a&b=é /?#%");
+    let feed: Option<String> = None;
+    let page = 2;
+    println!("{}", url!(/article/{slug}/comments/{comment}).0);
+    println!("{}", url!(/?{tag}&{feed}&{page}).0);
+    println!("{}", url!(/?{feed}).0);
+    println!("{}", url!(/?feed={"following"}).0);
+}

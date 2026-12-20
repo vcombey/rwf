@@ -1,0 +1,354 @@
+#![dialect(Rust)]
+
+use crate::host::*;
+use crate::{crypto, http, postgres};
+use std::collections::BTreeMap;
+use std::io::{Read, Write};
+use std::net::TcpStream;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+struct Page {
+    url: String,
+    locale: String,
+    owner: String,
+    start: Instant,
+    fragment: bool,
+    keys: Vec<(String, String)>,
+}
+static PAGES: Mutex<Vec<(String, Page)>> = Mutex::new(Vec::new());
+
+fn owner(h: &Map) -> String {
+    for name in ["rwf_session", "rwf_live"] {
+        let v = cookie(h, name);
+        if !v.is_empty() {
+            return crypto::digest(&format!("{name}={v}"));
+        }
+    }
+    String::new()
+}
+fn mark(html: &str, key: &str, frag: bool) -> String {
+    let stamp = crypto::digest(html);
+    let attrs = format!("data-rwf-subscription=\"{key}\" data-rwf-snapshot=\"{stamp}\"");
+    if frag {
+        return html.replacen(' ', &format!(" data-rwf-refresh=\"outer\" {attrs} "), 1);
+    }
+    let mut result = html.to_string();
+    if let Some(i) = html.find("<body") {
+        if let Some(j) = html[i..].find('>') {
+            result.insert_str(
+                i + j + 1,
+                &format!("<meta name=\"rwf-auto-refresh\" {attrs}>"),
+            );
+        }
+    }
+    result
+}
+pub fn capture(req: &http::Request, r: &mut Response) {
+    if r.watches.is_empty() || r.status != 200 || get(&r.headers, "Content-Type") != "text/html" {
+        return;
+    }
+    let frag = !r.body.contains("<head>");
+    if frag
+        && (get(&req.h, "hx-request") != "true"
+            || !r.body.split('>').next().unwrap().contains(" id=\""))
+    {
+        return;
+    }
+    let mut who = owner(&req.h);
+    if let Some(cookie) = r.headers.get("Set-Cookie") {
+        who = crypto::digest(cookie.split(';').next().unwrap());
+    }
+    if who.is_empty() {
+        let token = format!("rwf_live={}", crypto::token(32));
+        who = crypto::digest(&token);
+        r.header(
+            "Set-Cookie",
+            &format!("{token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400"),
+        );
+    }
+    let key = crypto::token(32);
+    let page = Page {
+        url: req.url.clone(),
+        locale: get(&req.h, "accept-language").to_string(),
+        owner: who,
+        start: Instant::now(),
+        fragment: frag,
+        keys: std::mem::take(&mut r.watches),
+    };
+    r.body = mark(&r.body, &key, frag);
+    r.header("Cache-Control", "private, no-store");
+    let mut pages = PAGES.lock().unwrap();
+    pages.retain(|(_, p)| p.start.elapsed().as_secs() < 900);
+    if pages.len() >= 4096 {
+        pages.remove(0);
+    }
+    pages.push((key, page));
+}
+fn relevant(keys: &[(String, String)], changes: &[String]) -> bool {
+    for notice in changes {
+        let (table, projection) = notice.split_once('\n').unwrap_or((notice, ""));
+        for (t, k) in keys {
+            if t == table
+                && (projection.is_empty() || k == "*" || projection.split('\n').any(|v| v == k))
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+fn replay(
+    h: &Map,
+    key: &str,
+    stamp: &str,
+    changes: Option<&[String]>,
+) -> Result<Option<(String, String)>, &'static str> {
+    let who = owner(h);
+    let (url, locale, frag, refresh) = {
+        let pages = PAGES.lock().unwrap();
+        let Some((_, page)) = pages.iter().find(|(k, _)| k == key) else {
+            return Err("expired");
+        };
+        if page.start.elapsed().as_secs() >= 900 {
+            return Err("expired");
+        }
+        if who.is_empty() {
+            return Err("auth");
+        }
+        if !crypto::equal(&who, &page.owner) {
+            return Err("expired");
+        }
+        (
+            page.url.clone(),
+            page.locale.clone(),
+            page.fragment,
+            changes.map(|c| relevant(&page.keys, c)).unwrap_or(true),
+        )
+    };
+    let token = cookie(h, "rwf_session");
+    if !token.is_empty() && session(token).map_err(|_| "retry")?.is_none() {
+        return Err("auth");
+    }
+    if !refresh {
+        return Ok(None);
+    }
+    let mut headers = Map::new();
+    headers.insert("cookie".to_string(), get(h, "cookie").to_string());
+    headers.insert("accept-language".to_string(), locale);
+    if frag {
+        headers.insert("hx-request".to_string(), "true".to_string());
+    }
+    let r = dispatch("GET", &url, &headers, "", &Map::new(), "");
+    if r.status == 404 {
+        return Err("gone");
+    }
+    if matches!(r.status, 303 | 401 | 403) || r.headers.contains_key("Set-Cookie") {
+        return Err("auth");
+    }
+    if r.status != 200 {
+        return Err("retry");
+    }
+    let hash = crypto::digest(&r.body);
+    let mut pages = PAGES.lock().unwrap();
+    if let Some((_, p)) = pages.iter_mut().find(|(k, _)| k == key) {
+        p.keys = r.watches;
+    }
+    drop(pages);
+    if hash == stamp {
+        return Ok(None);
+    }
+    Ok(Some((hash, mark(&r.body, key, frag))))
+}
+
+fn frame(op: u8, data: &[u8]) -> Vec<u8> {
+    let mut out = vec![128 | op];
+    let n = data.len();
+    if n < 126 {
+        out.push(n as u8);
+    } else if n <= 65535 {
+        out.push(126);
+        out.extend_from_slice(&(n as u16).to_be_bytes());
+    } else {
+        out.push(127);
+        out.extend_from_slice(&(n as u64).to_be_bytes());
+    }
+    out.extend_from_slice(data);
+    out
+}
+fn receive(reader: &mut impl Read) -> Option<(u8, Vec<u8>)> {
+    let mut head = [0u8; 2];
+    reader.read_exact(&mut head).ok()?;
+    if head[0] & 240 != 128 || head[1] & 128 == 0 {
+        return None;
+    }
+    let mut len = (head[1] & 127) as usize;
+    if len == 127 || (len == 126 && head[0] & 15 != 1) {
+        return None;
+    }
+    if len == 126 {
+        let mut size = [0; 2];
+        reader.read_exact(&mut size).ok()?;
+        len = u16::from_be_bytes(size) as usize;
+        if len < 126 {
+            return None;
+        }
+    }
+    if len > 256 {
+        return None;
+    }
+    let mut mask = [0; 4];
+    reader.read_exact(&mut mask).ok()?;
+    let mut data = vec![0; len];
+    reader.read_exact(&mut data).ok()?;
+    for i in 0..len {
+        data[i] ^= mask[i % 4];
+    }
+    Some((head[0] & 15, data))
+}
+type Subs = BTreeMap<String, (String, String)>;
+fn subscribe(text: &str, subs: &mut Subs) -> Result<Option<String>, ()> {
+    let valid =
+        |id: &str| !id.is_empty() && id.len() <= 16 && id.bytes().all(|b| b.is_ascii_digit());
+    let digest = |s: &str| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit());
+    if let Some(id) = text.strip_prefix('-') {
+        if !valid(id) {
+            return Err(());
+        }
+        subs.remove(id);
+        return Ok(None);
+    }
+    let parts: Vec<&str> = text.strip_prefix('+').ok_or(())?.split('\n').collect();
+    if parts.len() != 3
+        || !valid(parts[0])
+        || !digest(parts[1])
+        || !(parts[2] == "-" || digest(parts[2]))
+        || subs.len() >= 256
+    {
+        return Err(());
+    }
+    subs.insert(
+        parts[0].to_string(),
+        (parts[1].to_string(), parts[2].to_string()),
+    );
+    Ok(Some(parts[0].to_string()))
+}
+fn send(
+    h: &Map,
+    subs: &mut Subs,
+    id: &str,
+    changes: Option<&[String]>,
+    out: &mut impl Write,
+) -> bool {
+    let Some((key, stamp)) = subs.get(id).cloned() else {
+        return true;
+    };
+    let text = match replay(h, &key, &stamp, changes) {
+        Ok(None) => return true,
+        Ok(Some((next, html))) => {
+            subs.insert(id.to_string(), (key, next.clone()));
+            format!("{id}\n{next}\n{html}")
+        }
+        Err(code) => {
+            subs.remove(id);
+            format!("{id}\n{code}\n")
+        }
+    };
+    out.write_all(&frame(1, text.as_bytes())).is_ok()
+}
+pub fn socket(req: http::Request, mut stream: TcpStream) {
+    let h = &req.h;
+    let host = get(h, "host");
+    let key = get(h, "sec-websocket-key");
+    if req.method != "GET"
+        || !matches!(host.split(':').next(), Some("localhost" | "127.0.0.1"))
+        || get(h, "origin") != format!("http://{host}")
+        || !get(h, "upgrade").eq_ignore_ascii_case("websocket")
+        || !get(h, "connection")
+            .split(',')
+            .any(|s| s.trim().eq_ignore_ascii_case("upgrade"))
+        || get(h, "sec-websocket-version") != "13"
+        || key.len() != 24
+        || !get(h, "sec-websocket-protocol")
+            .split(',')
+            .any(|v| v.trim() == "rwf3")
+    {
+        http::write(&mut stream, Response::new(403), false, None);
+        return;
+    }
+    let Ok(mut db) = postgres::open() else {
+        return;
+    };
+    if db.query("LISTEN rwf_rattle", &[]).is_err() {
+        return;
+    }
+    let response=format!("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Protocol: rwf3\r\nSec-WebSocket-Accept: {}\r\n\r\n",crypto::accept(key));
+    if stream.write_all(response.as_bytes()).is_err() {
+        return;
+    }
+    let mut subs = Subs::new();
+    let mut last = Instant::now();
+    loop {
+        if stream
+            .set_read_timeout(Some(Duration::from_millis(150)))
+            .is_err()
+        {
+            break;
+        }
+        match stream.peek(&mut [0u8; 1]) {
+            Ok(0) => break,
+            Ok(_) => {
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+                let Some((op, data)) = receive(&mut stream) else {
+                    break;
+                };
+                match op {
+                    8 => {
+                        let _ = stream.write_all(&frame(8, &[]));
+                        return;
+                    }
+                    9 => {
+                        if stream.write_all(&frame(10, &data)).is_err() {
+                            break;
+                        }
+                    }
+                    10 => {}
+                    1 => {
+                        let Ok(text) = String::from_utf8(data) else {
+                            break;
+                        };
+                        match subscribe(&text, &mut subs) {
+                            Err(()) => break,
+                            Ok(None) => {}
+                            Ok(Some(id)) => {
+                                if !send(h, &mut subs, &id, None, &mut stream) {
+                                    return;
+                                }
+                            }
+                        }
+                    }
+                    _ => break,
+                }
+            }
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) => {}
+            Err(_) => return,
+        }
+        let Ok(changes) = db.pending() else {
+            return;
+        };
+        if !changes.is_empty() || last.elapsed().as_secs() >= 30 {
+            let ids: Vec<String> = subs.keys().cloned().collect();
+            for id in ids {
+                if !send(h, &mut subs, &id, Some(&changes), &mut stream) {
+                    return;
+                }
+            }
+            last = Instant::now();
+        }
+    }
+    let _ = stream.write_all(&frame(8, &1008u16.to_be_bytes()));
+}

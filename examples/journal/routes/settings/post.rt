@@ -1,0 +1,33 @@
+#![dialect(Rust)]
+use crate::rwf::*;
+use crate::generated::*;
+
+pub fn action(user: SignedIn, input: SettingsForm) -> Action<SaveSettingsResponse> {
+    let hash = match input.password { Some(p) => Some(hash_password(&p)?), None => None };
+    let mut rows = sql!(save_account, "
+      UPDATE users
+      SET
+        username = $1,
+        email = lower(trim($2)),
+        bio = nullif($3, ''),
+        image = nullif($4, ''),
+        password_hash = coalesce($5, password_hash)
+      WHERE
+        id = $6
+        AND NOT EXISTS (
+          SELECT 1 FROM users WHERE id <> $6 AND (email = lower(trim($2)) OR username = $1)
+        )
+      RETURNING username
+    ",
+      input.username.trim().to_string(),
+      input.email,
+      input.bio.map(|bio| bio.trim().to_string()),
+      input.image.map(|link| link.trim().to_string()),
+      hash,
+      user.id
+    )?;
+    match rows.pop() {
+        Some(row) => Ok(SaveSettingsResponse::Status303(Redirect::To(url!(/profile/{row.username})))),
+        None => Err(SaveSettingsField::Email.reject("email_taken", msg_email_taken(&user.context.locale))),
+    }
+}

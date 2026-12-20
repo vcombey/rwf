@@ -1,0 +1,21 @@
+#![dialect(Rust)]
+use crate::rwf::*;
+use crate::generated::*;
+pub fn error() -> Html {
+    html! {
+      <html>
+        <head>
+          <meta charset="utf-8" />
+          <meta name="viewport" content="width=device-width, initial-scale=1" />
+          <title>{"Journal unavailable"}</title>
+        </head>
+        <body>
+          <main>
+            <h1 class="text-3xl font-semibold">{"The Journal is temporarily unavailable"}</h1>
+            <p>{"Try again in a moment."}</p>
+            <a href={url!(/)}>{"Back to the Journal"}</a>
+          </main>
+        </body>
+      </html>
+    }
+}

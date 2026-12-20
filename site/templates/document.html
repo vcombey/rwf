@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="@locale" data-base="@root/" data-locale="@lang/">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#090809">
+<meta name="description" content="{{Build full-stack apps in Rattle with typed OpenAPI routes, server-rendered HTML and PostgreSQL.|Créez des applications en Rattle avec des routes OpenAPI typées, du HTML rendu sur le serveur et PostgreSQL.}}">
+<meta property="og:title" content="@title">
+<meta property="og:image" content="https://vcombey.github.io/rwf/assets/horizon.webp">
+<title>@title</title>
+<link rel="icon" href="@root/assets/mark.png">
+<link rel="stylesheet" href="@root/assets/site.css">
+<script type="module" src="@root/assets/site.js"></script>
+</head>
+<body>
+<a class="skip-link" href="#main">{{Skip to content|Aller au contenu}}</a>
+<header class="site-header"><div class="wrap site-nav">
+  <a class="brand" href="@lang/"><span class="brand-orbit" aria-hidden="true"></span>RWF</a>
+  <nav>
+    <a href="@lang/code/">Code</a><a class="wide" href="@lang/#framework">Framework</a>
+    <a class="wide" href="@lang/#journal">Journal</a><a href="@lang/guide/">Docs</a>
+    <a href="https://github.com/vcombey/rwf">GitHub ↗</a>
+    <a class="locale" href="@other" lang="{{fr|en}}">{{FR|EN}}</a>
+  </nav>
+</div></header>
+<main id="main">@body</main>
+<footer class="site-footer wrap"><a class="brand" href="@lang/"><span class="brand-orbit" aria-hidden="true"></span>RWF</a>
+<span>Rattle Web Framework · MIT</span><a href="@lang/guide/">{{Guide|Guide}}</a><a href="https://github.com/vcombey/rwf">GitHub ↗</a>
+</footer>
+</body></html>

@@ -1,0 +1,10 @@
+#![dialect(Rust)]
+use crate::rwf::*;
+use crate::generated::*;
+
+pub fn action(_user: SignedIn, form: CreateArticleView) -> Action<EditorResponse> {
+    Ok(EditorResponse::Status200(crate::components::editor(
+        url!(/articles), "Write an article", &form.title.unwrap_or_default(),
+        &form.description.unwrap_or_default(), &form.body.unwrap_or_default(), &form.tags.unwrap_or_default()
+    )))
+}

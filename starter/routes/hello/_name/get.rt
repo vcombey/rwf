@@ -1,0 +1,16 @@
+#![dialect(Rust)]
+use crate::rwf::*;
+use crate::generated::*;
+
+pub fn action<F: Format<Greeting>>(_config: Config, name: String) -> Action<HelloResponse<F>> {
+    let body = F::respond(Greeting { name }, |g| {
+        Ok(html! {
+          <h1>
+            {"Hello, "}
+            {g.name}
+            {"!"}
+          </h1>
+        })
+    })?;
+    Ok(HelloResponse::Status200(body))
+}

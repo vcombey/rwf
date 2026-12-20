@@ -1,0 +1,291 @@
+#![dialect(Rust)]
+
+use std::fmt::Write;
+use crate::wire::{Parameter,frame};
+
+pub enum Failure { Missing, Database, Invalid(String, String), Field(String, String, String) }
+pub type Task<T> = Result<T, Failure>;
+pub type Action<R> = Task<R>;
+
+pub struct Context {
+    pub user: Option<String>,
+    pub locale: String,
+}
+pub struct Visitor { pub user: Option<String> }
+pub struct SignedIn { pub id: String, pub context: Context }
+
+pub struct Html(pub String);
+pub struct Url(pub String);
+impl Url {
+    pub fn push_query(&mut self, key: &str, value: &str) {
+        self.0.push(if self.0.contains('?') { '&' } else { '?' });
+        self.0.push_str(key);
+        self.0.push('=');
+        self.0.push_str(&segment(value));
+    }
+}
+pub enum Redirect { To(Url), SignIn(String, Url), SignOut(Url) }
+
+pub fn segment(value: &str) -> String {
+    let mut path = String::new();
+    for b in value.bytes() {
+        match b {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => path.push(b as char),
+            _ => write!(&mut path, "%{b:02X}").unwrap(),
+        }
+    }
+    path
+}
+
+pub use crate::encoding::{quote,Encode};
+
+// One request per process. Only the trusted adapter writes these frames.
+pub fn watch(table: &str) {
+    crate::channel::emit(format!("WATCH\t{table}\t*"));
+}
+
+pub fn watch_key(table: &str, key: &str, value: &str) {
+    let encoded = frame(value);
+    crate::channel::emit(format!("WATCH\t{table}\t{key}:{encoded}"));
+}
+
+pub use crate::channel::line;
+pub trait Read { fn read() -> Self; }
+impl Read for String { fn read() -> Self { line() } }
+impl Read for bool { fn read() -> Self { line() == "true" } }
+impl Read for u32 { fn read() -> Self { line().parse().unwrap() } }
+impl Read for i32 { fn read() -> Self { line().parse().unwrap() } }
+impl Read for i64 { fn read() -> Self { line().parse().unwrap() } }
+impl<T: Read> Read for Option<T> {
+    fn read() -> Self { if bool::read() { Some(T::read()) } else { None } }
+}
+impl<T: Read> Read for Vec<T> {
+    fn read() -> Self {
+        let mut rows = Vec::new();
+        for _ in 0..u32::read() { rows.push(T::read()); }
+        rows
+    }
+}
+pub struct FormIssue { pub field: String, pub code: String, pub message: String }
+pub enum Submission<T> { Valid(T), Invalid(Vec<FormIssue>) }
+pub fn required<T>(rows: Task<Vec<T>>) -> Task<T> {
+    let mut values = rows?;
+    match values.len() {
+        0 => Err(Failure::Missing),
+        1 => Ok(values.pop().unwrap()),
+        _ => Err(Failure::Database),
+    }
+}
+pub fn hash_password(password: &String) -> Task<String> {
+    crate::channel::emit(format!("HASH\t{}", frame(&password)));
+    if !bool::read() { return Err(Failure::Database); }
+    Ok(line())
+}
+pub fn verify_password(password: &String, hash: &String) -> bool {
+    crate::channel::emit(format!("VERIFY\t{}\t{}", frame(&password), frame(&hash)));
+    bool::read()
+}
+pub fn reply(code: u32, kind: &str, body: String) {
+    crate::channel::emit(format!("END\t{code}\t{kind}\t{}", frame(&body)));
+}
+pub fn redirect(r: Redirect) {
+    match r {
+        Redirect::To(url) => reply(303, "location", url.0),
+        Redirect::SignIn(id, url) => crate::channel::emit(format!("END\t303\tin\t{}\t{}", frame(&url.0), frame(&id))),
+        Redirect::SignOut(url) => reply(303, "out", url.0),
+    }
+}
+pub fn failure(error: Failure, missing: u32) {
+    match error {
+        Failure::Missing => reply(missing, "error", String::new()),
+        Failure::Database => reply(500, "error", String::new()),
+        Failure::Field(..) | Failure::Invalid(..) => reply(500, "error", String::new()),
+    }
+}
+
+pub trait Format<T> {
+    fn json() -> bool;
+    type Body;
+    fn respond(data: T, view: impl FnOnce(T) -> Task<Html>) -> Task<Self::Body>;
+    fn send(code: u32, body: Self::Body, layout: impl FnOnce(Html) -> Html);
+}
+pub struct Page;
+pub struct Json;
+impl<T> Format<T> for Page {
+    fn json() -> bool { false }
+    type Body = Html;
+    fn respond(data: T, view: impl FnOnce(T) -> Task<Html>) -> Task<Html> { view(data) }
+    fn send(code: u32, body: Html, layout: impl FnOnce(Html) -> Html) { reply(code, "html", layout(body).0); }
+}
+impl<T: Encode> Format<T> for Json {
+    fn json() -> bool { true }
+    type Body = T;
+    fn respond(data: T, _view: impl FnOnce(T) -> Task<Html>) -> Task<T> { Ok(data) }
+    fn send(code: u32, body: T, _layout: impl FnOnce(Html) -> Html) { reply(code, "json", body.encode()); }
+}
+
+macro_rules! sql {
+    ($name:ident as $model:ident, $statement:literal $(, $arg:expr)*) => {{
+        let rows: $crate::rwf::Task<Vec<$model>> = $crate::generated::$name($statement $(, &$arg)*);
+        rows
+    }};
+    ($name:ident, $statement:literal $(, $arg:expr)*) => {
+        $crate::generated::$name($statement $(, &$arg)*)
+    };
+}
+macro_rules! one {
+    ($($args:tt)*) => { $crate::rwf::required(sql!($($args)*)) };
+}
+pub fn text(out: &mut String, s: &str) {
+    for c in s.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '\'' => out.push_str("&#39;"),
+            '"' => out.push_str("&quot;"),
+            _ => out.push(c),
+        }
+    }
+}
+
+pub fn attribute(out: &mut String, name: &str, value: &str) {
+    out.push(' ');
+    out.push_str(name);
+    out.push_str("=\"");
+    out.push_str(&escape(value));
+    out.push('"');
+}
+pub fn url_attribute(out: &mut String, name: &str, value: Url) {
+    attribute(out, name, &value.0);
+}
+
+macro_rules! attr {
+    ($buf:ident [$key:ident $(- $part:tt)*] $literal:literal) => {
+        $crate::rwf::attribute(&mut $buf, concat!(stringify!($key), $("-", stringify!($part),)* ""), $literal);
+    };
+    ($buf:ident [href] { $value:expr }) => { $crate::rwf::url_attribute(&mut $buf, "href", $value); };
+    ($buf:ident [action] { $value:expr }) => { $crate::rwf::url_attribute(&mut $buf, "action", $value); };
+    ($buf:ident [hx - delete] { $value:expr }) => { $crate::rwf::url_attribute(&mut $buf, "hx-delete", $value); };
+    ($buf:ident [hx - post] { $value:expr }) => { $crate::rwf::url_attribute(&mut $buf, "hx-post", $value); };
+    ($buf:ident [hx - push - url] { $value:expr }) => { $crate::rwf::url_attribute(&mut $buf, "hx-push-url", $value); };
+    ($buf:ident [hx - get] { $value:expr }) => { $crate::rwf::url_attribute(&mut $buf, "hx-get", $value); };
+    ($buf:ident [hx - boost] { $value:expr }) => {
+        $crate::rwf::attribute(&mut $buf, "hx-boost", if $value { "true" } else { "false" });
+    };
+    ($buf:ident [$key:ident $(- $part:tt)*] { $value:expr }) => {
+        $crate::rwf::attribute(&mut $buf, concat!(stringify!($key), $("-", stringify!($part),)* ""), &$value);
+    };
+}
+
+// Keep the full name of each open element, including custom element suffixes.
+macro_rules! nodes {
+    ($buf:ident [] ;) => {};
+    ($buf:ident [$($stack:tt)*] ; @ { $value:expr } $($rest:tt)*) => {
+        let $crate::rwf::Html(child) = $value;
+        $buf.push_str(&child);
+        nodes!($buf [$($stack)*] ; $($rest)*);
+    };
+    ($buf:ident [$($stack:tt)*] ; { $value:expr } $($rest:tt)*) => {
+        $crate::rwf::text(&mut $buf, &$value);
+        nodes!($buf [$($stack)*] ; $($rest)*);
+    };
+    ($buf:ident [$($stack:tt)*] ; for $item:ident in $list:ident { $($body:tt)* } $($rest:tt)*) => {
+        for $item in $list { nodes!($buf [] ; $($body)*); }
+        nodes!($buf [$($stack)*] ; $($rest)*);
+    };
+    ($buf:ident [$($stack:tt)*] ; < $tag:ident $(- $part:tt)* $( $key:ident $(- $suffix:tt)* = $value:tt )* > $($rest:tt)*) => {
+        $buf.push_str(concat!("<", stringify!($tag), $("-", stringify!($part),)* ""));
+        $(attr!($buf [$key $(- $suffix)*] $value);)*
+        $buf.push('>');
+        nodes!($buf [($tag $(- $part)*) $($stack)*] ; $($rest)*);
+    };
+    ($buf:ident [$($stack:tt)*] ; < $tag:ident $( $key:ident $(- $suffix:tt)* = $value:tt )* / > $($rest:tt)*) => {
+        $buf.push_str(concat!("<", stringify!($tag)));
+        $(attr!($buf [$key $(- $suffix)*] $value);)*
+        $buf.push('>');
+        nodes!($buf [$($stack)*] ; $($rest)*);
+    };
+    ($buf:ident [($tag:ident $(- $part:tt)*) $($stack:tt)*] ; < / $end:ident $(- $suffix:tt)* > $($rest:tt)*) => {{
+        macro_rules! matching_html_tag { ($tag $(- $part)*) => {}; }
+        matching_html_tag!($end $(- $suffix)*);
+        $buf.push_str(concat!("</", stringify!($tag), $("-", stringify!($part),)* ">"));
+        nodes!($buf [$($stack)*] ; $($rest)*);
+    }};
+}
+
+macro_rules! html {
+    ($($body:tt)*) => {{
+        let mut buf = String::new();
+        nodes!(buf [] ; $($body)*);
+        $crate::rwf::Html(buf)
+    }};
+}
+
+
+pub trait Bind<T>: Parameter {}
+impl<T: Parameter> Bind<T> for T {}
+impl<T: Parameter> Bind<T> for Option<T> {}
+impl Bind<i64> for u32 {}
+impl Bind<i64> for Option<u32> {}
+
+pub struct Config;
+
+pub fn escape(s: &str) -> String {
+    let mut out = String::new();
+    text(&mut out, s);
+    out
+}
+pub fn field(name: &str, kind: &str, value: &str) -> Html {
+    let key = escape(name);
+    let val = escape(value);
+    let input = if kind == "textarea" {
+        format!("<textarea name=\"{key}\">{val}</textarea>")
+    } else {
+        format!("<input type=\"{}\" name=\"{key}\" value=\"{val}\">",escape(kind))
+    };
+    Html(format!("<label>{key}{input}</label>"))
+}
+pub fn form(url: Url, fields: Vec<Html>, submit: &str) -> Html {
+    let mut out = format!("<form method=\"post\" action=\"{}\">",escape(&url.0));
+    for f in fields { out.push_str(&f.0); }
+    out.push_str("<button type=\"submit\">");
+    text(&mut out, submit);
+    out.push_str("</button></form>");
+    Html(out)
+}
+
+impl Encode for () { fn encode(&self) -> String { String::new() } }
+
+pub trait RedirectOrJson<T> {
+    type Output;
+    fn select(data: T, target: impl FnOnce(T) -> Url) -> Self::Output;
+    fn finish(status: u32, body: Self::Output);
+}
+impl<T> RedirectOrJson<T> for Page {
+    type Output = Url;
+    fn select(data: T, target: impl FnOnce(T) -> Url) -> Url { target(data) }
+    fn finish(_status: u32, url: Url) { redirect(Redirect::To(url)); }
+}
+impl<T: Encode> RedirectOrJson<T> for Json {
+    type Output = T;
+    fn select(data: T, _target: impl FnOnce(T) -> Url) -> T { data }
+    fn finish(status: u32, body: T) {
+        if status == 204 { reply(status,"empty",String::new()); }
+        else { reply(status,"json",body.encode()); }
+    }
+}
+
+pub fn swagger() -> Html {
+    Html(String::from("<html><head><title>API documentation</title></head><body><div id=\"swagger-ui\"></div></body></html>"))
+}
+
+pub fn delete_button(target: Url, label: &str) -> Html {
+    Html(format!("<button type=\"button\" hx-delete=\"{}\" hx-swap=\"none\">{}</button>",
+        escape(&target.0),escape(label)))
+}
+
+pub fn post_button(target: Url, label: &str) -> Html {
+    Html(format!("<button type=\"button\" hx-post=\"{}\" hx-swap=\"none\">{}</button>",
+        escape(&target.0),escape(label)))
+}

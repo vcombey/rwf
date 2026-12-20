@@ -1,0 +1,7 @@
+#![dialect(Rust)]
+use crate::rwf::*;
+use crate::generated::*;
+
+pub fn action(ctx: Context, username: Username, page: Option<i32>) -> Action<ProfileResponse> {
+    Ok(ProfileResponse::Status200(crate::components::profile(ctx,username,page,false)?))
+}

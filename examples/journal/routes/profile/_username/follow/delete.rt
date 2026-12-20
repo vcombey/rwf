@@ -1,0 +1,11 @@
+#![dialect(Rust)]
+use crate::rwf::*;
+use crate::generated::*;
+
+pub fn action(user: SignedIn, username: Username) -> Action<UnfollowResponse> {
+    sql!(remove_follow, "
+      DELETE FROM follows
+      WHERE follower = $1 AND followed = (SELECT id FROM users WHERE username = $2)
+    ", user.id, username)?;
+    Ok(UnfollowResponse::Status204)
+}

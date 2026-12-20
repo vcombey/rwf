@@ -1,0 +1,124 @@
+#![dialect(Rust)]
+
+// libpq returns PostgreSQL's text format. Decode only after consuming all
+// cells, including on failure, so an error cannot desynchronize the pipe.
+use crate::rwf::{Failure, Task, Read, line};
+
+pub trait Column: Sized {
+    fn column(raw: Option<String>) -> Task<Self>;
+}
+
+impl Column for String {
+    fn column(raw: Option<String>) -> Task<Self> { raw.ok_or(Failure::Database) }
+}
+
+impl Column for bool {
+    fn column(raw: Option<String>) -> Task<Self> {
+        match raw.as_deref() {
+            Some("t") => Ok(true),
+            Some("f") => Ok(false),
+            _ => Err(Failure::Database),
+        }
+    }
+}
+
+macro_rules! integer {
+    ($t:ty) => {
+        impl Column for $t {
+            fn column(raw: Option<String>) -> Task<Self> {
+                raw.ok_or(Failure::Database)?.parse().map_err(|_| Failure::Database)
+            }
+        }
+    }
+}
+integer!(i32);
+integer!(i64);
+
+impl<T: Column> Column for Option<T> {
+    fn column(raw: Option<String>) -> Task<Self> {
+        match raw { None => Ok(None), Some(s) => Ok(Some(T::column(Some(s))?)) }
+    }
+}
+
+impl Column for Vec<String> {
+    fn column(raw: Option<String>) -> Task<Self> {
+        let value = raw.ok_or(Failure::Database)?;
+        text_array(&value).ok_or(Failure::Database)
+    }
+}
+
+// One-dimensional text[] output. An unquoted NULL cannot inhabit String.
+pub fn text_array(raw: &str) -> Option<Vec<String>> {
+    let source = if raw.starts_with('[') {
+        let (bounds, tail) = raw.split_once('=')?;
+        if bounds.matches('[').count() != 1 { return None; }
+        tail
+    } else { raw };
+    let inner = source.strip_prefix('{')?.strip_suffix('}')?;
+    let mut result = Vec::new();
+    if inner.is_empty() { return Some(result); }
+    let mut chars = inner.chars().peekable();
+    loop {
+        let mut item = String::new();
+        if chars.peek() == Some(&'"') {
+            chars.next();
+            loop {
+                match chars.next()? {
+                    '"' => break,
+                    '\\' => item.push(chars.next()?),
+                    c => item.push(c),
+                }
+            }
+        } else {
+            while let Some(&c) = chars.peek() {
+                if c == ',' { break; }
+                chars.next();
+                if matches!(c, '{' | '}' | '"' | '\\') { return None; }
+                item.push(c);
+            }
+            if item.is_empty() || item == "NULL" { return None; }
+        }
+        result.push(item);
+        match chars.next() {
+            None => return Some(result),
+            Some(',') => {},
+            _ => return None,
+        }
+    }
+}
+
+pub struct Row {
+    cells: Vec<Option<String>>,
+}
+
+impl Row {
+    pub fn next<T: Column>(&mut self) -> Task<T> {
+        T::column(self.cells.pop().ok_or(Failure::Database)?)
+    }
+}
+
+pub fn query<T>(
+    name: &str, params: Vec<Option<String>>, width: u32,
+    decode: impl Fn(&mut Row) -> Task<T>,
+) -> Task<Vec<T>> {
+    crate::wire::sql(name, params);
+    if !bool::read() { return Err(Failure::Database); }
+    let mut rows = Vec::new();
+    let mut failed = false;
+    for _ in 0..u32::read() {
+        let mut cells = Vec::new();
+        for _ in 0..width {
+            let frame = line();
+            if frame == "-" { cells.push(None); }
+            else if let Some(value) = frame.strip_prefix('+') { cells.push(Some(value.to_string())); }
+            else { failed = true; }
+        }
+        cells.reverse();
+        let mut row = Row { cells };
+        match decode(&mut row) {
+            Ok(value) if row.cells.is_empty() => rows.push(value),
+            _ => failed = true,
+        }
+    }
+    if failed { Err(Failure::Database) } else { Ok(rows) }
+}

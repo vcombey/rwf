@@ -1,0 +1,6 @@
+#![dialect(Rust)]
+use crate::generated::McpTool;
+
+pub fn tools() -> Vec<McpTool> {
+    vec![McpTool::Article, McpTool::SearchArticles, McpTool::CreateArticle]
+}

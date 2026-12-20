@@ -1,0 +1,54 @@
+#![dialect(Rust)]
+use crate::rwf::*;
+use crate::generated::*;
+
+pub fn layout(page: Html, locale: &str, _signed: bool) -> Html {
+    if page.0.starts_with("<html>") { return page; }
+    let (head, content) = match page.0.strip_prefix("<head>").and_then(|s| s.split_once("</head>")) {
+        Some((head, body)) => (Html(head.to_string()), Html(body.to_string())),
+        None => (html! {
+          <title>{"RWF / Journal"}</title>
+        }, page),
+    };
+    html! {
+      <html>
+        <head>
+          <meta charset="utf-8" />
+          <meta name="viewport" content="width=device-width, initial-scale=1" />
+          @{head}
+          <link rel="stylesheet" href="/static/app.css" />
+          <script type="module" src="/static/ui-sdk/web.js"></script>
+          <script type="module" src="/static/journal.mjs"></script>
+        </head>
+        <body
+          class="mx-auto max-w-5xl bg-(--ui-background) px-4 pb-12 text-(--ui-foreground)"
+          hx-history="false"
+        >
+          <template id="journal-form-error">
+            <section role="alert" data-slot="field-error" class="mt-2">
+              {"Request failed. Try again."}
+            </section>
+          </template>
+          <nav
+            lang={locale}
+            aria-label={msg_main_navigation(locale)}
+            class="flex flex-wrap items-center justify-between gap-3 py-4"
+          >
+            <a class="text-xl font-semibold" href={url!(/)}>{"Journal"}</a>
+            <div class="flex flex-wrap gap-2">
+              <ui-button><a data-slot="button" href={url!(/settings)}>{msg_settings(locale)}</a></ui-button>
+              <ui-button><a data-slot="button" href={url!(/login)}>{msg_sign_in(locale)}</a></ui-button>
+              <ui-button><a data-slot="button" href={url!(/register)}>{msg_register(locale)}</a></ui-button>
+              <ui-button>
+                <a data-slot="button" data-variant="solid" href={url!(/editor)}>
+                  {msg_write_article(locale)}
+                </a>
+              </ui-button>
+            </div>
+          </nav>
+          <ui-separator data-slot="separator" class="block"></ui-separator>
+          <main class="grid gap-6 py-6">@{content}</main>
+        </body>
+      </html>
+    }
+}

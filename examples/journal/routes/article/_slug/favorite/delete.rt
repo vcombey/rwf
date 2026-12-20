@@ -1,0 +1,16 @@
+#![dialect(Rust)]
+use crate::rwf::*;
+use crate::generated::*;
+
+pub fn action(user: SignedIn, slug: ArticleSlug) -> Action<UnfavoriteResponse> {
+    one!(remove_star, "
+      WITH
+        article AS (SELECT id FROM articles WHERE slug = $1),
+        changed AS (
+          DELETE FROM article_favorites WHERE user_id = $2 AND article_id = (SELECT id FROM article)
+        )
+      SELECT id
+      FROM article
+    ", slug, user.id)?;
+    Ok(UnfavoriteResponse::Status204)
+}

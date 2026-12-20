@@ -1,0 +1,15 @@
+#![dialect(Rust)]
+use crate::rwf::*;
+use crate::generated::*;
+
+pub fn action(ctx: Context, input: Credentials) -> Action<LoginResponse> {
+    let mut users = sql!(find_account, "
+      SELECT id, password_hash FROM users WHERE email = lower(trim($1))
+    ", input.email)?;
+    if let Some(user) = users.pop() {
+        if verify_password(&input.password,&user.password_hash) {
+            return Ok(LoginResponse::Status303(Redirect::SignIn(user.id,url!(/))));
+        }
+    }
+    Err(LoginField::Password.reject("invalid_credentials", msg_invalid_credentials(&ctx.locale)))
+}

@@ -1,0 +1,52 @@
+#![dialect(Rust)]
+use crate::rwf::*;
+
+pub fn validate(ctx: &Context, operation: &str, name: &str, value: &str) -> Task<Option<String>> {
+    let owner = if operation == "saveSettings" { ctx.user.clone() } else { None };
+    let trimmed = value.trim().to_string();
+    let message = match name {
+        "username" => {
+            if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
+                Some(String::from("username_invalid"))
+            } else {
+                let conflicts = sql!(username_owner, "
+                  SELECT id FROM users WHERE username = $1 AND id IS DISTINCT FROM $2::uuid LIMIT 1
+                ", trimmed, owner)?;
+                if conflicts.is_empty() { None } else { Some(String::from("username_taken")) }
+            }
+        },
+        "email" if operation == "saveSettings" => {
+            let conflicts = sql!(email_owner, "
+              SELECT id FROM users WHERE email = lower($1) AND id IS DISTINCT FROM $2::uuid LIMIT 1
+            ", trimmed, owner)?;
+            if conflicts.is_empty() { None } else { Some(String::from("email_taken")) }
+        },
+        "image" if !trimmed.is_empty() && !trimmed.starts_with("https://") && !trimmed.starts_with("http://") =>
+            Some(String::from("image_invalid")),
+        "title" if trimmed.is_empty() => Some(String::from("enter_title")),
+        "description" if trimmed.is_empty() => Some(String::from("enter_description")),
+        "body" if trimmed.is_empty() && operation == "comment" => Some(String::from("enter_comment")),
+        "body" if trimmed.is_empty() => Some(String::from("enter_body")),
+        _ => None,
+    };
+    Ok(message)
+}
+
+pub fn issue_code(field: &str, code: String) -> String {
+    if code != "too_short" && code != "invalid_value" { return code; }
+    match field {
+        "username" => "username_invalid",
+        "email" => "email_invalid",
+        "title" => "enter_title",
+        "description" => "enter_description",
+        "body" => "enter_body",
+        _ => return code,
+    }.to_string()
+}
+
+pub fn preview_message(operation: &str, field: &str) -> Option<&'static str> {
+    match (operation, field) {
+        ("register", "username") => Some("username_available"),
+        _ => None,
+    }
+}

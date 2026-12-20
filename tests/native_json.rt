@@ -1,0 +1,23 @@
+// Run against schemas that do not appear in an operation.
+pub fn test() {
+    use crate::encoding::Encode;
+    use crate::generated::read_json_Directory;
+    for input in [
+        r#"{"people":[]}"#,
+        r#"{"people":[{"name":"Zoé"}]}"#,
+        r#"{"people":[{"name":"A"},{"name":"B"}],"title":"A & B"}"#,
+    ] {
+        let directory = read_json_Directory(input).unwrap();
+        assert_eq!(directory.encode(), input);
+    }
+    for invalid in [
+        r#"{"people":[{}]}"#,
+        r#"{"people":[{"name":false}]}"#,
+        r#"{"people":[{"name":"A","extra":1}]}"#,
+        r#"{"people":{}}"#,
+        r#"{"people":[]}null"#,
+    ] {
+        assert!(read_json_Directory(invalid).is_err());
+    }
+    println!("PASS standalone nested JSON models and optional fields");
+}
