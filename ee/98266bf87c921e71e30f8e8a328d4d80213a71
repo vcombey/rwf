@@ -1,0 +1,47 @@
+site/assets/explorer.css
+  s_323bf4acccd724::t_55a0376e592a41 1-163
+site/assets/explorer.mjs
+  s_323bf4acccd724::t_254df09df1fde3 1-231
+site/assets/guide-syntax.mjs
+  s_323bf4acccd724::t_9139c9625ab6e2 13-41,61,83-90
+site/assets/landing.mjs
+  s_323bf4acccd724::t_e5734de6c92ed9 4
+site/assets/site.css
+  s_323bf4acccd724::t_9b89fe540f60d7 3-18,20-103,105-126,128,130-134,136-146
+site/assets/site.js
+  s_323bf4acccd724::t_9638f8b61ce703 1-2,4-5,7-26,28-31,34-56,58-63,66-95,97-99,101-105,107-124
+site/assets/source-index.mjs
+  s_323bf4acccd724::t_a9e32eec69caa9 1-190
+site/build.sh
+  s_323bf4acccd724::t_6fd437ca37e768 29-32,34
+site/check.sh
+  s_323bf4acccd724::t_905c4e1969eea9 21-25,27,44
+site/guide.json
+  s_323bf4acccd724::t_abe8ea0e3d7c55 4,55,63-64,75-76,87-88,99-100,154-155,159,411-412,416,511,513,515-516,519-520,523-524,526,528-529,533-534,537-546,581-610,641-642,646,832-833,837,897-898
+site/pages.jq
+  s_323bf4acccd724::t_e0479167397a17 4-14,16-43,50-52,56,63
+site/templates/code.html
+  s_323bf4acccd724::t_4651a091f44054 1-22
+site/templates/document.html
+  s_323bf4acccd724::t_20e70f340ac6aa 1-2,4-13,15-38
+site/templates/index.html
+  s_323bf4acccd724::t_30ccd4efd38384 13
+tests/site.sh
+  s_323bf4acccd724::t_1ff1fb7e9ea23f 1-133
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ee98266bf87c921e71e30f8e8a328d4d80213a71",
+  "prompts": {},
+  "sessions": {
+    "s_323bf4acccd724": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28db6-cb53-7a63-a974-de9257774f77",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    }
+  }
+}
