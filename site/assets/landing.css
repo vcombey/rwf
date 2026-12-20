@@ -129,6 +129,7 @@ h1 em {
 .hero-summary strong { color: var(--light); }
 .hero-summary a { text-decoration: underline; text-underline-offset: .15em; }
 .actions { display: flex; align-items: center; flex-wrap: wrap; gap: .8rem; }
+.actions .button { text-wrap: balance; }
 .button {
   display: inline-flex;
   justify-content: center;

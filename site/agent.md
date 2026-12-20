@@ -70,11 +70,20 @@ created with `pg_ctl -D "$cluster" -m fast -w stop` after the preview is finishe
    for real examples of forms, validation, typed SQL and layouts. Read
    [the guide](https://vcombey.github.io/rwf/guide/) for the relevant feature.
    Check actual Rattle examples before assuming a Rust library is available.
-3. Use realistic sample content and make the main action work. For persistence,
+3. Edit `routes/layout.rt` for the page title, UTF-8 charset and mobile
+   viewport. Link `/static/app.css` and create `static/app.css` in the app.
+   RWF packages its browser scripts when the app has a `static/` directory.
+   Check that the stylesheet and scripts load without HTTP errors.
+4. Use realistic sample content and make the main action work. For persistence,
    include a reproducible schema and apply it to the disposable database
-   **before** checking the app. Keep assets local and verify their URLs.
-4. Format, check, then serve on loopback. Fix the first diagnostic at its
-   source. The first Bazel build can take time.
+   **before** checking the app. For a POST form, see Journal's
+   `Migrations/000_journal_schema.sql` for the `rwf_sessions` columns.
+   Use `Context` for the GET action that renders the form and put
+   `method="post"` before `action` so RWF can insert the CSRF field.
+   Submit the real form in a browser or keep the cookie and hidden field
+   together in HTTP tests.
+5. Format, check, then serve on loopback. Fix the first diagnostic at its
+   source. The first Bazel build can take several minutes.
 
 ```sh
 rwf fmt
@@ -82,6 +91,12 @@ rwf fmt --check
 rwf check
 rwf dev --port 8000
 ```
+
+For a one-off test in a container, `rwf build --out ../preview` checks the
+generator and application and creates a self-contained app directory.
+Choose a fresh output path. Run `cd ../preview && ./journal --serve 8000`
+with the same database settings. The executable is named `journal` even
+for a custom app. Use a client inside the container for loopback requests.
 
 ## Verify and hand off
 
