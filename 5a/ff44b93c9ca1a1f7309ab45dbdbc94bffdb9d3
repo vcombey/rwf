@@ -1,0 +1,21 @@
+site/agent.md
+  s_323bf4acccd724::t_96fe6b7b9c580e 73-77,79-86,95-100
+site/assets/landing.css
+  s_323bf4acccd724::t_fc53a007f774c9 132
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5aff44b93c9ca1a1f7309ab45dbdbc94bffdb9d3",
+  "prompts": {},
+  "sessions": {
+    "s_323bf4acccd724": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28db6-cb53-7a63-a974-de9257774f77",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    }
+  }
+}
