@@ -1,0 +1,25 @@
+DESIGN.md
+  s_cdf28795202774::t_ce7a0d6b540ede 47
+host/forms.rt
+  s_cdf28795202774::t_892e74eaa805d1 121-142,167,172
+src/rwf.rt
+  s_cdf28795202774::t_d4eb73bde71cb2 22,29,261-264,281-283,291,326-328
+tests/native_forms.rt
+  s_cdf28795202774::t_98ec5b97ca63ba 13-25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "94c3ef0afb708136434c6ad0490ac01d3ac94c3a",
+  "prompts": {},
+  "sessions": {
+    "s_cdf28795202774": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24feb-e35b-70a1-88eb-5aa376aa1d09",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    }
+  }
+}
