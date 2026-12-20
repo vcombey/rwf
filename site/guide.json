@@ -63,7 +63,7 @@
           "Load the demo data",
           "Charger les données de démonstration"
         ],
-        "sample": "cd examples/journal\nexport PGHOST=127.0.0.1 PGUSER=journal PGDATABASE=journal\npsql -X -v ON_ERROR_STOP=1 -1 \\\n  -f Migrations/000_journal_schema.sql \\\n  -f Fixtures.sql\nrwf install-refresh\nrwf dev --port 8000",
+        "sample": "cd examples/journal\nexport PGHOST=127.0.0.1 PGUSER=journal PGDATABASE=journal\nrwf db check\npsql -X -v ON_ERROR_STOP=1 -1 \\\n  -f Migrations/000_journal_schema.sql \\\n  -f Fixtures.sql\nrwf install-refresh\nrwf dev --port 8000",
         "detail": [
           "Start at the repository root after installation with a fresh database. Open <code>http://127.0.0.1:8000</code>. Sign in with the public fixture <code>camille@example.test</code> and its demonstration password <code>journal-demo</code>.",
           "Depuis la racine du dépôt, après installation, utilisez une base vierge. Ouvrez <code>http://127.0.0.1:8000</code>. Connectez-vous avec le compte public <code>camille@example.test</code> et son mot de passe de démonstration <code>journal-demo</code>."
@@ -224,8 +224,8 @@
           32
         ],
         "detail": [
-          "RWF resolves this operation to <code>routes/hello/_name/get.rt</code>. The path parameter becomes the second argument of the action. <code>url!(/hello/{name})</code> encodes one segment when generating the link.",
-          "RWF associe cette opération à <code>routes/hello/_name/get.rt</code>. Le paramètre de chemin devient le deuxième argument de l’action. <code>url!(/hello/{name})</code> encode un segment lors de la création du lien."
+          "Run <code>rwf sync</code> to create missing actions and replace their initial 501 responses. RWF resolves this operation to <code>routes/hello/_name/get.rt</code>. The path parameter becomes the second argument of the action. <code>url!(/hello/{name})</code> encodes one segment when generating the link.",
+          "Lancez <code>rwf sync</code> pour créer les actions manquantes et remplacez leurs réponses 501. RWF associe cette opération à <code>routes/hello/_name/get.rt</code>. Le paramètre de chemin devient le deuxième argument de l’action. <code>url!(/hello/{name})</code> encode un segment lors de la création du lien."
         ],
         "steps": [
           {

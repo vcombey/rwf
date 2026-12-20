@@ -18,6 +18,13 @@ grep -q 'No openapi.yaml found' log
 mkdir -p hello/model/account
 echo '#![dialect(Rust)]' > hello/model/account/login.rt
 if "$cli" new --out hello 2>log; then exit 1; fi
+"$cli" new --out laws
+mkdir laws/specs
+if bash "${cli%/*}/tools/stage.sh" app "$dir/partial" laws laws 2>log; then exit 1; fi
+grep -q 'Missing application verification source specs/policy.rt' log
+touch laws/policy.rt
+if bash "${cli%/*}/tools/stage.sh" app "$dir/collision" laws laws 2>log; then exit 1; fi
+grep -q 'policy.rt conflicts with the verification library specs/policy.rt' log
 # A downloaded project has the same installation path as any local app.
 cat >psql <<'PSQL'
 #!/bin/sh

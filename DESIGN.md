@@ -35,7 +35,7 @@ A test path names the regression check. The review contains 39 implemented chang
 
 ## Verification
 
-- **42.** Journal calls a verified policy library. Zero, one and multiple deleted rows map to 404, 204 and 500. For updates they map to 404, 303 and 500. A zero-length trimmed draft field selects 422. The specification covers these decision functions. It assumes that the caller supplies the actual count or length. Run `tests/policies.sh` to verify all three and deliberately falsify each one. PostgreSQL and the runtime check the query bound before commit. Ownership, identity and path matching are covered by integration tests. See the application’s specs/policy.rt, specs/Lib.antt and proofs/Lib.antt. Incomplete proof sources fail staging.
+- **42.** Journal calls a verified policy library. Zero, one and multiple deleted rows map to 404, 204 and 500. For updates they map to 404, 303 and 500. A zero-length trimmed draft field selects 422. The specification covers these decision functions. It assumes that the caller supplies the actual count or length. Run `tests/policies.sh` to verify all three and deliberately falsify each one. PostgreSQL and the runtime check the query bound before commit. Ownership, identity and path matching are covered by integration tests. See the application’s specs/policy.rt, specs/Lib.antt and proofs/Lib.antt. Incomplete proof sources and application modules that would replace the policy library fail staging. The [CI proof run](https://github.com/vcombey/rwf/actions/runs/50661086616/job/156323789569) checks all three laws.
 
 ## Runtime
 

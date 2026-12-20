@@ -43,6 +43,17 @@ def chapter($page):
   ([$parts[]|"<section id=\""+.id+"\"><h2>"+.name+"</h2>"+example+"<p>"+(.detail|tr)+"</p></section>"]|join(""))+
   "<section id=\"troubleshooting\"><h2>{{Troubleshooting|Dépannage}}</h2><ul>"+([$page.tips[]|"<li>"+tr+"</li>"]|join(""))+"</ul></section>"+
   pager($page.slug)+"</main>"+outline("{{On this page|Sur cette page}}";$parts+[{id:"troubleshooting",name:"{{Troubleshooting|Dépannage}}"}]);
+# Keep the highlighted projection in the landing demo identical to the checked action.
+def article_query:
+  ($files[0]["examples/journal/routes/article/_slug/get.rt"] |
+    (capture("(?<query>pub fn action[\\s\\S]*?\"#\\)\\?;)").query // error("Missing article query"))) as $src |
+    ($src | @html |
+      gsub("(?<word>\\b(?:pub fn|let|sql!|as|SELECT|FROM|WHERE|AND|JOIN|ON|AS|EXISTS|LIMIT)\\b)";"<span class=\"code-key\">"+.word+"</span>") |
+      sub("ArticleSlug";"<span class=\"contract-token contract-input\" data-type=\"request\" data-link=\"address\">ArticleSlug</span>") |
+      sub("\\{slug\\}";"<span class=\"contract-token\" data-type=\"request\" data-link-source=\"address\">{slug}</span>") |
+      gsub("\\{ctx[.]user\\}";"<span class=\"code-param\">{ctx.user}</span>") |
+      gsub("&quot;(?<key>article\\.(?:slug|title|description|body|author\\.username|author\\.following))&quot;";"<span class=\"contract-token\" data-type=\"response\" data-link=\""+.key+"\">&quot;"+.key+"&quot;</span>")) +
+    "\n    <span class=\"code-comment\">// …</span>\n}";
 def chapter_results:
   [$groups[].pages[] |
     ([.slug, (.title|tr), (.intro|tr), (.section|tr), (.detail|tr), (.tips[]|tr),
@@ -60,7 +71,7 @@ def render($path;$title;$body):
     gsub("@other";$base+$other+"/"+$path)|gsub("@lang";$base+$prefix)|gsub("@root";$base)) as $result |
   {path:($prefix+"/"+$path+"index.html"), body:$result};
 
-render("";"RWF — The Singularity Framework";($landing|sub("@chapters";chapter_results)|sub("@count";([$groups[].pages[]]|length|tostring)))),
+render("";"RWF — The Singularity Framework";($landing|sub("@article-query";article_query)|sub("@chapters";chapter_results)|sub("@count";([$groups[].pages[]]|length|tostring)))),
 render("guide/";"Guide · RWF";guide),
 render("recherche/";"RWF · "+(["Search","Recherche"]|tr);search),
 render("code/";"Code · RWF";$explorer),

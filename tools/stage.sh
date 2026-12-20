@@ -53,6 +53,12 @@ BUILD
 # A project can ship a core-free policy library with checked specifications.
 # Stage every member or fail, so partial checkouts cannot silently lose proofs.
 if [[ $1 == app && ( -e $3/specs || -e $3/proofs ) ]]; then
+    for path in policy.rt policy; do
+        if [[ -e $3/$path ]]; then
+            echo "$path conflicts with the verification library specs/policy.rt" >&2
+            exit 1
+        fi
+    done
     for file in specs/policy.rt specs/Lib.antt proofs/Lib.antt; do
         [[ -s $3/$file ]] || { echo "Missing application verification source $file" >&2; exit 1; }
     done
