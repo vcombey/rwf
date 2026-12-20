@@ -3,7 +3,6 @@
 use crate::rwf::{Context, FormIssue, Submission, Task, failure, reply};
 use crate::json::{Decode, Object, Value, Parse, INVALID, parse};
 use crate::schema::{keys, required, validate};
-use crate::wire::frame;
 use crate::transport::Request;
 
 type Validator = fn(&Context, &str, &mut String) -> Task<Option<crate::generated::Message>>;
@@ -87,7 +86,7 @@ pub fn body<T: Decode>(
         let mandatory = required(&spec, key);
         if input.form {
             if let Some(Value::Text(s)) = fields.remove(key) {
-                if !secret { crate::channel::emit(format!("FIELD\t{}\t{}", frame(key), frame(&s))); }
+                if !secret { crate::channel::current(|a| { a.fields.insert(key.to_string(), (&s).to_string()); }); }
                 if mandatory || !s.is_empty() { fields.insert(key.clone(), scalar(rule, s, true)); }
             }
         }
@@ -98,7 +97,7 @@ pub fn body<T: Decode>(
             else { Ok(()) };
         if let Some(Value::Text(text)) = raw {
             if !secret {
-                if !input.form { crate::channel::emit(format!("FIELD\t{}\t{}", frame(key), frame(text))); }
+                if !input.form { crate::channel::current(|a| { a.fields.insert(key.to_string(), (text).to_string()); }); }
                 if result.is_ok() { callbacks.push((key,text.clone())); }
             }
         }

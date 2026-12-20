@@ -372,7 +372,7 @@ impl Database {
         self.query(if result.is_ok() { "COMMIT" } else { "ROLLBACK" }, &[])?;
         result
     }
-    fn checked_inner(&mut self, sql: &str, expected: &str, count: Cardinality, params: &[Cell]) -> Result<Rows> {
+    pub(crate) fn checked_inner(&mut self, sql: &str, expected: &str, count: Cardinality, params: &[Cell]) -> Result<Rows> {
         let desc = self.prepare(sql)?;
         if signature(self, &desc)? != expected {
             return Err("TypedSQL schema changed");

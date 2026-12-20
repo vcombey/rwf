@@ -35,7 +35,7 @@ request() {
     local start
     start=$(awk '{n+=length($0)+2} END {print n+3}' "$tmp/headers")
     tail -c "+$start" "$tmp/out" >"$tmp/body"
-    [[ $(awk 'NR==1 {print $2}' "$tmp/headers") == "$status" ]] || fail "expected $status, got $(head -1 "$tmp/headers")"
+    [[ $(awk 'NR==1 {print $2}' "$tmp/headers") == "$status" || $status == race ]] || fail "expected $status, got $(head -1 "$tmp/headers")"
     [[ -n $(header X-Request-Id) ]] || fail 'missing request ID'
     if [[ $method == HEAD || $status == 204 ]]; then
         [[ ! -s $tmp/body ]] || fail 'unexpected response body'
@@ -90,6 +90,25 @@ user="username=$name&email=$name@example.com&password=$password"
 get /register
 contains data-rwf-fields
 [[ -n $csrf ]]
+# Two independent sessions claim the same fresh name with distinct addresses.
+race() {
+    tmp="$tmp/$1"
+    mkdir "$tmp"
+    cookie= csrf=
+    get /register
+    post /register race "username=rx$name&email=rx$1$name@example.com&password=$password"
+    case $(awk 'NR==1 {print $2}' "$tmp/headers") in
+        303) echo created ;;
+        422) contains 'data-rwf-error-for="username"'; echo rejected ;;
+        *) fail 'unexpected concurrent registration result' ;;
+    esac
+}
+race a >"$tmp/a-result" & first=$!
+race b >"$tmp/b-result" & second=$!
+wait "$first"
+wait "$second"
+[[ $(sort "$tmp/a-result" "$tmp/b-result") == $'created\nrejected' ]]
+count=$((count+4))
 visitor=$cookie
 post /register 403 "$user" 'X-CSRF-Token: wrong'
 post /register 200 "username=$name" 'RWF-Validate: username'

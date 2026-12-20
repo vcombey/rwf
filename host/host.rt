@@ -10,13 +10,12 @@ pub struct Route {
     pub negotiate: bool,
     pub media: &'static [&'static str],
     pub pages: &'static [&'static str],
-    pub views: &'static [(&'static str, &'static str)],
     pub preview: bool,
     pub preview_json: bool,
     pub preview_html: bool,
     pub schema: &'static str,
 }
-use crate::channel::Action;
+use crate::channel::Incoming as Action;
 use crate::encoding::{quote, Encode};
 use crate::{crypto, generated, postgres};
 use std::collections::BTreeMap;
@@ -198,15 +197,9 @@ pub fn dispatch(
         .to_ascii_lowercase();
     if expected.is_empty() && generated::MCP && method == "POST" && path == "/mcp" {
         let mut a = Action::new("@mcp", "", false, true, &locale, h);
-        a.flag(h.contains_key("origin"));
-        a.flag(media == "application/json");
-        a.flag(json.0 > 0);
-        a.add(
-            h.get("mcp-protocol-version")
-                .map(|s| s.as_str())
-                .unwrap_or("2025-06-18"),
-        );
-        a.add(body);
+        a.form = media == "application/json";
+        a.accepts = json.0 > 0;
+        a.body = body.to_string();
         let mut res = a.run().response;
         if res.status != 202 {
             res.header("Content-Type", "application/json");
@@ -365,15 +358,13 @@ fn run(
     let mut a = Action::new(r.name, &user, hx && r.html, api, locale, h);
     a.csrf = csrf.clone();
     a.login = login;
-    a.add(path);
-    a.add(query);
-    a.flag(form && !r.media.is_empty());
-    a.optional(preview);
-    a.add(if r.media.is_empty() { "" } else { body });
-    a.flag(mutation && r.session && (r.access != "visitor" || !token.is_empty()));
-    for (post, key) in r.views {
-        a.optional(fields.get(&format!("{post}.{key}")).map(|s| s.as_str()));
-    }
+    a.path = path.to_string();
+    a.query = query.to_string();
+    a.form = form && !r.media.is_empty();
+    a.selection = preview.map(|v| v.to_string());
+    if !r.media.is_empty() { a.body = body.to_string(); }
+    a.check = mutation && r.session && (r.access != "visitor" || !token.is_empty());
+    a.views = fields.clone();
     let a = a.run();
     let mut res = a.response;
     match a.kind.as_str() {

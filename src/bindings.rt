@@ -16,9 +16,6 @@ macro_rules! domain {
         impl Clone for $name {
             fn clone(&self) -> Self { Self(self.0.clone()) }
         }
-        impl $crate::rwf::Read for $name {
-            fn read() -> Self { Self::new($crate::rwf::Read::read()).expect("invalid domain value") }
-        }
         impl $crate::rwf::Encode for $name {
             fn encode(&self) -> String { self.0.encode() }
         }
@@ -49,9 +46,6 @@ macro_rules! domain {
 macro_rules! record {
     (pub struct $name:ident { $($key:ident: $ty:ty),* }) => {
         pub struct $name { $(pub $key: $ty),* }
-        impl $crate::rwf::Read for $name {
-            fn read() -> Self { Self { $($key: $crate::rwf::Read::read()),* } }
-        }
     }
 }
 

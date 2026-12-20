@@ -1,8 +1,6 @@
 #![dialect(Rust)]
 
-// libpq returns PostgreSQL's text format. Decode only after consuming all
-// cells, including on failure, so an error cannot desynchronize the pipe.
-use crate::rwf::{Failure, Task, Read, line};
+use crate::rwf::{Failure, Task};
 
 pub trait Column: Sized {
     fn column(raw: Option<String>) -> Task<Self>;
@@ -102,24 +100,14 @@ pub fn query<T>(
     name: &str, params: Vec<Option<String>>, width: u32,
     decode: impl Fn(&mut Row) -> Task<T>,
 ) -> Task<Vec<T>> {
-    crate::wire::sql(name, params);
-    if !bool::read() { return Err(Failure::Database); }
     let mut rows = Vec::new();
-    let mut failed = false;
-    for _ in 0..u32::read() {
-        let mut cells = Vec::new();
-        for _ in 0..width {
-            let frame = line();
-            if frame == "-" { cells.push(None); }
-            else if let Some(value) = frame.strip_prefix('+') { cells.push(Some(value.to_string())); }
-            else { failed = true; }
-        }
+    for mut cells in crate::channel::query(name, &params)? {
+        if cells.len() != width as usize { return Err(Failure::Database); }
         cells.reverse();
         let mut row = Row { cells };
-        match decode(&mut row) {
-            Ok(value) if row.cells.is_empty() => rows.push(value),
-            _ => failed = true,
-        }
+        let value = decode(&mut row)?;
+        if !row.cells.is_empty() { return Err(Failure::Database); }
+        rows.push(value);
     }
-    if failed { Err(Failure::Database) } else { Ok(rows) }
+    Ok(rows)
 }

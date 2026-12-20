@@ -1,164 +1,123 @@
 #![dialect(Rust)]
 
-// Per-thread action state. Re-entrant MCP calls push a separate action.
 use crate::host::{Map, Response};
+use crate::rwf::{Failure, Task};
 use crate::{crypto, generated, postgres};
 use std::cell::RefCell;
-use std::collections::VecDeque;
 
-pub struct Action {
-    pub input: VecDeque<String>,
-    pub fields: Map,
-    pub issues: Vec<(String, String, String)>,
+pub struct Incoming {
+    pub name: String,
+    pub user: Option<String>,
+    pub fragment: bool,
+    pub json: bool,
+    pub locale: String,
     pub headers: Map,
-    pub response: Response,
+    pub path: String,
+    pub query: String,
+    pub form: bool,
+    pub selection: Option<String>,
+    pub body: String,
+    pub check: bool,
+    pub views: Map,
     pub csrf: String,
     pub login: bool,
+    pub accepts: bool,
+}
+impl Incoming {
+    pub fn new(name: &str, user: &str, fragment: bool, json: bool, locale: &str, headers: &Map) -> Self {
+        Self {
+            name: name.to_string(), user: if user.is_empty() { None } else { Some(user.to_string()) },
+            fragment, json, locale: locale.to_string(), headers: headers.clone(),
+            path: String::new(), query: String::new(), form: false,
+            selection: None, body: String::new(), check: false, views: Map::new(),
+            csrf: String::new(), login: false, accepts: false,
+        }
+    }
+    pub fn run(self) -> Action {
+        scope(|| generated::dispatch(self)).1
+    }
+    pub fn csrf_status(&self, supplied: &str) -> u32 {
+        let token = if supplied.is_empty() { crate::host::get(&self.headers, "x-csrf-token") } else { supplied };
+        if self.csrf.is_empty() || !crypto::equal(token, &self.csrf) { 403 }
+        else if self.login { 303 } else { 200 }
+    }
+}
+
+pub struct Action {
+    pub fields: Map,
+    pub issues: Vec<(String, String, String)>,
+    pub response: Response,
     pub kind: String,
     pub extra: String,
+    db: Option<postgres::Database>,
+    depth: u32,
+    aborted: bool,
 }
+
+// Only output and the transaction are scoped. A nested tool dispatch gets its own frame.
 std::thread_local! { static STACK: RefCell<Vec<Action>> = RefCell::new(Vec::new()); }
+pub fn scope<T>(run: impl FnOnce() -> T) -> (T, Action) {
+    STACK.with(|s| s.borrow_mut().push(Action {
+        fields: Map::new(), issues: Vec::new(), response: Response::new(500),
+        kind: String::new(), extra: String::new(), db: None, depth: 0, aborted: false,
+    }));
+    let value = run();
+    (value, STACK.with(|s| s.borrow_mut().pop().unwrap()))
+}
+pub fn current<T>(f: impl FnOnce(&mut Action) -> T) -> T {
+    STACK.with(|s| f(s.borrow_mut().last_mut().expect("outside an action")))
+}
+pub fn finish(status: u32, kind: &str, body: String, extra: String) {
+    current(|a| {
+        a.response.status = status;
+        a.kind = kind.to_string();
+        a.response.body = body;
+        a.extra = extra;
+    });
+}
 
 impl Action {
-    pub fn new(name: &str, user: &str, hx: bool, json: bool, locale: &str, headers: &Map) -> Self {
-        let mut a = Self {
-            input: VecDeque::new(),
-            fields: Map::new(),
-            issues: Vec::new(),
-            headers: headers.clone(),
-            response: Response::new(500),
-            csrf: String::new(),
-            login: false,
-            kind: String::new(),
-            extra: String::new(),
-        };
-        a.add(name);
-        a.optional(if user.is_empty() { None } else { Some(user) });
-        a.flag(hx);
-        a.flag(json);
-        a.add(locale);
-        a
+    fn connection(&mut self) -> postgres::Result<&mut postgres::Database> {
+        if self.db.is_none() { self.db = Some(postgres::open()?); }
+        Ok(self.db.as_mut().unwrap())
     }
-    pub fn add(&mut self, s: &str) {
-        self.input.push_back(s.to_string());
+    fn execute(&mut self, name: &str, params: &[postgres::Cell]) -> postgres::Result<postgres::Rows> {
+        let (sql, sig, count) = generated::statement(name).ok_or("unknown statement")?;
+        if self.depth == 0 { self.connection()?.checked(sql, sig, count, params) }
+        else { self.connection()?.checked_inner(sql, sig, count, params) }
     }
-    pub fn flag(&mut self, b: bool) {
-        self.add(if b { "true" } else { "false" });
-    }
-    pub fn optional(&mut self, value: Option<&str>) {
-        self.flag(value.is_some());
-        if let Some(s) = value {
-            self.add(s);
-        }
-    }
-    pub fn run(self) -> Self {
-        STACK.with(|s| s.borrow_mut().push(self));
-        generated::dispatch();
-        STACK.with(|s| s.borrow_mut().pop().unwrap())
-    }
-    fn sql(&mut self, args: &[&str]) -> postgres::Result<()> {
-        let (sql, sig, count) = generated::statement(args[1]).ok_or("unknown statement")?;
-        let mut params = Vec::new();
-        for field in &args[2..] {
-            params.push(if *field == "-" {
-                None
-            } else {
-                Some(decode(field.strip_prefix('+').ok_or("invalid parameter")?))
-            });
-        }
-        let rows = postgres::open()?.checked(sql, sig, count, &params)?;
-        self.flag(true);
-        self.add(&rows.len().to_string());
-        for row in rows {
-            for cell in row {
-                match cell {
-                    Some(value) => self.add(&format!("+{value}")),
-                    None => self.add("-"),
-                }
-            }
-        }
+    fn command(&mut self, sql: &str) -> Task<()> {
+        let result = self.connection().and_then(|db| db.query(sql, &[]));
+        if result.is_err() { self.aborted = true; return Err(Failure::Database); }
         Ok(())
     }
 }
-fn decode(s: &str) -> String {
-    s.replace("%09", "\t")
-        .replace("%0A", "\n")
-        .replace("%0D", "\r")
-        .replace("%25", "%")
+pub fn query(name: &str, params: &[postgres::Cell]) -> Task<postgres::Rows> {
+    current(|a| a.execute(name, params).map_err(|why| {
+        if a.depth > 0 { a.aborted = true; }
+        eprintln!("TypedSQL {name}: {why}");
+        Failure::Database
+    }))
 }
-pub fn line() -> String {
-    STACK.with(|s| {
-        s.borrow_mut()
-            .last_mut()
-            .unwrap()
-            .input
-            .pop_front()
-            .expect("missing input")
+pub fn transaction<T>(run: impl FnOnce() -> Task<T>) -> Task<T> {
+    current(|a| {
+        if a.aborted { return Err(Failure::Database); }
+        a.command(if a.depth == 0 { "BEGIN" } else { "SAVEPOINT rwf_nested" })?;
+        a.depth += 1;
+        Ok(())
+    })?;
+    let result = run();
+    current(|a| {
+        a.depth -= 1;
+        let failed = a.aborted;
+        a.aborted = false;
+        let rollback = result.is_err() || failed;
+        if a.depth == 0 {
+            a.command(if rollback { "ROLLBACK" } else { "COMMIT" })?;
+        } else {
+            if rollback { a.command("ROLLBACK TO SAVEPOINT rwf_nested")?; }
+            a.command("RELEASE SAVEPOINT rwf_nested")?;
+        }
+        if failed { Err(Failure::Database) } else { result }
     })
-}
-pub fn emit(frame: String) {
-    let v: Vec<&str> = frame.split('\t').collect();
-    let mut a = STACK.with(|s| s.borrow_mut().pop().unwrap());
-    match v[0] {
-        "END" => {
-            a.response.status = v[1].parse().unwrap();
-            a.kind = v[2].to_string();
-            a.response.body = decode(v[3]);
-            if v.len() > 4 {
-                a.extra = decode(v[4]);
-            }
-        }
-        "WATCH" => a
-            .response
-            .watches
-            .push((v[1].to_string(), v[2].to_string())),
-        "ISSUE" => a.issues.push((decode(v[1]), decode(v[2]), decode(v[3]))),
-        "FIELD" => {
-            a.fields.insert(decode(v[1]), decode(v[2]));
-        }
-        "CSRF" => {
-            let supplied = decode(v[1]);
-            let token = if supplied.is_empty() {
-                crate::host::get(&a.headers, "x-csrf-token")
-            } else {
-                &supplied
-            };
-            let valid = !a.csrf.is_empty() && crypto::equal(token, &a.csrf);
-            a.add(if !valid {
-                "403"
-            } else if a.login {
-                "303"
-            } else {
-                "200"
-            });
-        }
-        "SQL" => {
-            if let Err(why) = a.sql(&v) {
-                eprintln!("TypedSQL {}: {}", v[1], why);
-                a.flag(false);
-            }
-        }
-        "HASH" => {
-            a.flag(true);
-            a.add(&crypto::password(&decode(v[1]), &crypto::token(16)));
-        }
-        "VERIFY" => a.flag(crypto::verify(&decode(v[1]), &decode(v[2]))),
-        "CALL" => {
-            let mut h = Map::new();
-            for key in ["cookie", "x-csrf-token"] {
-                if let Some(s) = a.headers.get(key) {
-                    h.insert(key.to_string(), s.clone());
-                }
-            }
-            h.insert("accept".to_string(), "application/json".to_string());
-            h.insert("content-type".to_string(), v[4].to_string());
-            let response =
-                crate::host::dispatch(v[2], &decode(v[3]), &h, &decode(v[5]), &Map::new(), v[1]);
-            a.flag((200..300).contains(&response.status));
-            a.flag(crate::host::get(&response.headers, "Content-Type") == "application/json");
-            a.add(&response.body);
-        }
-        _ => panic!("invalid action message"),
-    }
-    STACK.with(|s| s.borrow_mut().push(a));
 }

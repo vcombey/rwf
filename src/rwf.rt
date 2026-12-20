@@ -42,31 +42,15 @@ pub use crate::encoding::{quote,Encode};
 
 // Watch keys belong to the current action, including nested MCP invocations.
 pub fn watch(table: &str) {
-    crate::channel::emit(format!("WATCH\t{table}\t*"));
+    crate::channel::current(|a| a.response.watches.push((table.to_string(), "*".to_string())));
 }
 
 pub fn watch_key(table: &str, key: &str, value: &str) {
     let encoded = frame(value);
-    crate::channel::emit(format!("WATCH\t{table}\t{key}:{encoded}"));
+    crate::channel::current(|a| a.response.watches.push((table.to_string(), format!("{key}:{encoded}"))));
 }
 
-pub use crate::channel::line;
-pub trait Read { fn read() -> Self; }
-impl Read for String { fn read() -> Self { line() } }
-impl Read for bool { fn read() -> Self { line() == "true" } }
-impl Read for u32 { fn read() -> Self { line().parse().unwrap() } }
-impl Read for i32 { fn read() -> Self { line().parse().unwrap() } }
-impl Read for i64 { fn read() -> Self { line().parse().unwrap() } }
-impl<T: Read> Read for Option<T> {
-    fn read() -> Self { if bool::read() { Some(T::read()) } else { None } }
-}
-impl<T: Read> Read for Vec<T> {
-    fn read() -> Self {
-        let mut rows = Vec::new();
-        for _ in 0..u32::read() { rows.push(T::read()); }
-        rows
-    }
-}
+pub use crate::channel::transaction;
 pub struct FormIssue { pub field: String, pub code: String, pub message: String }
 pub enum Submission<T> { Valid(T), Invalid(Vec<FormIssue>) }
 pub fn many<T>(rows: Task<Vec<T>>) -> Task<Vec<T>> { rows }
@@ -91,21 +75,18 @@ impl<T> Optional<T> for Task<T> {
     }
 }
 pub fn hash_password(password: &String) -> Task<String> {
-    crate::channel::emit(format!("HASH\t{}", frame(&password)));
-    if !bool::read() { return Err(Failure::Database); }
-    Ok(line())
+    Ok(crate::crypto::password(password, &crate::crypto::token(16)))
 }
 pub fn verify_password(password: &String, hash: &String) -> bool {
-    crate::channel::emit(format!("VERIFY\t{}\t{}", frame(&password), frame(&hash)));
-    bool::read()
+    crate::crypto::verify(password,hash)
 }
-pub fn reply(code: u32, kind: &str, body: String) {
-    crate::channel::emit(format!("END\t{code}\t{kind}\t{}", frame(&body)));
+pub(crate) fn reply(code: u32, kind: &str, body: String) {
+    crate::channel::finish(code, kind, body, String::new());
 }
-pub fn redirect(r: Redirect) {
+pub(crate) fn redirect(r: Redirect) {
     match r {
         Redirect::To(url) => reply(303, "location", url.0),
-        Redirect::SignIn(id, url) => crate::channel::emit(format!("END\t303\tin\t{}\t{}", frame(&url.0), frame(&id))),
+        Redirect::SignIn(id, url) => crate::channel::finish(303,"in",url.0,id.to_string()),
         Redirect::SignOut(url) => reply(303, "out", url.0),
     }
 }

@@ -22,7 +22,37 @@ fn bindings(id: String) -> Task<()> {
     Ok(())
 }
 
+fn setting() -> Task<String> {
+    Ok(sql!("SELECT current_setting('rwf.probe') AS value")?.value)
+}
+
+fn transactions() -> Task<()> {
+    sql!("SELECT set_config('rwf.probe', 'initial', false) AS value")?;
+    let cancelled: Task<()> = transaction(|| {
+        sql!("SELECT set_config('rwf.probe', 'first', false) AS value")?;
+        assert_eq!(setting()?, "first");
+        let inner: Task<()> = transaction(|| {
+            sql!("SELECT set_config('rwf.probe', 'second', false) AS value")?;
+            assert_eq!(setting()?, "second");
+            Err(Failure::Missing)
+        });
+        assert!(matches!(inner,Err(Failure::Missing)));
+        assert_eq!(setting()?, "first");
+        Err(Failure::Missing)
+    });
+    assert!(matches!(cancelled, Err(Failure::Missing)));
+    assert_eq!(setting()?, "initial");
+    transaction(|| {
+        sql!("SELECT set_config('rwf.probe', 'commit', false) AS value")?;
+        Ok(())
+    })?;
+    assert_eq!(setting()?, "commit");
+    Ok(())
+}
+
 pub fn test() {
+    assert!(crate::channel::scope(transactions).0.is_ok());
+    println!("PASS transaction commit, rollback and nested savepoint");
     assert!(matches!(statement("total").unwrap().2, Cardinality::ExactlyOne));
     assert!(matches!(statement("lookup").unwrap().2, Cardinality::AtMostOne));
     assert!(matches!(statement("nested").unwrap().2, Cardinality::Many));

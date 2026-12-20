@@ -1,7 +1,6 @@
 #![dialect(Rust)]
 
-// Private one-line protocol. A leading '+' distinguishes a bound empty string
-// from SQL NULL. No JSON envelope around a body, a password or a SQL value.
+// Escape delimiters in row subscription keys.
 pub fn frame(s: &str) -> String {
     s.replace("%","%25").replace("\t","%09").replace("\n","%0A").replace("\r","%0D")
 }
@@ -40,16 +39,4 @@ impl<T: Parameter> Parameter for Vec<T> {
         }
         Some(format!("{{{}}}", elements.join(",")))
     }
-}
-
-pub fn sql(name: &str, params: Vec<Option<String>>) {
-    let mut request = format!("SQL\t{name}");
-    for param in params {
-        request.push('\t');
-        if let Some(value) = param {
-            request.push('+');
-            request.push_str(&frame(&value));
-        } else { request.push('-'); }
-    }
-    crate::channel::emit(format!("{request}"));
 }

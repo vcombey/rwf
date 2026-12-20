@@ -27,7 +27,7 @@ A test path names the regression check. An open item is a work item, not a guara
 ## Form processing
 
 - **07, 23, 24.** A source token reader discovers public actions and optional hooks. An operation gets its own field enum. The catalog supplies the message enum, so a validator selects one key for both JSON and HTML. Only non-secret text fields reach the optional business hook. Normalize the selected value, then validate again before constructing the input. Keep the submitted non-secret text for feedback. Journal shares account lookups and draft rules under `model/`.
-- **25.** A preflight uniqueness check does not reserve an account name. After an unsuccessful write, check both owners, excluding the current account for an update. If neither owner accounts for the conflict, preserve a database failure. See `tests/native_host.sh` for name and email feedback. A simultaneous conflict test is still required.
+- **25.** A preflight uniqueness check does not reserve an account name. After an unsuccessful write, check both owners, excluding the current account for an update. If neither owner accounts for the conflict, preserve a database failure. See `tests/native_host.sh` for name and email feedback. The same test runs two independent clients concurrently and requires one redirect and one username conflict. It does not assume which request wins.
 
 ## SQL at the call site
 
@@ -37,13 +37,17 @@ A test path names the regression check. An open item is a work item, not a guara
 
 - **42.** The delete-comment action consumes the checked policy library in Journal. It proves how zero, one and multiple rows map to 404, 204 and 500. PostgreSQL and the runtime check the query bound before commit. Ownership, identity and path matching are covered by integration tests. See the application’s specs/policy.rt, specs/Lib.antt and proofs/Lib.antt. Incomplete proof sources fail staging.
 
+## Runtime
+
+- **21, 39.** One connection per database-using action. `transaction(|| { ... })` commits on success and rolls back on failure. Nested calls use savepoints. Errors in checked SQL invalidate the scope even when handled locally. Outside a group, each statement keeps its own cardinality check and commit. The native transaction test observes state after commit, rollback and a nested rollback. Input, rows, hashes, validation issues and tool calls travel as typed values. Only the response and database connection are scoped to the current thread. Reentrant tool calls push a distinct scope. See `host/channel.rt`, `tests/native_cardinality.rt` and `tests/native_host.sh`.
+
 ## Open implementation work
 
-- **20–21.** Remaining nullability cases and transaction scopes.
+- **20.** Remaining nullability cases.
 - **15.** Restrict escape hatches.
-- **24–25, 54–55.** Typed form controls, a concurrent conflict test and feedback independent of serialized attribute order.
+- **24, 54–55.** Typed form controls and feedback independent of serialized attribute order.
 - **28–30, 32–33, 35–36.** Error resolution, HTTP parameters and status types, nullable fields, structural layouts, assets and localization.
-- **38–40.** Typed subscriptions, in-process action protocol, concurrency and diagnostics.
+- **38, 40.** Typed subscriptions, concurrency and diagnostics.
 - **45–46, 50–51.** Disposable database checks, reload, route synchronization and port selection.
 
 ## Deferred scope

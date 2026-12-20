@@ -424,7 +424,6 @@ pub fn emit(
             reads.push_str(&format!("let Ok(p{i})=crate::input::parameter::<{t}>({:?},request.{}.get({:?})) else {{return reply(400,\"bad\",String::new());}};",p.schema.encode(),p.kind,p.name));
             params.push_str(&format!(",p{i}"));
         }
-        let mut provided = String::new();
         for (i, v) in r.views.iter().enumerate() {
             let form = routes
                 .iter()
@@ -442,10 +441,12 @@ pub fn emit(
                 ));
                 views.insert(v.clone(), form.name.clone());
             }
+            reads.push_str(&format!("let v{i}={v}{{"));
             for k in columns {
-                provided.push_str(&format!("({:?},{k:?}),", form.name));
+                let key = format!("{}.{k}",form.name);
+                reads.push_str(&format!("{k}:input.views.get({key:?}).cloned(),"));
             }
-            reads.push_str(&format!("let v{i}:{v}=Read::read();"));
+            reads.push_str("};");
             params.push_str(&format!(",v{i}"));
         }
         let view = format!("{}View", title(name));
@@ -549,10 +550,10 @@ pub fn emit(
             call("")
         };
         let page = layout(&r.file, files, "page");
-        arms.push_str(&format!("{name:?}=>{{let policy=crate::errors::Validation{{api:json,status:{status},array:{array}}};let Some(request)=crate::transport::Request::read({path:?}) else {{return;}};{reads} let layout=|page|if fragment{{page}}else{{{page}}};let ctx={ctx};{dispatch}}},\n"));
+        arms.push_str(&format!("{name:?}=>{{let policy=crate::errors::Validation{{api:json,status:{status},array:{array}}};let Some(request)=crate::transport::Request::read({path:?},&input) else {{return;}};{reads} let layout=|page|if fragment{{page}}else{{{page}}};let ctx={ctx};{dispatch}}},\n"));
         let media = &r.media;
         let negotiate = res.has("406") || generic;
-        registry.push_str(&format!("Route{{name:{name:?},path:{path:?},method:{method:?},access:{access:?},session:{session},html:{html},api:{api},negotiate:{negotiate},media:&{media:?},pages:&{pages:?},views:&[{provided}],preview:{preview},preview_json:{live_json},preview_html:{live_html},schema:{:?}}},\n",body.encode()));
+        registry.push_str(&format!("Route{{name:{name:?},path:{path:?},method:{method:?},access:{access:?},session:{session},html:{html},api:{api},negotiate:{negotiate},media:&{media:?},pages:&{pages:?},preview:{preview},preview_json:{live_json},preview_html:{live_html},schema:{:?}}},\n",body.encode()));
         if api && files.contains_key("mcp.rt") {
             let v = title(name);
             tools.push_str(&format!("{v},"));
@@ -568,12 +569,12 @@ pub fn emit(
             quote(info.s("title")),
             quote(info.s("version"))
         );
-        arms.push_str(&format!("\"@mcp\"=>{{let mut tools=Vec::new();for t in crate::mcp::tools(){{tools.push(t.spec());}} crate::rpc::dispatch(tools,{server:?});}},"));
+        arms.push_str(&format!("\"@mcp\"=>{{let mut tools=Vec::new();for t in crate::mcp::tools(){{tools.push(t.spec());}} crate::rpc::dispatch(tools,{server:?},&input);}},"));
     }
     out.push_str(&format!("pub fn preview_message(op:&str,field:&str)->Option<&'static str>{{match op{{{previews}_=>None}}}}\n"));
     out.push_str(&format!("pub fn issue(op:&str,field:&str,code:&str)->Option<Message>{{match op{{{issues}_=>None}}}}\n"));
     out.push_str(&format!("pub const MCP:bool={}; pub fn routes()->Vec<crate::host::Route>{{use crate::host::Route;vec![{registry}]}}\n",files.contains_key("mcp.rt")));
-    out.push_str("pub fn dispatch(){let name=line();let user:Option<SessionUser>=Read::read();let fragment=bool::read();let json=bool::read();let ctx=Context{user,locale:line()};let locale=ctx.locale.clone();let signed=ctx.user.is_some();match name.as_str(){");
+    out.push_str("pub fn dispatch(input:crate::channel::Incoming){let name=&input.name;let Ok(user)=<Option<SessionUser> as crate::rows::Column>::column(input.user.clone()) else {return;};let fragment=input.fragment;let json=input.json;let ctx=Context{user,locale:input.locale.clone()};let locale=ctx.locale.clone();let signed=ctx.user.is_some();match name.as_str(){");
     out.push_str(&arms);
     out.push_str("_=>reply(404,\"error\",String::new())}}\n");
     let mut result = String::from("macro_rules! url {\n");
