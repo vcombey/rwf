@@ -2,11 +2,19 @@
 use crate::rwf::*;
 use crate::generated::*;
 
+pub fn validate(_ctx: &Context, _field: CommentField, value: &mut String) -> Task<Option<Message>> {
+    Ok(crate::model::draft::required(value, Message::EnterComment, true))
+}
+
+pub fn issue(_field: CommentField, code: &str) -> Option<Message> {
+    if code == "too_short" { Some(Message::EnterComment) } else { None }
+}
+
 pub fn action(user: SignedIn, slug: ArticleSlug, input: CommentForm) -> Action<CommentResponse> {
     sql!(add_comment, "
       INSERT INTO article_comments (article_id, author_id, body)
       SELECT id, $1, $2 FROM articles WHERE slug = $3
       RETURNING id
-    ", user.id, CommentFormBody::new(input.body.trim().to_string()).map_err(|_| Failure::Database)?, slug)?;
+    ", user.id, input.body, slug)?;
     Ok(CommentResponse::Status204)
 }

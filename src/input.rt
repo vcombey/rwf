@@ -6,7 +6,7 @@ use crate::schema::{keys, required, validate};
 use crate::wire::frame;
 use crate::transport::Request;
 
-type Validator = fn(&Context, &str, &str, &str) -> Task<Option<String>>;
+type Validator = fn(&Context, &str, &mut String) -> Task<Option<crate::generated::Message>>;
 
 fn scalar(spec: &Value, raw: String, form: bool) -> Value {
     match spec.get("type").and_then(|v| v.text().ok()) {
@@ -105,10 +105,17 @@ pub fn body<T: Decode>(
         if let Err(code) = result { issues.push((key.clone(),code.to_string())); }
     }
     if let Some(check) = validator {
-        for (key, text) in callbacks {
-            match check(ctx,operation,key,&text) {
-                Ok(Some(code)) => issues.push((key.clone(),code)),
-                Ok(None) => {},
+        for (key, mut text) in callbacks {
+            match check(ctx,key,&mut text) {
+                Ok(Some(message)) => issues.push((key.clone(),message.code().to_string())),
+                Ok(None) => {
+                    let normalized = Value::Text(text);
+                    if let Err(code) = validate(props.get(key).unwrap(), &normalized) {
+                        issues.push((key.clone(),code.to_string()));
+                    } else {
+                        fields.insert(key.clone(), normalized);
+                    }
+                }
                 Err(err) => { failure(err,500); return None; }
             }
         }
@@ -116,7 +123,10 @@ pub fn body<T: Decode>(
     if input.preview || !issues.is_empty() {
         let mut errors = Vec::new();
         for (field, code) in issues {
-            let code = crate::generated::issue_code(&field,code);
+            let code = match crate::generated::issue(operation,&field,&code) {
+                Some(message) => message.code().to_string(),
+                None => code,
+            };
             let message = crate::generated::issue_message(&ctx.locale, &code, props.get(&field).unwrap());
             errors.push(FormIssue { field, code, message });
         }

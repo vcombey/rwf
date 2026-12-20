@@ -105,22 +105,11 @@ pub fn discover(c: &Contract, sources: &Value) -> Vec<Route> {
                 .at(&file)
                 .text()
                 .unwrap_or_else(|_| panic!("missing {file}"));
-            let sig = src
-                .split_once("pub fn action")
-                .unwrap()
-                .1
-                .split_once('(')
-                .unwrap()
-                .1
-                .split_once(')')
-                .unwrap()
-                .0;
+            let functions = source::functions(src);
+            let args = functions.get("action").unwrap_or_else(|| panic!("{file}: missing pub fn action"));
             let mut views = Vec::new();
-            for param in sig.split(',') {
-                let ty = param.split_once(':').map(|x| x.1.trim()).unwrap_or("");
-                if ty.ends_with("View") {
-                    views.push(checked(ty).to_string());
-                }
+            for ty in args {
+                if ty.ends_with("View") { views.push(checked(ty).to_string()); }
             }
             let mut params = Vec::new();
             for list in [methods.at("parameters"), op.at("parameters")] {
@@ -160,7 +149,7 @@ pub fn discover(c: &Contract, sources: &Value) -> Vec<Route> {
             }
             let access = security(c, op);
             let session = access != "public"
-                || sig.split(',').next().unwrap().contains("Context")
+                || args.first().map(|s| s.as_str()) == Some("Context")
                 || media
                     .iter()
                     .any(|m| m == "application/x-www-form-urlencoded");
@@ -175,7 +164,7 @@ pub fn discover(c: &Contract, sources: &Value) -> Vec<Route> {
                 access,
                 views,
                 media,
-                manual: sig.contains("Submission<"),
+                manual: args.iter().any(|ty|ty.starts_with("Submission<")),
                 session,
             });
         }
@@ -395,16 +384,8 @@ pub fn emit(
     let mut views = Strings::new();
     let mut tools = String::new();
     let mut specs = String::new();
-    if src.s("validation.rt").contains("pub fn preview_message(") {
-        out.push_str("pub use crate::validation::preview_message;\n");
-    } else {
-        out.push_str("pub fn preview_message(_:&str,_:&str)->Option<&'static str>{None}\n");
-    }
-    if src.s("validation.rt").contains("pub fn issue_code(") {
-        out.push_str("pub use crate::validation::issue_code;\n");
-    } else {
-        out.push_str("pub fn issue_code(_:&str,code:String)->String{code}\n");
-    }
+    let mut previews = String::new();
+    let mut issues = String::new();
     for (path, module) in files {
         for (func, n) in [("not_found", 404), ("error", 500)] {
             if path == &format!("routes/{func}.rt") {
@@ -508,21 +489,37 @@ pub fn emit(
             let mut keys = String::new();
             let mut cases = String::new();
             let mut variants = String::new();
+            let mut decode = String::new();
             for (k, _) in body.at("properties").entries() {
                 keys.push_str(&format!("{k:?},"));
                 let field = title(k);
                 cases.push_str(&format!("Self::{field}=>{k:?},"));
                 variants.push_str(&format!("{field},"));
+                decode.push_str(&format!("{k:?}=>Self::{field},"));
             }
-            if preview {
+            let mut hook = "None".to_string();
+            let functions = source::functions(src.s(&r.file));
+            let validate = functions.contains_key("validate");
+            if preview || validate {
                 let en = format!("{}Field", title(name));
-                out.push_str(&format!("pub enum {en}{{{variants}}} impl {en}{{pub fn reject(self,code:&str,message:String)->Failure{{let k=match self{{{cases}}};Failure::Field(k.to_string(),code.to_string(),message)}}}}\n"));
+                out.push_str(&format!("pub enum {en}{{{variants}}} impl {en}{{
+                    pub fn name(&self)->&'static str{{match self{{{cases}}}}}
+                    fn from_name(key:&str)->Self{{match key{{{decode}_=>panic!(\"unknown field\")}}}}
+                    pub fn reject(self,message:Message,ctx:&Context)->Failure{{
+                        let code=message.code();
+                        Failure::Field(self.name().to_string(),code.to_string(),issue_message(&ctx.locale,code,&crate::json::Value::Null))
+                    }}
+                }}\n"));
+                if validate {
+                    hook = format!("Some(|ctx,key,value|crate::route_{name}::validate(ctx,{en}::from_name(key),value))");
+                }
+                if functions.contains_key("preview_message") {
+                    previews.push_str(&format!("{name:?}=>crate::route_{name}::preview_message({en}::from_name(field)).map(|m|m.code()),"));
+                }
+                if functions.contains_key("issue") {
+                    issues.push_str(&format!("{name:?}=>crate::route_{name}::issue({en}::from_name(field),code),"));
+                }
             }
-            let hook = if files.contains_key("validation.rt") {
-                "Some(crate::validation::validate)"
-            } else {
-                "None"
-            };
             let arg = if r.manual {
                 "payload"
             } else {
@@ -573,6 +570,8 @@ pub fn emit(
         );
         arms.push_str(&format!("\"@mcp\"=>{{let mut tools=Vec::new();for t in crate::mcp::tools(){{tools.push(t.spec());}} crate::rpc::dispatch(tools,{server:?});}},"));
     }
+    out.push_str(&format!("pub fn preview_message(op:&str,field:&str)->Option<&'static str>{{match op{{{previews}_=>None}}}}\n"));
+    out.push_str(&format!("pub fn issue(op:&str,field:&str,code:&str)->Option<Message>{{match op{{{issues}_=>None}}}}\n"));
     out.push_str(&format!("pub const MCP:bool={}; pub fn routes()->Vec<crate::host::Route>{{use crate::host::Route;vec![{registry}]}}\n",files.contains_key("mcp.rt")));
     out.push_str("pub fn dispatch(){let name=line();let user:Option<SessionUser>=Read::read();let fragment=bool::read();let json=bool::read();let ctx=Context{user,locale:line()};let locale=ctx.locale.clone();let signed=ctx.user.is_some();match name.as_str(){");
     out.push_str(&arms);

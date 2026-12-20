@@ -24,11 +24,16 @@ A test path names the regression check. An open item is a work item, not a guara
 - **10–12, 14.** Constrained named scalars are private tuple types with checked constructors. Decoders and SQL column readers validate the domain. A direct database reference supplies common constraints. A stricter form can refine another schema without tightening stored values. Typed links require those same values. A plain string cannot construct a password. A checked constructor is a runtime check, not a machine-checked proof of the length predicate. Check `tests/urls.rt` and `tests/negative.tsv`.
 - **11, 20.** Infer the identity of a direct SQL comparison or assignment from the analyzed PostgreSQL tree. Validated compatible foreign keys reuse the referenced type, including the session user. For expressions with no reliable origin, use the protocol type. Keep nulls from outer joins, literal NULL and NULLIF visible. Arbitrary expressions, arrays and 64-bit columns still need broader inference. Check `tests/native.sh` and `tests/native_cardinality.rt`.
 
+## Form processing
+
+- **07, 23, 24.** A source token reader discovers public actions and optional hooks. An operation gets its own field enum. The catalog supplies the message enum, so a validator selects one key for both JSON and HTML. Only non-secret text fields reach the optional business hook. Normalize the selected value, then validate again before constructing the input. Keep the submitted non-secret text for feedback. Journal shares account lookups and draft rules under `model/`.
+- **25.** A preflight uniqueness check does not reserve an account name. After an unsuccessful write, check both owners, excluding the current account for an update. If neither owner accounts for the conflict, preserve a database failure. See `tests/native_host.sh` for name and email feedback. A simultaneous conflict test is still required.
+
 ## Open implementation work
 
 - **07, 17–21.** Source parsing, automatic SQL bindings, nested projections, nullability and transaction scopes.
 - **15.** Restrict escape hatches.
-- **23–25, 54–55.** Typed validation, conflict handling and form feedback independent of serialized attribute order.
+- **24–25, 54–55.** Typed form controls, a concurrent conflict test and feedback independent of serialized attribute order.
 - **28–30, 32–33, 35–36.** Error resolution, HTTP parameters and status types, nullable fields, structural layouts, assets and localization.
 - **38–40.** Typed subscriptions, in-process action protocol, concurrency and diagnostics.
 - **42.** Connect business specifications to application verification.

@@ -393,9 +393,16 @@ pub fn messages(data: &Value, out: &mut String) {
         "pub const DEFAULT_LOCALE:&str={default:?};pub const LOCALES:&[&str]=&{names:?};\n"
     ));
     let mut cases = String::new();
+    let mut messages = String::new();
+    let mut codes = String::new();
     for (key, raw) in locales.at(default).entries() {
         checked(key);
         let integer = raw.text().unwrap().starts_with(".input");
+        if !integer {
+            let variant = title(key);
+            messages.push_str(&format!("{variant},"));
+            codes.push_str(&format!("Self::{variant}=>{key:?},"));
+        }
         let arg = if integer { ", value:i32" } else { "" };
         out.push_str(&format!(
             "pub fn msg_{key}(locale:&str{arg})->String {{ match locale {{\n"
@@ -436,5 +443,6 @@ pub fn messages(data: &Value, out: &mut String) {
         };
         cases.push_str(&format!("{key:?}=>msg_{key}(locale{extra}),"));
     }
+    out.push_str(&format!("pub enum Message{{{messages}}} impl Message {{pub fn code(self)->&'static str{{match self{{{codes}}}}}}}\n"));
     out.push_str(&format!("pub fn issue_message(locale:&str,code:&str,rule:&crate::json::Value)->String {{match code {{ {cases} _=>code.replace(\"_\",\" \") }} }}\n"));
 }

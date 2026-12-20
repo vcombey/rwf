@@ -386,7 +386,7 @@
               "Check availability",
               "Vérifier la disponibilité"
             ],
-            "file": "examples/journal/validation.rt",
+            "file": "examples/journal/model/account.rt",
             "lines": [
               1,
               17

@@ -1,6 +1,26 @@
 #![dialect(Rust)]
 use crate::rwf::*;
 use crate::generated::*;
+use crate::model::draft::required;
+
+pub fn validate(_ctx: &Context, field: CreateArticleField, value: &mut String) -> Task<Option<Message>> {
+    Ok(match field {
+        CreateArticleField::Title => required(value, Message::EnterTitle, true),
+        CreateArticleField::Description => required(value, Message::EnterDescription, true),
+        CreateArticleField::Body => required(value, Message::EnterBody, false),
+        CreateArticleField::Tags => None,
+    })
+}
+
+pub fn issue(field: CreateArticleField, code: &str) -> Option<Message> {
+    if !matches!(code, "too_short" | "invalid_value") { return None; }
+    match field {
+        CreateArticleField::Title => Some(Message::EnterTitle),
+        CreateArticleField::Description => Some(Message::EnterDescription),
+        CreateArticleField::Body => Some(Message::EnterBody),
+        CreateArticleField::Tags => None,
+    }
+}
 
 pub fn action<F: RedirectOrJson<PublishedArticle>>(user: SignedIn, input: ArticleForm) -> Action<CreateArticleResponse<F>> {
     let row = sql!(publish as PublishedArticle, "
@@ -8,9 +28,9 @@ pub fn action<F: RedirectOrJson<PublishedArticle>>(user: SignedIn, input: Articl
       VALUES (journal_slug($1), $2, $1, $3, $4, journal_tags(coalesce($5, '')))
       RETURNING slug
     ",
-      ArticleFormTitle::new(input.title.trim().to_string()).map_err(|_| Failure::Database)?,
+      input.title,
       user.id,
-      ArticleFormDescription::new(input.description.trim().to_string()).map_err(|_| Failure::Database)?,
+      input.description,
       input.body,
       input.tags
     )?;

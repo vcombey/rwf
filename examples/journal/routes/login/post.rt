@@ -2,6 +2,12 @@
 use crate::rwf::*;
 use crate::generated::*;
 
+pub fn issue(field: LoginField, code: &str) -> Option<Message> {
+    if matches!(field, LoginField::Email) && matches!(code, "too_short" | "invalid_value") {
+        Some(Message::EmailInvalid)
+    } else { None }
+}
+
 pub fn action(ctx: Context, input: Credentials) -> Action<LoginResponse> {
     let account = sql!(find_account, "
       SELECT id, password_hash FROM users WHERE email = lower(trim($1))
@@ -11,5 +17,5 @@ pub fn action(ctx: Context, input: Credentials) -> Action<LoginResponse> {
             return Ok(LoginResponse::Status303(Redirect::SignIn(user.id,url!(/))));
         }
     }
-    Err(LoginField::Password.reject("invalid_credentials", msg_invalid_credentials(&ctx.locale)))
+    Err(LoginField::Password.reject(Message::InvalidCredentials, &ctx))
 }

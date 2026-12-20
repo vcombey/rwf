@@ -1,0 +1,33 @@
+#![dialect(Rust)]
+use crate::rwf::*;
+use crate::generated::*;
+
+pub fn username(value: &mut String, owner: &Option<UserId>) -> Task<Option<Message>> {
+    *value = value.trim().to_string();
+    let Ok(name) = Username::new(value.clone()) else { return Ok(Some(Message::UsernameInvalid)); };
+    let conflict = sql!(username_owner, "
+      SELECT id FROM users WHERE username = $1 AND id IS DISTINCT FROM $2::uuid LIMIT 1
+    ", name, owner.clone()).optional()?;
+    Ok(if conflict.is_some() { Some(Message::UsernameTaken) } else { None })
+}
+
+pub fn email(value: &str, owner: &Option<UserId>) -> Task<Option<Message>> {
+    let conflict = sql!(email_owner, "
+      SELECT id FROM users WHERE email = lower($1) AND id IS DISTINCT FROM $2::uuid LIMIT 1
+    ", value.trim().to_string(), owner.clone()).optional()?;
+    Ok(if conflict.is_some() { Some(Message::EmailTaken) } else { None })
+}
+
+pub fn image(value: &str) -> Option<Message> {
+    let s = value.trim();
+    if s.is_empty() || s.starts_with("https://") || s.starts_with("http://") { None }
+    else { Some(Message::ImageInvalid) }
+}
+
+// Validation is a snapshot. Another request can commit before this write.
+// Recheck both owners, excluding the current user for a settings update.
+pub fn conflict(name: &AccountUsername, address: &Email, owner: &Option<UserId>) -> Task<Message> {
+    if let Some(error) = username(&mut name.to_string(), owner)? { return Ok(error); }
+    if let Some(error) = email(address, owner)? { return Ok(error); }
+    Err(Failure::Database)
+}

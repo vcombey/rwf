@@ -6,6 +6,7 @@ mod json;
 mod postgres;
 mod routes;
 mod sqlgen;
+mod source;
 
 use contract::*;
 use encoding::{quote, Encode};

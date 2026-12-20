@@ -178,6 +178,10 @@ cookie= csrf=
 get /register
 post /register 303 "username=${name}b&email=${name}b@example.com&password=$password"
 get /settings
+post /settings 422 "username=$name&email=other$name@example.com"
+contains 'data-rwf-error-for="username"'
+post /settings 422 "username=other$name&email=$name@example.com"
+contains 'data-rwf-error-for="email"'
 post "/profile/$name/follow" 204
 get '/?feed=following'
 contains Updated
