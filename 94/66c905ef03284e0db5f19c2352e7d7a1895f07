@@ -1,0 +1,35 @@
+README.md
+  s_323bf4acccd724::t_5af185a0c830dc 72-81
+examples/journal/proofs/Lib.antt
+  s_323bf4acccd724::t_85ed8e51288838 1-13
+examples/journal/routes/article/_slug/comments/_comment/delete.rt
+  s_323bf4acccd724::t_5e94c96cdee46e 6,10-15
+examples/journal/specs/Lib.antt
+  s_323bf4acccd724::t_d0057777510975 1-6
+examples/journal/specs/policy.rt
+  s_323bf4acccd724::t_d616472ce55bc9 1-6
+site/assets/explorer.mjs
+  s_323bf4acccd724::t_7fe5b4304ad9b9 58
+site/assets/guide-syntax.mjs
+  s_323bf4acccd724::t_1bf04cb1d63655 26
+tests/negative.tsv
+  s_323bf4acccd724::t_9e11d71c4c3445 32
+tools/stage.sh
+  s_323bf4acccd724::t_ea9449d095c242 47-65
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9466c905ef03284e0db5f19c2352e7d7a1895f07",
+  "prompts": {},
+  "sessions": {
+    "s_323bf4acccd724": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28db6-cb53-7a63-a974-de9257774f77",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    }
+  }
+}
