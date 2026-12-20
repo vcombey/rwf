@@ -1,0 +1,6 @@
+#![dialect(Rust)]
+use crate::rwf::*;
+
+pub fn login_url() -> Option<Url> {
+    Some(url!(/login))
+}

@@ -535,70 +535,13 @@ components:
         following: {type: boolean, description: Whether the signed-in reader follows the author.}
       required: [username, following]
       additionalProperties: false
-    ArticleSummary:
-      description: Fields displayed on a feed card.
-      type: object
-      properties:
-        slug: {$ref: '#/components/schemas/ArticleSlug'}
-        title: {$ref: '#/components/schemas/ArticleTitle'}
-        description: {$ref: '#/components/schemas/ArticleDescription'}
-        username: {$ref: '#/components/schemas/Username'}
-        tags: {type: array, items: {type: string}}
-        favoritesCount: {$ref: '#/components/schemas/ArticleFavoritesCount'}
-        favorited: {type: boolean}
-        published: {type: string}
-      required: [slug, title, description, username, tags, favoritesCount, favorited, published]
-      additionalProperties: false
     ArticleFavoritesCount:
       type: integer
       description: Total number of readers who favorited the article.
-    ArticleView:
-      description: Article data with the date label and ownership used by the HTML views.
-      type: object
-      properties:
-        article:
-          $ref: '#/components/schemas/ArticleDetails'
-          description: Article data shown by the view.
-        published: {type: string, description: Formatted publication date used in the view.}
-        owner: {type: boolean, description: Whether the view should show article controls for the author.}
-      required: [article, published, owner]
-      additionalProperties: false
-    Profile:
-      description: A Journal member's public profile and its relationship to the signed-in reader.
-      type: object
-      properties:
-        username: {$ref: '#/components/schemas/Username'}
-        bio: {type: string, description: Biography shown on the profile page.}
-        image: {type: string, description: Profile image URL.}
-        following: {type: boolean, description: Whether the signed-in reader follows this member.}
-        owner: {type: boolean, description: Whether this profile belongs to the signed-in reader.}
-      required: [username, bio, image, following, owner]
-      additionalProperties: false
     CommentId:
       $ref: './Gen/Db.openapi.yaml#/components/schemas/ArticleCommentId'
       minimum: 1
       description: Comment identifier used by the delete action.
-    Comment:
-      description: A comment posted on a Journal article.
-      type: object
-      properties:
-        id: {$ref: '#/components/schemas/CommentId'}
-        username: {$ref: '#/components/schemas/Username'}
-        body: {$ref: '#/components/schemas/ArticleCommentBody', description: Text submitted by the comment author.}
-        published: {type: string, description: Formatted date shown next to the comment.}
-        owner: {type: boolean, description: Whether the signed-in reader wrote the comment.}
-      required: [id, username, body, published, owner]
-      additionalProperties: false
-    AccountSettings:
-      description: The signed-in member's editable account information.
-      type: object
-      properties:
-        username: {$ref: '#/components/schemas/Username'}
-        email: {$ref: '#/components/schemas/UserEmail', description: Private email address used to sign in.}
-        bio: {type: string, description: Biography shown on the public profile.}
-        image: {type: string, description: Profile image URL.}
-      required: [username, email, bio, image]
-      additionalProperties: false
     ArticleSearch:
       type: object
       properties:

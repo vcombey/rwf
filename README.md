@@ -31,7 +31,7 @@ pub fn action<F: Format<Greeting>>(_config: Config, name: String) -> Action<Hell
 - **HTML and HTMX** share actions, typed links and validation. [Post a comment](examples/journal/routes/article/_slug/comments/get.rt) without losing your place.
 - **Auto Refresh** uses PostgreSQL notifications and WebSockets. [Choose which changes a page watches](examples/journal/refresh.rt) by table or key.
 - **Translations** come from [a MessageFormat 2 catalog](examples/journal/messages.mf2.json). [Login](examples/journal/routes/login/post.rt) uses the request locale for errors.
-- **Dependent types** let you state a property of a function. The [deletion example](examples/verified-delete/src/policy.rt) checks how a supplied row count maps to an HTTP status. This property does not verify the database, the supplied count or the entire application.
+- **Dependent types** let you state a property of a function. The [Journal policies](examples/journal/specs/policy.rt) check how a supplied length or row count maps to an HTTP status. This property does not verify the database, the supplied count or the entire application.
 
 ## Start a project
 
@@ -45,11 +45,10 @@ cd ../hello
 
 Creating the starter requires Bash. To run it, prepare a writable [Rattle workspace at 3237c14](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle) with its compiler and Bazel. Install jq, either yaml2json (Haskell yaml) or Mike Farah’s yq v4, curl, tar and OpenSSL. The formatter also uses Chrome or Chromium. Set `CHROMIUM` to its executable if needed.
 
-Even the starter needs a PostgreSQL connection for generation. Use a disposable local PostgreSQL 14+ instance with a dedicated role and database. Give the generation role permission to create temporary objects. The driver supports local connections without a password or TLS. Leave authentication on existing instances unchanged.
+The starter runs without a database. SQL statements and database schema references require PostgreSQL. Use a disposable local PostgreSQL 14+ instance with a dedicated role and database. Give the generation role permission to create temporary objects. The driver supports local connections without a password or TLS. Leave authentication on existing instances unchanged.
 
 ```sh
 export RATTLE_ROOT=/opt/rattle/rattle
-export PGHOST=127.0.0.1 PGPORT=5432 PGUSER=journal PGDATABASE=journal
 rwf fmt --check
 rwf dev --port 8000
 ```
@@ -70,7 +69,16 @@ Missing rows give 404 when the operation declares it, otherwise 500. Use `sql!(�
 
 The generator reads PostgreSQL’s analyzed query tree from a temporary SQL function and rolls back its creation. It never runs the application statement during inference. It also checks writes with `RETURNING`. Use an explicit `LIMIT 1` when you want a single result from a join. At runtime RWF checks the inferred bound before committing.
 
-To migrate, replace `one!` with `sql!` and remove manual vector handling for single-row queries. The `as Model` projection describes each row in either case.
+Use `sql!("…")` or `sql!(as Model, "…")`. Put a local value or field in braces. Expressions are evaluated before the query and passed as separate PostgreSQL parameters. Reusing a value reuses the same parameter. The compiler assigns the statement identity.
+
+```rust
+sql!("
+  DELETE FROM article_comments
+  WHERE id = {comment} AND author_id = {user.id}
+    AND article_id = (SELECT id FROM articles WHERE slug = {slug})
+  RETURNING id
+")?;
+```
 
 ## Commands
 
@@ -78,11 +86,14 @@ To migrate, replace `one!` with `sql!` and remove manual vector handling for sin
 | --- | --- |
 | `rwf fmt` | Format embedded HTML and SQL in place. Add `--check` to keep files unchanged. |
 | `rwf generate --out ../modules` | Verify the generator and emit Rattle modules, OpenAPI JSON and a source map. |
+| `rwf sync` | Add missing route actions with typed signatures and a 501 response. Existing files remain untouched. |
+| `rwf db check` | Replay migrations and fixtures on a temporary PostgreSQL cluster. Run as a non-root user with PostgreSQL installed. |
+| `rwf install-refresh` | Install subscriptions generated from `refresh.json` in the selected application database. |
 | `rwf check` | Verify both generator and application with Bazel. |
 | `rwf build --out ../app` | Package the checked executable, contract and browser assets. |
-| `rwf dev` | Watch sources and serve verified builds on loopback. |
+| `rwf dev` | Use port 8000 or another available port on loopback. Reuse it across verified rebuilds. Pass `--port` for a fixed port. |
 
-Use a fresh output directory for each build. Pass `--app DIR` to choose an application explicitly. From the repository root, the default is [Journal](examples/journal/README.md).
+Use a fresh output directory for each build. Pass `--app DIR` to choose an application explicitly. From the repository root, pass `--app examples/journal` to work on [Journal](examples/journal/README.md). The output executable is `app`. See [design decisions](DESIGN.md).
 
 ## Development
 

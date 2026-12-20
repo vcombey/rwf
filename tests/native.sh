@@ -14,13 +14,14 @@ cd "$tmp/app"
 reject() {
     local file=${3:-openapi.input.json}
     cp "$file" original
-    jq -c "$1" original >"$file"
+    jq -c "$1" original >updated
+    mv updated "$file"
     if "$generator" >log 2>&1 || ! grep -Fq "$2" log; then
         cat log >&2
         echo "Expected rejection for $1" >&2
         exit 1
     fi
-    cp original "$file"
+    mv original "$file"
 }
 reject '.paths["/"].get["x-rwf-access"]="signed"' 'use security and operationId'
 reject '.paths["/"].get["x-rwf-response-type"]="Page"' 'use security and operationId'
@@ -28,11 +29,19 @@ reject '.components.securitySchemes.Session.name="wrong_cookie"' 'invalid sessio
 reject '.components.schemas.Missing={"$ref":"#/components/schemas/Absent"}' 'unresolved JSON pointer'
 reject '.components.schemas.Loop={"$ref":"#/components/schemas/Loop"}' 'cyclic OpenAPI reference'
 reject '.components.schemas.Pattern={type:"string",pattern:"(?=unsupported)"}' 'unsupported pattern'
-reject '.["routes/article/_slug/get.rt"] |= sub("a[.]title,";"a.missing_column,")' load_article source.json
+reject '.["routes/article/_slug/get.rt"] |= sub("a[.]title AS";"a.missing_column AS")' 'routes/article/_slug/get.rt:15:13: sql!' source.json
 reject '.["routes/articles/post.rt"] |= sub("RETURNING slug";"RETURNING title AS slug")' 'wrong origin' source.json
+reject '.articles.author="missing_id"' 'refresh.json: unknown column articles.missing_id' refresh.input.json
+reject '.locales.fr.too_short |= sub("minimum";"other")' 'too_short: inconsistent arguments' messages.input.json
+reject '.locales.en.settings=".unknown"' 'settings: unsupported message' messages.input.json
+reject '.components.schemas.ArticleId={type:"object",properties:{}}' 'components/schemas/ArticleId collides with articles.id'
+reject '.paths["/"].get.operationId="Feed"' 'generated response collision between'
 echo 'PASS native OpenAPI and TypedSQL rejections'
 "$generator"
 bash "$root/tools/assets.sh" "$PWD/static" "$journal"
+grep -q 'pub type SessionUser = UserId;' generated.rt
+grep -q 'p0:ArticleCommentId,p1:UserId,p2:ArticleSlug' generated.rt
+grep -q 'p0:ArticleTitle,p1:UserId,p2:ArticleDescription,p3:ArticleBody' generated.rt
 bash "$tests/compile.sh" journal
 bash "$tests/native_host.sh" ./journal
 
@@ -43,20 +52,64 @@ entry() {
 }
 printf '\n' >>live.rt
 cat "$tests/native_live.rt" >>live.rt
-entry 'live::test();'
+cat "$tests/native_forms.rt" >>forms.rt
+entry 'live::test(); forms::test();'
 bash "$tests/compile.sh" live_test
 ./live_test
 
 "$root/rwf" new --out "$tmp/hello"
+mkdir -p "$tmp/hello/model/text"
+printf '%s\n' '#![dialect(Rust)]' 'pub fn identity(name: String) -> String { name }' >"$tmp/hello/model/text/greeting.rt"
+sed 's/Greeting { name }/Greeting { name: crate::model::text::greeting::identity(name) }/' "$tmp/hello/routes/hello/_name/get.rt" >"$tmp/get"
+mv "$tmp/get" "$tmp/hello/routes/hello/_name/get.rt"
 bash "$root/tools/stage.sh" app "$tmp/starter" "$tmp/hello" "$tmp/hello"
 cd "$tmp/starter"
-"$generator"
+PGPORT=1 "$generator"
+jq -e '.["model/text/greeting.rt"]=="model/text/greeting.rt"' sources.json >/dev/null
+reject '.["model.rt"]="#![dialect(Rust)]"' "module model declared by" source.json
+reject '.["host.rt"]="#![dialect(Rust)]"' "reserved by the framework" source.json
+PGPORT=1 "$generator"
 bash "$tests/compile.sh" starter
 printf 'GET /hello/Ada HTTP/1.1\r\nAccept: application/json\r\n\r\n' | ./starter --request >response
 grep -q '^HTTP/1.1 200' response
 sed $'1,/^\r$/d' response | jq -e '. == {name:"Ada"}' >/dev/null
-echo 'PASS independent application'
-jq '.components.schemas.Directory = {
+printf 'GET / HTTP/1.1\r\n\r\n' | ./starter --request >response
+grep -q 'data-rwf-root="routes"' response
+grep -q 'data-rwf-page=""' response
+bash "$root/tools/assets.sh" "$PWD/static" "$tmp/hello"
+[[ -s static/htmx.min.js && -s static/morphdom.mjs && ! -e static/ui-sdk && ! -e static/swagger-ui && ! -e static/marked.mjs ]]
+mkdir -p "$tmp/service/static" "$tmp/api"
+echo 'body {}' >"$tmp/service/static/style.css"
+echo '{"paths":{}}' >"$tmp/api/openapi.json"
+bash "$root/tools/assets.sh" "$tmp/api/static" "$tmp/service"
+[[ -f $tmp/api/static/style.css && ! -f $tmp/api/static/htmx.min.js ]]
+echo 'PASS independent application and browser dependencies'
+cat >messages.input.json <<'EOF'
+{"default":"en","locales":{
+  "en":{"items":".input {$who :string}\n.input {$count :integer}\n.match $count\none {{{$who} has one}}\n* {{{$who} has {$count}}}"},
+  "fr":{"items":".input {$who :string}\n.input {$count :integer}\n.match $count\none {{{$who} a {$count} élément}}\n* {{{$who} a {$count} éléments}}"}
+}}
+EOF
+jq '.paths["/echo/{name}"]=.paths["/hello/{name}"] | .paths["/echo/{name}"].get.operationId="echoGreeting"' openapi.input.json >updated
+mv updated openapi.input.json
+"$generator" --sync
+bash "$root/tools/sync.sh" "$tmp/hello" missing.json
+stub="$tmp/hello/routes/echo/_name/get.rt"
+grep -Fq 'action<F:Format<Greeting>>' "$stub"
+echo '// preserved edit' >>"$stub"
+cp "$stub" original-stub
+bash "$root/tools/sync.sh" "$tmp/hello" missing.json
+cmp "$stub" original-stub
+jq --rawfile stub "$stub" '.["routes/echo/_name/get.rt"]=$stub' source.json >updated
+mv updated source.json
+"$generator" --sync
+jq -e '. == {}' missing.json >/dev/null
+echo 'PASS typed route synchronization and idempotence'
+source "$tests/contracts.sh"
+jq '.components.schemas.Edit = {
+    type:"object", required:["id","bio"], additionalProperties:false,
+    properties:{id:{type:"integer",format:"int64"}, bio:{type:["null","string"]}, title:{type:["string","null"]}}
+} | .components.schemas.Directory = {
     type:"object", required:["people"], additionalProperties:false,
     properties:{
         people:{type:"array",items:{"$ref":"#/components/schemas/Greeting"}},

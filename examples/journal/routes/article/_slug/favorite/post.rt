@@ -3,16 +3,16 @@ use crate::rwf::*;
 use crate::generated::*;
 
 pub fn action(user: SignedIn, slug: ArticleSlug, _input: EmptyForm) -> Action<FavoriteResponse> {
-    sql!(add_star, "
+    sql!("
       WITH
-        article AS (SELECT id FROM articles WHERE slug = $1),
+        article AS (SELECT id FROM articles WHERE slug = {slug}),
         changed AS (
           INSERT INTO article_favorites (user_id, article_id)
-          SELECT $2, id FROM article
+          SELECT {user.id}, id FROM article
           ON CONFLICT DO NOTHING
         )
       SELECT id
       FROM article
-    ", slug, user.id)?;
+    ")?;
     Ok(FavoriteResponse::Status204)
 }

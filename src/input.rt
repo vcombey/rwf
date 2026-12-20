@@ -1,12 +1,12 @@
 #![dialect(Rust)]
 
-use crate::rwf::{Context, FormIssue, Submission, Task, failure, reply};
+use crate::rwf::{Context, FormIssue, Submission, Task, failure};
+use crate::channel::reply;
 use crate::json::{Decode, Object, Value, Parse, INVALID, parse};
 use crate::schema::{keys, required, validate};
-use crate::wire::frame;
 use crate::transport::Request;
 
-type Validator = fn(&Context, &str, &str, &str) -> Task<Option<String>>;
+type Validator = fn(&Context, &str, &mut String) -> Task<Option<crate::generated::Message>>;
 
 fn scalar(spec: &Value, raw: String, form: bool) -> Value {
     match spec.get("type").and_then(|v| v.text().ok()) {
@@ -24,6 +24,18 @@ pub fn parameter<T: Decode>(schema: &str, raw: Option<&String>) -> Parse<T> {
     let v = scalar(&spec, text.clone(), false);
     validate(&spec, &v)?;
     T::decode(&v)
+}
+
+pub fn query<T: Decode>(schema:&str, raw:Option<&Vec<String>>) -> Parse<T> {
+    let Some(values) = raw else { return T::field(None); };
+    let spec = parse(schema)?;
+    if let Some(items) = spec.get("items") {
+        let value = Value::List(values.iter().map(|s|scalar(items,s.clone(),false)).collect());
+        validate(&spec,&value)?;
+        T::decode(&value)
+    } else if values.len() == 1 {
+        parameter(schema,values.first())
+    } else { Err("duplicate_field") }
 }
 
 struct Input {
@@ -87,7 +99,7 @@ pub fn body<T: Decode>(
         let mandatory = required(&spec, key);
         if input.form {
             if let Some(Value::Text(s)) = fields.remove(key) {
-                if !secret { crate::channel::emit(format!("FIELD\t{}\t{}", frame(key), frame(&s))); }
+                if !secret { crate::channel::current(|a| { a.fields.insert(key.to_string(), (&s).to_string()); }); }
                 if mandatory || !s.is_empty() { fields.insert(key.clone(), scalar(rule, s, true)); }
             }
         }
@@ -98,17 +110,24 @@ pub fn body<T: Decode>(
             else { Ok(()) };
         if let Some(Value::Text(text)) = raw {
             if !secret {
-                if !input.form { crate::channel::emit(format!("FIELD\t{}\t{}", frame(key), frame(text))); }
+                if !input.form { crate::channel::current(|a| { a.fields.insert(key.to_string(), (text).to_string()); }); }
                 if result.is_ok() { callbacks.push((key,text.clone())); }
             }
         }
         if let Err(code) = result { issues.push((key.clone(),code.to_string())); }
     }
     if let Some(check) = validator {
-        for (key, text) in callbacks {
-            match check(ctx,operation,key,&text) {
-                Ok(Some(code)) => issues.push((key.clone(),code)),
-                Ok(None) => {},
+        for (key, mut text) in callbacks {
+            match check(ctx,key,&mut text) {
+                Ok(Some(message)) => issues.push((key.clone(),message.code().to_string())),
+                Ok(None) => {
+                    let normalized = Value::Text(text);
+                    if let Err(code) = validate(props.get(key).unwrap(), &normalized) {
+                        issues.push((key.clone(),code.to_string()));
+                    } else {
+                        fields.insert(key.clone(), normalized);
+                    }
+                }
                 Err(err) => { failure(err,500); return None; }
             }
         }
@@ -116,7 +135,10 @@ pub fn body<T: Decode>(
     if input.preview || !issues.is_empty() {
         let mut errors = Vec::new();
         for (field, code) in issues {
-            let code = crate::generated::issue_code(&field,code);
+            let code = match crate::generated::issue(operation,&field,&code) {
+                Some(message) => message.code().to_string(),
+                None => code,
+            };
             let message = crate::generated::issue_message(&ctx.locale, &code, props.get(&field).unwrap());
             errors.push(FormIssue { field, code, message });
         }

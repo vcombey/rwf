@@ -214,3 +214,20 @@ impl<T: Decode> Decode for Option<T> {
         match value { Some(v) => Self::decode(v), None => Ok(None) }
     }
 }
+
+impl Decode for i64 {
+    fn decode(value:&Value) -> Parse<Self> { value.integer() }
+}
+
+// Required nullable fields use Nullable. Optional ones use Option<Nullable<T>>.
+pub enum Nullable<T> { Null, Value(T) }
+impl<T:Decode> Decode for Nullable<T> {
+    fn decode(value:&Value) -> Parse<Self> {
+        if matches!(value, Value::Null) { Ok(Self::Null) } else { Ok(Self::Value(T::decode(value)?)) }
+    }
+}
+impl<T:Encode> Encode for Nullable<T> {
+    fn encode(&self) -> String {
+        match self { Self::Null => "null".to_string(), Self::Value(v) => v.encode() }
+    }
+}

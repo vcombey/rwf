@@ -330,12 +330,13 @@ pub fn open() -> Result<Database> {
     if host != "127.0.0.1" && host != "localhost" {
         return Err("loopback PostgreSQL required");
     }
+    let user = get("PGUSER", &get("USER", "postgres"));
     Database::connect(
         get("PGPORT", "5432")
             .parse()
             .map_err(|_| "invalid PGPORT")?,
-        &get("PGDATABASE", "journal"),
-        &get("PGUSER", "journal"),
+        &get("PGDATABASE", &user),
+        &user,
     )
 }
 
@@ -371,7 +372,7 @@ impl Database {
         self.query(if result.is_ok() { "COMMIT" } else { "ROLLBACK" }, &[])?;
         result
     }
-    fn checked_inner(&mut self, sql: &str, expected: &str, count: Cardinality, params: &[Cell]) -> Result<Rows> {
+    pub(crate) fn checked_inner(&mut self, sql: &str, expected: &str, count: Cardinality, params: &[Cell]) -> Result<Rows> {
         let desc = self.prepare(sql)?;
         if signature(self, &desc)? != expected {
             return Err("TypedSQL schema changed");

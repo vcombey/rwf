@@ -1,17 +1,47 @@
 #![dialect(Rust)]
 use crate::rwf::*;
 use crate::generated::*;
+use crate::model::account;
 
-pub fn action(_ctx: Context, input: Registration) -> Action<RegisterResponse> {
-    let hash = hash_password(&input.password)?;
-    let account = sql!(new_account, "
+pub fn validate(_ctx: &Context, field: RegisterField, value: &mut String) -> Task<Option<Message>> {
+    match field {
+        RegisterField::Username => account::username(value, &None),
+        _ => Ok(None),
+    }
+}
+
+pub fn issue(field: RegisterField, code: &str) -> Option<Message> {
+    if !matches!(code, "too_short" | "invalid_value") { return None; }
+    match field {
+        RegisterField::Username => Some(Message::UsernameInvalid),
+        RegisterField::Email => Some(Message::EmailInvalid),
+        _ => None,
+    }
+}
+
+pub fn preview_message(field: RegisterField) -> Option<Message> {
+    if matches!(field, RegisterField::Username) { Some(Message::UsernameAvailable) } else { None }
+}
+
+pub fn action(ctx: Context, input: Registration) -> Action<RegisterResponse> {
+    let hash = UserPasswordHash::new(hash_password(&input.password)?).map_err(|_| Failure::Database)?;
+    let account = sql!("
       INSERT INTO users (username, email, password_hash)
-      VALUES ($1, lower(trim($2)), $3)
+      VALUES ({input.username}, lower(trim({input.email})), {hash})
       ON CONFLICT DO NOTHING
       RETURNING id
-    ", input.username.trim().to_string(), input.email, hash).optional()?;
+    ").optional();
     match account {
-        Some(row) => Ok(RegisterResponse::Status303(Redirect::SignIn(row.id,url!(/)))),
-        None => Err(RegisterField::Email.reject("email_taken", msg_email_taken(&_ctx.locale))),
+        Ok(Some(row)) => Ok(RegisterResponse::Status303(Redirect::SignIn(row.id,url!(/)))),
+        Ok(None) | Err(Failure::Database) => {
+            let issue = account::conflict(&input.username, &input.email, &None)?;
+            let field = match issue {
+                Message::UsernameTaken => RegisterField::Username,
+                Message::EmailTaken => RegisterField::Email,
+                _ => return Err(Failure::Database),
+            };
+            Err(field.reject(issue, &ctx))
+        }
+        Err(other) => Err(other),
     }
 }

@@ -1,0 +1,124 @@
+#![dialect(Rust)]
+use crate::rwf::*;
+use crate::generated::*;
+
+pub fn submit(label: &str) -> Html {
+    html! {
+      <ui-button>
+        <button data-slot="button" data-variant="solid" type="submit" class="justify-self-start">
+          {label}
+        </button>
+      </ui-button>
+    }
+}
+
+pub fn labeled(id: &str, label: &str, field: &Feedback, preview: bool, control: Html) -> Html {
+    let key = field.name;
+    let note = match (&field.error,&field.hint) {
+        (Some(msg),_) => html! {
+          <ui-field-error
+            id={format!("error-{key}")}
+            data-slot="field-error"
+            data-rwf-error-for={key}
+            match="true"
+            role="alert"
+          >
+            {msg}
+          </ui-field-error>
+        },
+        (_,Some(msg)) => html! {
+          <span class="text-sm text-muted-foreground">{msg}</span>
+        },
+        _ => html! {},
+    };
+    let note = if preview {
+        html! {
+          <div id={format!("{key}-feedback")} aria-live="polite">@{note}</div>
+        }
+    } else { note };
+    html! {
+      <ui-field data-slot="field" data-rwf-field="">
+        <ui-field-label id={format!("{id}-label")} data-slot="field-label"><label for={id}>{label}</label></ui-field-label>
+        @{control}
+        @{note}
+      </ui-field>
+    }
+}
+
+pub fn textarea(prefix: &str, field: Control, label: &str, rows: &str) -> Html {
+    let key = field.feedback.name;
+    let value = field.text();
+    let id = format!("{prefix}-{key}");
+    labeled(&id,label,&field.feedback,false,html! {
+      <ui-textarea><textarea name={key} data-slot="textarea" id={id} rows={rows}>{value}</textarea></ui-textarea>
+    })
+}
+
+pub fn account_field(prefix: &str, field: Control, label: &str, action: Url) -> Html {
+    let key = field.feedback.name;
+    let value = field.text();
+    let id = format!("{prefix}-{key}");
+    let target = format!("#{key}-feedback");
+    let feedback = format!("{key}-feedback");
+    let trigger = match (prefix,key) {
+        ("registration","username") => "input changed delay:400ms",
+        ("registration","email") => "blur",
+        _ => "change",
+    };
+    let kind = match key { "image" => "url", "email" => "email", _ => "text" };
+    let autocomplete = if key == "image" { "url" } else { key };
+    let headers = format!("{{\"RWF-Validate\":\"{key}\"}}");
+    labeled(&id,label,&field.feedback,true,html! {
+      <ui-input>
+        <input
+          type={kind}
+          name={key}
+          value={value}
+          data-slot="input"
+          id={id}
+          autocomplete={autocomplete}
+          aria-describedby={feedback}
+          hx-post={action}
+          hx-trigger={trigger}
+          hx-headers={headers}
+          hx-params={key}
+          hx-select={target}
+          hx-target={target}
+          hx-swap="outerHTML"
+          hx-sync="this:replace"
+        />
+      </ui-input>
+    })
+}
+
+pub fn password(prefix: &str, field: Feedback, locale: &str) -> Html {
+    let id = format!("{prefix}-password");
+    let autocomplete = if prefix == "login" { "current-password" } else { "new-password" };
+    let label = if prefix == "settings" { msg_new_password(locale) } else { msg_password_label(locale) };
+    let hint = if prefix == "settings" {
+        html! {
+          <ui-field-description id="settings-password-hint" data-slot="field-description">
+            {msg_password_hint(locale)}
+          </ui-field-description>
+        }
+    } else { html! {} };
+    labeled(&id,&label,&field,false,html! {
+      <ui-password-input data-slot="password-input">
+        <input
+          type="password"
+          name={field.name}
+          data-slot="password-input-control"
+          id={id}
+          autocomplete={autocomplete}
+        />
+        <ui-password-input-toggle class="[&:not(:defined)]:hidden">
+          <button
+            data-slot="password-input-toggle"
+            type="button"
+            aria-label={msg_show_password(locale)}
+          ></button>
+        </ui-password-input-toggle>
+      </ui-password-input>
+      @{hint}
+    })
+}

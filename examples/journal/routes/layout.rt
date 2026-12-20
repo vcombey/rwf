@@ -3,13 +3,7 @@ use crate::rwf::*;
 use crate::generated::*;
 
 pub fn layout(page: Html, locale: &str, _signed: bool) -> Html {
-    if page.0.starts_with("<html>") { return page; }
-    let (head, content) = match page.0.strip_prefix("<head>").and_then(|s| s.split_once("</head>")) {
-        Some((head, body)) => (Html(head.to_string()), Html(body.to_string())),
-        None => (html! {
-          <title>{"RWF / Journal"}</title>
-        }, page),
-    };
+    let (head, content) = page.with_title("RWF / Journal");
     html! {
       <html>
         <head>

@@ -13,7 +13,18 @@ cd "$dir"
 export PATH="$dir:$PATH" RATTLE_ROOT=$dir TMPDIR=$dir EVENTS=$dir/events FAIL=none
 unset DATABASE_URL
 "$cli" new --out hello
+if "$cli" check 2>log; then exit 1; fi
+grep -q 'No openapi.yaml found' log
+mkdir -p hello/model/account
+echo '#![dialect(Rust)]' > hello/model/account/login.rt
 if "$cli" new --out hello 2>log; then exit 1; fi
+"$cli" new --out laws
+mkdir laws/specs
+if bash "${cli%/*}/tools/stage.sh" app "$dir/partial" laws laws 2>log; then exit 1; fi
+grep -q 'Missing application verification source specs/policy.rt' log
+touch laws/policy.rt
+if bash "${cli%/*}/tools/stage.sh" app "$dir/collision" laws laws 2>log; then exit 1; fi
+grep -q 'policy.rt conflicts with the verification library specs/policy.rt' log
 # A downloaded project has the same installation path as any local app.
 cat >psql <<'PSQL'
 #!/bin/sh
@@ -38,6 +49,7 @@ grep -q 'proved = True' "$pkg/BUILD.bazel"
 mkdir -p "bazel-bin/$pkg"
 if test -f "$pkg/contract.rt"; then
     cp generator "bazel-bin/$pkg/app"
+    echo "$pkg" >> "$EVENTS.labels"
     echo generator >> "$EVENTS"
     test "$FAIL" != generator
 else
@@ -53,13 +65,23 @@ fi
 BAZEL
 cat >generator <<'GEN'
 #!/bin/sh
+if test "${1:-}" = --sync; then
+    echo '{"routes/new/get.rt":"test"}' >missing.json
+    exit
+fi
 echo '{"route_home.rt":"routes/get.rt"}' >sources.json
 echo '{}' >openapi.json
+jq -e 'has("model/account/login.rt")' source.json >/dev/null || exit 1
+mkdir -p model/account
+echo '#![dialect(Rust)]' >model/account/login.rt
 echo generated >> "$EVENTS"
 GEN
 cat >program <<'APP'
 #!/bin/sh
-echo "served $$" >> "$EVENTS"
+port=$2
+if [ "$port" = auto ]; then port=8091; fi
+echo "$port" >"$3"
+echo "served $$ $2" >> "$EVENTS"
 exec sleep 60
 APP
 chmod +x bazel generator program
@@ -78,14 +100,19 @@ for FAIL in generator program; do
     done
 done
 FAIL=none
+"$cli" sync --app hello
+echo edited >hello/routes/new/get.rt
+"$cli" sync --app hello
+grep -qx edited hello/routes/new/get.rt
 for url in 'postgres://local:password@localhost/test' 'postgres://external/db' 'postgres://127.0.0.1/db?host=example' 'postgres://localhost/name%2Fother'; do
     if DATABASE_URL=$url "$cli" check --app hello 2>log; then exit 1; fi
 done
 DATABASE_URL='postgresql://j%6Furnal@localhost:5432/journal' "$cli" build --out result --app hello 2>log
-[[ -x result/journal && -f result/openapi.json ]]
+[[ -x result/app && -f result/openapi.json ]]
 "$cli" generate --app hello --out generated
-[[ -e generated/openapi.json && ! -e generated/source.json ]]
+[[ -f generated/model/account/login.rt && -e generated/openapi.json && ! -e generated/source.json ]]
 echo 'PASS build and dev require both verdicts, map diagnostics and reject remote database URLs'
+: >events.labels
 : >events
 "$cli" dev --app hello >log 2>&1 &
 active=$!
@@ -101,15 +128,17 @@ await_event() {
 await_event served 1
 initial=$(awk '/served/ {print $2}' events)
 touch reject
-echo broken >hello/edit.rt
+echo broken >hello/model/account/login.rt
 await_event failed 1
 kill -0 "$initial"
 mv reject delay
-echo intermediate >hello/edit.rt
+echo intermediate >hello/model/account/login.rt
 await_event started 1
-echo final >hello/edit.rt
+echo final >hello/model/account/login.rt
 mv delay done
 await_event served 2
+[[ $(awk '/served/ {print $3}' events) == $'auto\n8091' ]]
+[[ $(sort -u events.labels | wc -l) -eq 1 ]]
 [[ $(grep -c '^generator' events) == 4 ]]
 if kill -0 "$initial" 2>/dev/null; then exit 1; fi
 echo 'PASS dev keeps the previous process on failure and discards obsolete builds'

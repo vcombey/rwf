@@ -1,11 +1,14 @@
 #![dialect(Rust)]
 mod cardinality;
 mod contract;
+mod messages;
+mod refresh;
 mod encoding;
 mod json;
 mod postgres;
 mod routes;
 mod sqlgen;
+mod source;
 
 use contract::*;
 use encoding::{quote, Encode};
@@ -16,28 +19,65 @@ use std::fs;
 
 type Strings = BTreeMap<String, String>;
 fn load(path: &str) -> Value {
-    parse(&fs::read_to_string(path).unwrap()).unwrap()
+    let raw = fs::read_to_string(path).unwrap();
+    parse(&raw).unwrap_or_else(|why| panic!("{path}: invalid generator input ({why}, {} bytes)", raw.len()))
 }
 fn write(name: &str, data: &str) {
     fs::write(name, data.as_bytes()).unwrap();
 }
-fn main() {
-    let source = load("source.json");
-    let mut db = postgres::open().expect("RWF PostgreSQL connection");
-    let mut contract = Contract::new(load("openapi.input.json"), &mut db);
-    let mut code = String::from("#![dialect(Rust)]\nuse crate::rwf::*;\n");
-    let mut modules = String::new();
-    let mut files = Strings::new();
-    let mut statements = Strings::new();
-    let mut routes = routes::discover(&contract, &source);
-    for route in &routes {
-        for p in &route.params {
-            if p.kind == "path" {
-                contract.domain(&p.schema);
+// Application directories become real modules. Keep the original path in
+// diagnostics and imports, independently of the order files are discovered.
+fn declarations(names: &Strings, prefix: &str) -> String {
+    let mut children = Strings::new();
+    let mut out = String::new();
+    for (name, file) in names {
+        let Some(rest) = name.strip_prefix(prefix) else { continue; };
+        if let Some((dir, _)) = rest.split_once('/') {
+            let child = format!("{prefix}{dir}");
+            if let Some(other) = names.get(&child) {
+                panic!("module {child} declared by {other} and {file}");
             }
+            children.insert(dir.to_string(), format!("{child}/"));
+        } else {
+            out.push_str(&format!("pub mod {rest};\n"));
         }
     }
+    for (dir, child) in children {
+        out.push_str(&format!("pub mod {dir} {{\n{}}}\n", declarations(names, &child)));
+    }
+    out
+}
+fn main() {
+    if std::env::args().nth(1).as_deref()==Some("--macros") {
+        use std::io::Read;
+        let mut input = String::new();
+        std::io::stdin().read_to_string(&mut input).unwrap();
+        for line in input.lines() {
+            let file = parse(line).unwrap();
+            println!("{}",source::offsets(file.text().unwrap()).encode());
+        }
+        return;
+    }
+    let source = load("source.json");
+    let document = load("openapi.input.json");
+    let subscriptions = load("refresh.input.json");
+    let mut db = if !subscriptions.entries().is_empty() || document.encode().contains("./Gen/Db.openapi.yaml#") {
+        Some(postgres::open().expect("database schema references require PostgreSQL"))
+    } else { None };
+    let contract = Contract::new(document, db.as_mut());
+    let mut code = String::from("#![dialect(Rust)]\nuse crate::rwf::*;\nuse crate::channel::reply;\n");
+    let mut names = Strings::new();
+    let runtime = fs::read_to_string("modules.txt").unwrap();
+    let mut files = Strings::new();
+    let mut statements = Strings::new();
+    let sync=std::env::args().nth(1).as_deref()==Some("--sync");
+    let routes = routes::discover(&contract, &source, sync);
+    if sync {
+        write("missing.json",&routes::missing(&contract,&routes,&source).encode());
+        return;
+    }
     contract.models(&mut code);
+    refresh::emit(&contract,&subscriptions,&mut code);
     let mut index = 0;
     for (path, text) in source.object().unwrap() {
         let src = text.text().unwrap();
@@ -45,19 +85,24 @@ fn main() {
             src.starts_with("#![dialect(Rust)]"),
             "missing dialect in {path}"
         );
-        let mut name = format!("source_{index}");
-        if !path.contains('/') {
-            name = checked(path.strip_suffix(".rt").unwrap()).to_string();
-        }
-        for r in &mut routes {
-            if r.file == *path {
-                name = format!("route_{}", r.name);
-            }
+        let name = if let Some(route) = routes.iter().find(|r| r.file == *path) {
+            format!("route_{}", route.name)
+        } else if path.starts_with("routes/") {
+            format!("source_{index}")
+        } else {
+            let module = path.strip_suffix(".rt").unwrap();
+            for part in module.split('/') { checked(part); }
+            let root = module.split('/').next().unwrap();
+            assert!(root != "main" && !runtime.contains(&format!("mod {root};")),
+                "{path}: module {root} is reserved by the framework");
+            module.to_string()
+        };
+        if let Some(other) = names.insert(name.clone(), path.clone()) {
+            panic!("module {name} declared by {other} and {path}");
         }
         let filename = format!("{name}.rt");
-        sqlgen::scan(&mut db, &contract, src, path, &mut statements, &mut code);
-        write(&filename, src);
-        modules.push_str(&format!("mod {name};\n"));
+        let expanded = sqlgen::scan(&mut db, &contract, src, path, &name, &mut statements, &mut code);
+        write(&filename, &expanded);
         files.insert(path.clone(), name);
         index += 1;
     }
@@ -68,12 +113,13 @@ fn main() {
         code.push_str(&format!("\"{k}\" => Some({v}),\n"));
     }
     code.push_str("_=>None } }\n");
-    contract::messages(&load("messages.input.json"), &mut code);
+    messages::emit(&load("messages.input.json"), &mut code);
     let paths = routes::emit(&contract, &routes, &source, &files, &mut code);
     write("generated.rt", &code);
+    let modules = declarations(&names, "");
     let main = format!(
         "#![dialect(Rust)]\n{paths}\n{}\n{modules}\nfn main() {{ host::main(); }}\n",
-        fs::read_to_string("modules.txt").unwrap()
+        runtime
     );
     write("main.rt", &main);
     write("openapi.json", &contract.public().encode());

@@ -1,7 +1,7 @@
 #![dialect(Rust)]
 
-use crate::rwf::{Encode, Failure, FormIssue, failure, quote, reply};
-use crate::wire::frame;
+use crate::rwf::{Encode, Failure, FormIssue, failure, quote};
+use crate::channel::reply;
 
 impl Encode for FormIssue {
     fn encode(&self) -> String {
@@ -26,7 +26,7 @@ impl Validation {
             reply(status,"json",body);
         } else {
             for error in errors {
-                crate::channel::emit(format!("ISSUE\t{}\t{}\t{}",frame(&error.field),frame(&error.code),frame(&error.message)));
+                crate::channel::current(|a| a.issues.push((error.field,error.code,error.message)));
             }
             reply(status,"checked",String::new());
         }

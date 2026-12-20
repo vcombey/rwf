@@ -64,7 +64,7 @@ fn security(c: &Contract, op: &Value) -> String {
     .to_string()
 }
 
-pub fn discover(c: &Contract, sources: &Value) -> Vec<Route> {
+pub fn discover(c: &Contract, sources: &Value, sync:bool) -> Vec<Route> {
     let mut routes = Vec::new();
     for (path, methods) in c.document.at("paths").entries() {
         let mut folder = "routes".to_string();
@@ -101,42 +101,48 @@ pub fn discover(c: &Contract, sources: &Value) -> Vec<Route> {
             let name = checked(op.s("operationId")).to_string();
             assert!(!routes.iter().any(|r: &Route| r.name == name));
             let file = format!("{folder}/{method}.rt");
+            for other in &routes {
+                assert!(other.file!=file,"route collision in {file} for {} and {path}",other.path);
+                assert!(title(&other.name)!=title(&name),"generated response collision between {} and {name}",other.name);
+            }
             let src = sources
                 .at(&file)
                 .text()
-                .unwrap_or_else(|_| panic!("missing {file}"));
-            let sig = src
-                .split_once("pub fn action")
-                .unwrap()
-                .1
-                .split_once('(')
-                .unwrap()
-                .1
-                .split_once(')')
-                .unwrap()
-                .0;
+                .unwrap_or_else(|_| if sync { "pub fn action() {}" } else { panic!("missing {file}") });
+            let functions = source::functions(src);
+            let args = functions.get("action").unwrap_or_else(|| panic!("{file}: missing pub fn action"));
             let mut views = Vec::new();
-            for param in sig.split(',') {
-                let ty = param.split_once(':').map(|x| x.1.trim()).unwrap_or("");
-                if ty.ends_with("View") {
-                    views.push(checked(ty).to_string());
-                }
+            for ty in args {
+                if ty.ends_with("View") { views.push(checked(ty).to_string()); }
             }
             let mut params = Vec::new();
             for list in [methods.at("parameters"), op.at("parameters")] {
                 for raw in list.items() {
                     let p = c.resolve(raw);
-                    let k = checked(p.s("name"));
-                    assert!(
-                        matches!(p.s("in"), "path" | "query"),
-                        "unsupported parameter {k}"
-                    );
+                    let label = format!("paths{path}/{method}/parameters/{}",p.s("name"));
+                    let kind = p.s("in");
+                    let k = if kind=="header" {
+                        let h = p.s("name");
+                        assert!(!h.is_empty() && h.bytes().all(|c| c.is_ascii_alphanumeric() || c==b'-' || c==b'_'),"{label}: invalid header");
+                        h
+                    } else { checked(p.s("name")) };
+                    assert!(matches!(kind,"path"|"query"|"header"),"{label}: unsupported parameter location");
+                    let style = if kind=="query" { "form" } else { "simple" };
+                    assert!(!p.has("style") || p.s("style")==style,"{label}: unsupported style");
+                    let spec = c.schema(p.at("schema"));
+                    if spec.s("type")=="array" {
+                        assert!(kind=="query" && (!p.has("explode") || p.yes("explode")) &&
+                            matches!(spec.at("items").s("type"),"string"|"boolean"|"integer"),"{label}: expected exploded scalar query array");
+                    } else {
+                        assert!(matches!(spec.s("type"),"integer"|"boolean"|"string"),"{label}: unsupported parameter schema");
+                    }
+                    assert!(!spec.yes("nullable"),"{label}: nullable parameters are not supported");
                     if p.s("in") == "path" {
                         assert!(p.yes("required") && slots.contains(&k));
                     }
-                    assert!(!params.iter().any(|a: &Param| a.name == k));
+                    assert!(!params.iter().any(|a: &Param| a.name.eq_ignore_ascii_case(k) && a.kind==kind),"{label}: duplicate parameter");
                     params.push(Param {
-                        name: k.to_string(),
+                        name: if kind=="header" {k.to_ascii_lowercase()} else {k.to_string()},
                         kind: p.s("in").to_string(),
                         required: p.yes("required"),
                         schema: c.schema(p.at("schema")),
@@ -160,7 +166,7 @@ pub fn discover(c: &Contract, sources: &Value) -> Vec<Route> {
             }
             let access = security(c, op);
             let session = access != "public"
-                || sig.split(',').next().unwrap().contains("Context")
+                || args.first().map(|s| s.as_str()) == Some("Context")
                 || media
                     .iter()
                     .any(|m| m == "application/x-www-form-urlencoded");
@@ -175,7 +181,7 @@ pub fn discover(c: &Contract, sources: &Value) -> Vec<Route> {
                 access,
                 views,
                 media,
-                manual: sig.contains("Submission<"),
+                manual: args.iter().any(|ty|ty.starts_with("Submission<")),
                 session,
             });
         }
@@ -183,23 +189,73 @@ pub fn discover(c: &Contract, sources: &Value) -> Vec<Route> {
     routes
 }
 
+fn preview(c:&Contract,r:&Route,routes:&[Route])->(bool,bool,bool) {
+    let res=r.op.at("responses");
+    let view=format!("{}View",title(&r.name));
+    let ok = c.resolve(res.at("200"));
+    let err = c.resolve(res.at("422"));
+    let live_html = ok.at("content").has("text/html")
+        && err.at("content").has("text/html")
+        && routes.iter().any(|page|page.views.contains(&view));
+    let live_json = ok.at("content").has("application/json")
+        && err.at("content").has("application/json")
+        && c.resolve(ok.at("content").at("application/json").at("schema"))
+            .at("properties")
+            .has("valid");
+    let preview = r.method == "POST" && c.resolve(&r.body).has("properties") && (live_html || live_json);
+    (preview,live_html,live_json)
+}
+
+pub fn missing(c:&Contract,routes:&[Route],src:&Value) -> Value {
+    let mut files=Value::map();
+    for r in routes {
+        if src.has(&r.file) { continue; }
+        let name=title(&r.name);
+        let context=match r.access.as_str() {
+            "signed"=>"user: SignedIn", "visitor"=>"visitor: Visitor", _ if r.session=>"ctx: Context", _=>"config: Config"
+        };
+        let mut args=vec![context.to_string()];
+        for p in &r.params {
+            if p.kind=="header" {continue;}
+            let ty=if p.required {p.ty.clone()} else {format!("Option<{}>",p.ty)};
+            args.push(format!("_{}: {ty}",p.name));
+        }
+        if r.params.iter().any(|p|p.kind=="header"){args.push(format!("headers: {name}Headers"));}
+        if !r.media.is_empty() {args.push(format!("input: {}",c.ty(&r.body)));}
+        let preview = preview(c,r,routes).0;
+        let (generic,_,_,bound)=response(c,r,preview,&mut String::new());
+        let variable=if generic {"<F>"} else {""};
+        let action=format!("#![dialect(Rust)]\nuse crate::rwf::*;\nuse crate::generated::*;\n\npub fn action{bound}({}) -> Action<{name}Response{variable}> {{\n    Err(Failure::Unimplemented)\n}}\n",args.join(", "));
+        files.put(&r.file,Value::Text(action));
+    }
+    files
+}
+
 fn layout(file: &str, files: &Strings, initial: &str) -> String {
-    let mut expr = initial.to_string();
+    let mut expr = format!("({initial}).marked({:?})", " data-rwf-page=\"\"");
     let mut dir = file;
     while let Some((parent, _)) = dir.rsplit_once('/') {
         if let Some(module) = files.get(&format!("{parent}/layout.rt")) {
-            expr = format!("crate::{module}::layout({expr},&locale,signed)");
+            let key = if parent=="routes" { String::new() } else {
+                let path = parent.trim_start_matches("routes");
+                format!("{path}|{path}")
+            };
+            expr = format!("({expr}).wrap(|child|crate::{module}::layout(child,&locale,signed),{key:?})");
         }
         dir = parent;
     }
     expr
 }
 
-fn ty(c: &Contract, p: &Param) -> String {
-    c.domains
-        .get(p.schema.s("origin"))
-        .cloned()
-        .unwrap_or_else(|| p.ty.clone())
+fn ty(_c: &Contract, p: &Param) -> String { p.ty.clone() }
+fn url_type(t: &str) -> String {
+    if let Some(inner) = t.strip_prefix("Vec<").and_then(|s| s.strip_suffix('>')) {
+        return format!("Vec<{}>",url_type(inner));
+    }
+    match t {
+        "String" | "bool" | "i32" | "i64" | "u32" => t.to_string(),
+        _ => format!("$crate::generated::{t}"),
+    }
 }
 fn url(c: &Contract, r: &Route) -> String {
     let mut pattern = r.path.clone();
@@ -217,11 +273,7 @@ fn url(c: &Contract, r: &Route) -> String {
             .unwrap();
         let k = &p.name;
         let t = ty(c, p);
-        let full = if c.domains.contains_key(p.schema.s("origin")) {
-            format!("$crate::generated::{t}")
-        } else {
-            t
-        };
+        let full = url_type(&t);
         pattern = pattern.replace(key, &format!("{{$p_{k}:expr}}"));
         template = template.replace(key, "{}");
         args.push_str(&format!(
@@ -233,19 +285,22 @@ fn url(c: &Contract, r: &Route) -> String {
             continue;
         }
         let k = &p.name;
-        let t = ty(c, p);
+        let t = url_type(&ty(c, p));
+        let push = if p.schema.s("type")=="array" {
+            format!("for item in v.iter() {{params.push(({k:?},item.to_string()));}}")
+        } else { format!("params.push(({k:?},v.to_string()));") };
         if p.required {
             pattern.push(if required { '&' } else { '?' });
             pattern.push_str(&format!("{k}={{$q_{k}:expr}}"));
             required = true;
             pushes.push_str(&format!(
-                "let v:&{t}=&($q_{k}); url.push_query({k:?},&v.to_string());"
+                "let v:&{t}=&($q_{k}); {push}"
             ));
         } else {
             fields.push_str(&format!("{k}:Option<{t}>,"));
             defaults.push_str(&format!("{k}:None,"));
             pushes.push_str(&format!(
-                "if let Some(v)=q.{k} {{url.push_query({k:?},&v.to_string());}}"
+                "if let Some(v)=q.{k} {{{push}}}"
             ));
         }
     }
@@ -265,10 +320,16 @@ fn url(c: &Contract, r: &Route) -> String {
         };
         init = format!("struct Query{{{fields}}} let q=Query{{{entries} ..Query{{{defaults}}}}};");
     }
-    format!("{rules}({pattern})=>{{{{let mut url=$crate::rwf::Url(format!({template:?}{args}));{init}{pushes}url}}}};\n")
+    format!("{rules}({pattern})=>{{{{let path=format!({template:?}{args});let mut params=Vec::new();{init}{pushes}$crate::rwf::Url::from_route(path,params)}}}};\n")
 }
 
-fn response(c: &Contract, r: &Route, preview: bool, out: &mut String) -> (bool, bool, bool) {
+fn header_field(wire:&str) -> String {
+    let field = wire.to_ascii_lowercase().replace("-","_");
+    checked(&field);
+    field
+}
+
+fn response(c: &Contract, r: &Route, preview: bool, out: &mut String) -> (bool, bool, bool, String) {
     let name = format!("{}Response", title(&r.name));
     let responses = r.op.at("responses");
     let redirect = responses.has("303");
@@ -284,8 +345,10 @@ fn response(c: &Contract, r: &Route, preview: bool, out: &mut String) -> (bool, 
                 && (*n == "204" || c.resolve(v).at("content").has("application/json"))
         });
     for (status, raw) in responses.entries() {
-        let n = status.parse::<u32>().unwrap();
-        assert!((100..600).contains(&n));
+        let label = format!("paths{}/{}/responses/{status}",r.path,r.method);
+        let dynamic = status == "default" || status.ends_with("XX");
+        let n = if dynamic { 0 } else { status.parse::<u32>().unwrap_or_else(|_|panic!("{label}: invalid response status")) };
+        assert!(dynamic || (100..600).contains(&n), "{label}: invalid response status");
         if (n == 200 && preview) || (n == 303 && split) {
             continue;
         }
@@ -295,7 +358,76 @@ fn response(c: &Contract, r: &Route, preview: bool, out: &mut String) -> (bool, 
         let api = content.has("application/json");
         let mut variant = format!("Status{n}");
         let mut typ = String::new();
-        let send = if n >= 400 {
+        let mut types = Vec::new();
+        let mut args = Vec::new();
+        let mut before = String::new();
+        for (mime,_) in content.entries() {
+            assert!(matches!(mime.as_str(),"application/json"|"text/html"|"text/plain"),"{label}: unsupported response media {mime}");
+        }
+        if dynamic {
+            let mut allowed = String::from("(100..600).contains(&code)");
+            if status!="default" {
+                assert!(matches!(status.as_str(),"1XX"|"2XX"|"3XX"|"4XX"|"5XX"),"{label}: invalid class");
+                allowed.push_str(&format!(" && code/100=={}",&status[..1]));
+            }
+            for (other,_) in responses.entries() {
+                if let Ok(exact) = other.parse::<u32>() {
+                    allowed.push_str(&format!(" && code!={exact}"));
+                } else if status=="default" && other.ends_with("XX") {
+                    allowed.push_str(&format!(" && code/100!={}", &other[..1]));
+                }
+            }
+            if !content.entries().is_empty() { allowed.push_str(" && code>=200 && !matches!(code,204|205|304)"); }
+            variant = if status=="default" { "Default".to_string() } else { format!("Status{status}") };
+            let t = format!("{name}{variant}Code");
+            out.push_str(&format!("pub struct {t}(u32); impl {t} {{pub fn new(code:u32)->Option<Self>{{if {allowed}{{Some(Self(code))}}else{{None}}}}}}\n"));
+            args.push("code"); types.push(t);
+        }
+        let mut header_fields = String::new();
+        let mut header_names = Vec::new();
+        for (key,raw_header) in response.at("headers").entries() {
+            if n==303 && key.eq_ignore_ascii_case("Location") { continue; }
+            let field = header_field(key);
+            assert!(!header_names.contains(&field) && !matches!(field.as_str(),"content_length"|"content_type"|"transfer_encoding"|"connection"|"set_cookie"|"x_request_id"),"{label}: reserved or duplicate header {key}");
+            header_names.push(field.clone());
+            let header = c.resolve(raw_header);
+            let spec = header.at("schema");
+            assert!(matches!(c.resolve(spec).s("type"),"boolean"|"string"|"integer"),"{label}: unsupported header {key}");
+            let t = c.ty(spec);
+            let set = format!("if !crate::channel::header({key:?},&value.to_string()){{return reply(500,\"error\",String::new());}}");
+            if header.yes("required") {
+                header_fields.push_str(&format!("pub {field}:{t},"));
+                before.push_str(&format!("{{let value=headers.{field};{set}}}"));
+            } else {
+                header_fields.push_str(&format!("pub {field}:Option<{t}>,"));
+                before.push_str(&format!("if let Some(value)=headers.{field}{{{set}}}"));
+            }
+        }
+        if !header_fields.is_empty() {
+            let t = format!("{name}{variant}Headers");
+            out.push_str(&format!("pub struct {t}{{{header_fields}}}\n"));
+            args.push("headers"); types.push(t);
+        }
+        let send = if dynamic || (n >= 400 && content.entries().len()==1) {
+            let status_code = if dynamic { "code.0".to_string() } else { n.to_string() };
+            assert!(content.entries().len()<=1,"{label}: choose one media type for a dynamic status");
+            if api {
+                let schema = content.at("application/json").at("schema");
+                typ = if schema.s("type")=="object" {
+                    let t=format!("{name}{variant}Payload");
+                    out.push_str(&c.record(&t,schema));
+                    t
+                } else { c.ty(schema) };
+                if dynamic && status=="2XX" { json=true; }
+                format!("reply({status_code},\"json\",v.encode())")
+            } else if page {
+                typ = "Html".to_string();
+                format!("reply({status_code},\"html\",layout(v).into_string())")
+            } else if content.has("text/plain") {
+                typ="String".to_string();
+                format!("reply({status_code},\"text\",v)")
+            } else { format!("reply({status_code},\"empty\",String::new())") }
+        } else if n >= 400 {
             format!("reply({n},\"error\",String::new())")
         } else if n == 303 {
             typ = "Redirect".to_string();
@@ -329,24 +461,22 @@ fn response(c: &Contract, r: &Route, preview: bool, out: &mut String) -> (bool, 
         } else if page {
             html = true;
             typ = "Html".to_string();
-            format!("reply({n},\"html\",layout(v).0)")
+            format!("reply({n},\"html\",layout(v).into_string())")
         } else if content.has("text/plain") {
             typ = "String".to_string();
             format!("reply({n},\"text\",v)")
         } else {
             format!("reply({n},\"empty\",String::new())")
         };
-        if typ.is_empty() {
-            variants.push_str(&format!("{variant},"));
-            arms.push_str(&format!("Self::{variant}=>{send},"));
-        } else {
-            variants.push_str(&format!("{variant}({typ}),"));
-            arms.push_str(&format!("Self::{variant}(v)=>{send},"));
-        }
+        if !typ.is_empty() { types.push(typ); args.push("v"); }
+        let signature = if types.is_empty() {String::new()} else { format!("({})",types.join(",")) };
+        let pattern = if args.is_empty() {String::new()} else { format!("({})",args.join(",")) };
+        variants.push_str(&format!("{variant}{signature},"));
+        arms.push_str(&format!("Self::{variant}{pattern}=>{{{before}{send}}},"));
     }
     let g = if generic.is_empty() { "" } else { "<F>" };
     out.push_str(&format!("pub enum {name}{generic} {{ {variants} }}\nimpl{generic} {name}{g} {{fn send(self,layout:impl FnOnce(Html)->Html){{match self{{{arms}}}}}}}\n"));
-    (!generic.is_empty(), html, json)
+    (!generic.is_empty(), html, json, generic)
 }
 
 fn descriptor(c: &Contract, r: &Route, body: &Value) -> String {
@@ -370,16 +500,6 @@ fn descriptor(c: &Contract, r: &Route, body: &Value) -> String {
     format!("{{\"name\":{},\"description\":{},\"inputSchema\":{{\"type\":\"object\",\"properties\":{},\"required\":{},\"additionalProperties\":false}}}}",quote(&r.name),quote(description),props.encode(),required.encode())
 }
 
-fn fields(body: &Value) -> Vec<String> {
-    let mut names = Vec::new();
-    for (k, v) in body.at("properties").entries() {
-        if !v.yes("writeOnly") && v.s("format") != "password" {
-            names.push(k.clone());
-        }
-    }
-    names
-}
-
 pub fn emit(
     c: &Contract,
     routes: &Vec<Route>,
@@ -387,36 +507,28 @@ pub fn emit(
     files: &Strings,
     out: &mut String,
 ) -> String {
+    if files.contains_key("auth.rt") {
+        out.push_str("pub use crate::auth::login_url;\n");
+    } else {
+        out.push_str("pub fn login_url()->Option<Url>{None}\n");
+    }
     let mut urls = Strings::new();
     let mut arms = String::new();
     let mut registry = String::new();
     let mut views = Strings::new();
     let mut tools = String::new();
     let mut specs = String::new();
-    if src.s("validation.rt").contains("pub fn preview_message(") {
-        out.push_str("pub use crate::validation::preview_message;\n");
-    } else {
-        out.push_str("pub fn preview_message(_:&str,_:&str)->Option<&'static str>{None}\n");
-    }
-    if src.s("validation.rt").contains("pub fn issue_code(") {
-        out.push_str("pub use crate::validation::issue_code;\n");
-    } else {
-        out.push_str("pub fn issue_code(_:&str,code:String)->String{code}\n");
-    }
-    for (path, module) in files {
-        for (func, n) in [("not_found", 404), ("error", 500)] {
-            if path == &format!("routes/{func}.rt") {
-                let view = format!("crate::{module}::{func}()");
-                let expr = if n == 404 {
-                    format!(
-                        "if fragment {{ {view} }} else {{ {} }}",
-                        layout(path, files, &view)
-                    )
-                } else {
-                    view
-                };
-                arms.push_str(&format!("\"@{n}\"=>reply({n},\"html\",({expr}).0),"));
-            }
+    let mut previews = String::new();
+    let mut issues = String::new();
+    for (func,n) in [("not_found",404),("error",500)] {
+        let suffix = format!("/{func}.rt");
+        let mut handlers:Vec<_> = files.iter().filter(|(p,_)|p.starts_with("routes/") && p.ends_with(&suffix)).collect();
+        handlers.sort_by_key(|(path,_)| path.matches('/').count());
+        for (path,module) in handlers.into_iter().rev() {
+            let dir = path.strip_suffix(&suffix).unwrap().trim_start_matches("routes");
+            let view = format!("crate::{module}::{func}()");
+            let expr = if n==404 { format!("if fragment {{ {view} }} else {{ {} }}",layout(path,files,&view)) } else { view };
+            arms.push_str(&format!("\"@{n}\" if crate::host::under(&input.path,{dir:?})=>reply({n},\"html\",({expr}).into_string()),"));
         }
     }
     for r in routes {
@@ -431,6 +543,8 @@ pub fn emit(
         }
         let mut reads = String::new();
         let mut params = String::new();
+        let mut header_fields = String::new();
+        let mut header_args = String::new();
         for (i, p) in r.params.iter().enumerate() {
             let t = ty(c, p);
             let t = if p.required {
@@ -438,31 +552,45 @@ pub fn emit(
             } else {
                 format!("Option<{t}>")
             };
-            reads.push_str(&format!("let Ok(p{i})=crate::input::parameter::<{t}>({:?},request.{}.get({:?})) else {{return reply(400,\"bad\",String::new());}};",p.schema.encode(),p.kind,p.name));
-            params.push_str(&format!(",p{i}"));
+            let (reader,values) = match p.kind.as_str() {
+                "query" => ("query","request.query"),
+                "header" => ("parameter","input.headers"),
+                _ => ("parameter","request.path"),
+            };
+            reads.push_str(&format!("let Ok(p{i})=crate::input::{reader}::<{t}>({:?},{values}.get({:?})) else {{return reply(400,\"bad\",String::new());}};",p.schema.encode(),p.name));
+            if p.kind=="header" {
+                let field = header_field(&p.name);
+                header_fields.push_str(&format!("pub {field}:{t},"));
+                header_args.push_str(&format!("{field}:p{i},"));
+            } else { params.push_str(&format!(",p{i}")); }
         }
-        let mut provided = String::new();
+        if !header_fields.is_empty() {
+            let t = format!("{}Headers",title(name));
+            out.push_str(&format!("pub struct {t}{{{header_fields}}}\n"));
+            params.push_str(&format!(",{t}{{{header_args}}}"));
+        }
         for (i, v) in r.views.iter().enumerate() {
             let form = routes
                 .iter()
                 .find(|post| format!("{}View", title(&post.name)) == *v && post.method == "POST")
                 .expect("unknown form view");
-            let columns = fields(&c.schema(&form.body));
-            if !views.contains_key(v) {
-                let mut props = String::new();
-                for k in &columns {
-                    props.push_str(&format!("{k}:Option<String>,"));
+            let mut props = String::new();
+            reads.push_str(&format!("let v{i}={v}{{"));
+            for (k, prop) in c.schema(&form.body).at("properties").entries() {
+                let key = format!("{}.{k}",form.name);
+                let feedback = format!("Feedback::read({k:?},{key:?},&input.views)");
+                if prop.yes("writeOnly") || prop.s("format") == "password" {
+                    props.push_str(&format!("pub secret_{k}:Feedback,"));
+                    reads.push_str(&format!("secret_{k}:{feedback},"));
+                } else {
+                    props.push_str(&format!("pub {k}:Control,"));
+                    reads.push_str(&format!("{k}:Control::read({feedback},{key:?},&input.views),"));
                 }
-                out.push_str(&format!(
-                    "record!{{pub struct {v}{{{}}}}}\n",
-                    props.trim_end_matches(',')
-                ));
-                views.insert(v.clone(), form.name.clone());
             }
-            for k in columns {
-                provided.push_str(&format!("({:?},{k:?}),", form.name));
+            if views.insert(v.clone(),form.name.clone()).is_none() {
+                out.push_str(&format!("pub struct {v}{{{props}}}\n"));
             }
-            reads.push_str(&format!("let v{i}:{v}=Read::read();"));
+            reads.push_str("};");
             params.push_str(&format!(",v{i}"));
         }
         let view = format!("{}View", title(name));
@@ -477,17 +605,8 @@ pub fn emit(
             c.schema(&r.body)
         };
         let res = r.op.at("responses");
-        let ok = c.resolve(res.at("200"));
         let err = c.resolve(res.at("422"));
-        let live_html = ok.at("content").has("text/html")
-            && err.at("content").has("text/html")
-            && !pages.is_empty();
-        let live_json = ok.at("content").has("application/json")
-            && err.at("content").has("application/json")
-            && c.resolve(ok.at("content").at("application/json").at("schema"))
-                .at("properties")
-                .has("valid");
-        let preview = method == "POST" && body.has("properties") && (live_html || live_json);
+        let (preview,live_html,live_json)=preview(c,r,routes);
         assert!(
             !r.manual
                 || (!preview
@@ -506,21 +625,37 @@ pub fn emit(
             let mut keys = String::new();
             let mut cases = String::new();
             let mut variants = String::new();
+            let mut decode = String::new();
             for (k, _) in body.at("properties").entries() {
                 keys.push_str(&format!("{k:?},"));
                 let field = title(k);
                 cases.push_str(&format!("Self::{field}=>{k:?},"));
                 variants.push_str(&format!("{field},"));
+                decode.push_str(&format!("{k:?}=>Self::{field},"));
             }
-            if preview {
+            let mut hook = "None".to_string();
+            let functions = source::functions(src.s(&r.file));
+            let validate = functions.contains_key("validate");
+            if preview || validate {
                 let en = format!("{}Field", title(name));
-                out.push_str(&format!("pub enum {en}{{{variants}}} impl {en}{{pub fn reject(self,code:&str,message:String)->Failure{{let k=match self{{{cases}}};Failure::Field(k.to_string(),code.to_string(),message)}}}}\n"));
+                out.push_str(&format!("pub enum {en}{{{variants}}} impl {en}{{
+                    pub fn name(&self)->&'static str{{match self{{{cases}}}}}
+                    fn from_name(key:&str)->Self{{match key{{{decode}_=>panic!(\"unknown field\")}}}}
+                    pub fn reject(self,message:Message,ctx:&Context)->Failure{{
+                        let code=message.code();
+                        Failure::Field(self.name().to_string(),code.to_string(),issue_message(&ctx.locale,code,&crate::json::Value::Null))
+                    }}
+                }}\n"));
+                if validate {
+                    hook = format!("Some(|ctx,key,value|crate::route_{name}::validate(ctx,{en}::from_name(key),value))");
+                }
+                if functions.contains_key("preview_message") {
+                    previews.push_str(&format!("{name:?}=>crate::route_{name}::preview_message({en}::from_name(field)).map(|m|m.code()),"));
+                }
+                if functions.contains_key("issue") {
+                    issues.push_str(&format!("{name:?}=>crate::route_{name}::issue({en}::from_name(field),code),"));
+                }
             }
-            let hook = if files.contains_key("validation.rt") {
-                "Some(crate::validation::validate)"
-            } else {
-                "None"
-            };
             let arg = if r.manual {
                 "payload"
             } else {
@@ -529,7 +664,7 @@ pub fn emit(
             reads.push_str(&format!("let Some({arg})=crate::input::body::<{t}>(request,&ctx,{name:?},SCHEMA_{t},&[{keys}],{hook},{},&policy) else {{return;}};",r.manual));
             params.push_str(",payload");
         }
-        let (generic, html, api) = response(c, r, preview, out);
+        let (generic, html, api, _) = response(c, r, preview, out);
         let missing = if res.has("404") { 404 } else { 500 };
         let ctx = match access.as_str() {
             "signed" => "SignedIn{id:ctx.user.clone().unwrap(),context:ctx}",
@@ -550,11 +685,11 @@ pub fn emit(
             call("")
         };
         let page = layout(&r.file, files, "page");
-        arms.push_str(&format!("{name:?}=>{{let policy=crate::errors::Validation{{api:json,status:{status},array:{array}}};let Some(request)=crate::transport::Request::read({path:?}) else {{return;}};{reads} let layout=|page|if fragment{{page}}else{{{page}}};let ctx={ctx};{dispatch}}},\n"));
+        arms.push_str(&format!("{name:?}=>{{let policy=crate::errors::Validation{{api:json,status:{status},array:{array}}};let Some(request)=crate::transport::Request::read({path:?},&input) else {{return;}};{reads} let layout=|page:Html|if fragment{{page}}else{{{page}}};let ctx={ctx};{dispatch}}},\n"));
         let media = &r.media;
         let negotiate = res.has("406") || generic;
-        registry.push_str(&format!("Route{{name:{name:?},path:{path:?},method:{method:?},access:{access:?},session:{session},html:{html},api:{api},negotiate:{negotiate},media:&{media:?},pages:&{pages:?},views:&[{provided}],preview:{preview},preview_json:{live_json},preview_html:{live_html},schema:{:?}}},\n",body.encode()));
-        if api && files.contains_key("mcp.rt") {
+        registry.push_str(&format!("Route{{name:{name:?},path:{path:?},method:{method:?},access:{access:?},session:{session},html:{html},api:{api},negotiate:{negotiate},media:&{media:?},pages:&{pages:?},preview:{preview},preview_json:{live_json},preview_html:{live_html},schema:{:?}}},\n",body.encode()));
+        if api && !r.params.iter().any(|p|p.kind=="header") && files.contains_key("mcp.rt") {
             let v = title(name);
             tools.push_str(&format!("{v},"));
             let mime = media.first().map(|x| x.as_str()).unwrap_or("");
@@ -569,10 +704,12 @@ pub fn emit(
             quote(info.s("title")),
             quote(info.s("version"))
         );
-        arms.push_str(&format!("\"@mcp\"=>{{let mut tools=Vec::new();for t in crate::mcp::tools(){{tools.push(t.spec());}} crate::rpc::dispatch(tools,{server:?});}},"));
+        arms.push_str(&format!("\"@mcp\"=>{{let mut tools=Vec::new();for t in crate::mcp::tools(){{tools.push(t.spec());}} crate::rpc::dispatch(tools,{server:?},&input);}},"));
     }
+    out.push_str(&format!("pub fn preview_message(op:&str,field:&str)->Option<&'static str>{{match op{{{previews}_=>None}}}}\n"));
+    out.push_str(&format!("pub fn issue(op:&str,field:&str,code:&str)->Option<Message>{{match op{{{issues}_=>None}}}}\n"));
     out.push_str(&format!("pub const MCP:bool={}; pub fn routes()->Vec<crate::host::Route>{{use crate::host::Route;vec![{registry}]}}\n",files.contains_key("mcp.rt")));
-    out.push_str("pub fn dispatch(){let name=line();let user:Option<String>=Read::read();let fragment=bool::read();let json=bool::read();let ctx=Context{user,locale:line()};let locale=ctx.locale.clone();let signed=ctx.user.is_some();match name.as_str(){");
+    out.push_str("pub fn dispatch(input:crate::channel::Incoming){let name=&input.name;let Ok(user)=<Option<SessionUser> as crate::rows::Column>::column(input.user.clone()) else {return;};let fragment=input.fragment;let json=input.json;let ctx=Context{user,locale:input.locale.clone()};let locale=ctx.locale.clone();let signed=ctx.user.is_some();match name.as_str(){");
     out.push_str(&arms);
     out.push_str("_=>reply(404,\"error\",String::new())}}\n");
     let mut result = String::from("macro_rules! url {\n");

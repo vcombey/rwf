@@ -24,7 +24,7 @@ cd my-site
 
 Keep the framework checkout separate from the site. Run the remaining
 commands from the new app directory (or pass `--app /path/to/my-site`).
-From the framework root the default app is Journal.
+Use `--app examples/journal` to work on Journal from the framework root.
 
 ## Prepare the runtime
 
@@ -42,7 +42,7 @@ unproved build.
 - Install jq, curl, tar, OpenSSL and either Haskell yaml's yaml2json or
   Mike Farah's yq v4. Formatting also uses Chrome or Chromium (set
   `CHROMIUM` to the executable if needed). Formatting can run on the host.
-- Even an app without queries needs PostgreSQL during generation. Use a new
+- The starter needs no database. For SQL or database schema references, set up PostgreSQL. Use a new
   disposable cluster on loopback inside the isolated environment. For example,
   as a non-root user with PostgreSQL tools on PATH and a free port:
 
@@ -65,6 +65,7 @@ created with `pg_ctl -D "$cluster" -m fast -w stop` after the preview is finishe
    Replace the starter content. Keep the contract and routes in sync, removing
    unused demo operations and their files together. A GET on `/books/{id}`
    belongs in `routes/books/_id/get.rt`. Keep the Rust dialect declaration.
+   Run `rwf sync` to create missing actions, then replace their 501 responses.
 2. Use the starter's typed responses, `html!` for markup and `url!` for
    links. Follow [Journal](https://github.com/vcombey/rwf/tree/main/examples/journal)
    for real examples of forms, validation, typed SQL and layouts. Read
@@ -72,14 +73,14 @@ created with `pg_ctl -D "$cluster" -m fast -w stop` after the preview is finishe
    Check actual Rattle examples before assuming a Rust library is available.
 3. Edit `routes/layout.rt` for the page title, UTF-8 charset and mobile
    viewport. Link `/static/app.css` and create `static/app.css` in the app.
-   RWF packages its browser scripts when the app has a `static/` directory.
+   RWF packages its browser scripts automatically for HTML applications.
    Check that the stylesheet and scripts load without HTTP errors.
 4. Use realistic sample content and make the main action work. For persistence,
-   include a reproducible schema and apply it to the disposable database
+   check migrations and fixtures with `rwf db check`, then apply the schema to the disposable database
    **before** checking the app. For a POST form, see Journal's
    `Migrations/000_journal_schema.sql` for the `rwf_sessions` columns.
-   Use `Context` for the GET action that renders the form and put
-   `method="post"` before `action` so RWF can insert the CSRF field.
+   Use `Context` for the GET action that renders the form and include
+   `method="post"` and a typed `action` URL in either order. RWF inserts the CSRF field.
    Submit the real form in a browser or keep the cookie and hidden field
    together in HTTP tests.
 5. Format, check, then serve on loopback. Fix the first diagnostic at its
@@ -94,9 +95,8 @@ rwf dev --port 8000
 
 For a one-off test in a container, `rwf build --out ../preview` checks the
 generator and application and creates a self-contained app directory.
-Choose a fresh output path. Run `cd ../preview && ./journal --serve 8000`
-with the same database settings. The executable is named `journal` even
-for a custom app. Use a client inside the container for loopback requests.
+Choose a fresh output path. Run `cd ../preview && ./app --serve 8000`
+with the same database settings. Use a client inside the container for loopback requests.
 
 ## Verify and hand off
 

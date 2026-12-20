@@ -1,10 +1,8 @@
 #![dialect(Rust)]
 
-// Consume the complete request before a callback uses the same pipe. Path
-// segments are split before unescaping. Only form/query components map '+' to space.
-use crate::rwf::{Read, line, reply};
+// Split before unescaping. Only form and query components map '+' to space.
+use crate::channel::reply;
 use crate::json::{Parse, INVALID};
-use crate::wire::frame;
 use std::collections::BTreeMap;
 
 fn hex(b: Option<u8>) -> Parse<u8> {
@@ -36,22 +34,23 @@ fn pairs(raw: &str) -> Parse<Vec<(String,String)>> {
 }
 
 type Params = BTreeMap<String,String>;
+type Query = BTreeMap<String,Vec<String>>;
 pub struct Request {
     pub path: Params,
-    pub query: Params,
+    pub query: Query,
     pub form: Option<Vec<(String,String)>>,
     pub body: String,
     pub selection: Option<String>,
 }
 
 impl Request {
-    pub fn read(template: &str) -> Option<Self> {
-        let path = line();
-        let query = line();
-        let form = bool::read();
-        let selection = Option::<String>::read();
-        let body = line();
-        let check = bool::read();
+    pub fn read(template: &str, input: &crate::channel::Incoming) -> Option<Self> {
+        let path = &input.path;
+        let query = &input.query;
+        let form = input.form;
+        let selection = input.selection.clone();
+        let body = input.body.clone();
+        let check = input.check;
         let Some((path,query)) = params(template,&path,&query) else {
             reply(400,"bad",String::new());
             return None;
@@ -76,8 +75,7 @@ impl Request {
         } else { None };
         if check {
             // The session owner compares the token in constant time.
-            crate::channel::emit(format!("CSRF\t{}",frame(&token.unwrap_or_default())));
-            let status = u32::read();
+            let status = input.csrf_status(&token.unwrap_or_default());
             if status != 200 {
                 reply(status,"csrf",String::new());
                 return None;
@@ -87,7 +85,7 @@ impl Request {
     }
 }
 
-fn params(template: &str, path: &str, raw: &str) -> Option<(Params,Params)> {
+fn params(template: &str, path: &str, raw: &str) -> Option<(Params,Query)> {
     let mut segments = path.split('/');
     let mut fields = Params::new();
     for slot in template.split('/') {
@@ -97,9 +95,9 @@ fn params(template: &str, path: &str, raw: &str) -> Option<(Params,Params)> {
         } else if part != slot { return None; }
     }
     if segments.next().is_some() { return None; }
-    let mut query = Params::new();
+    let mut query = Query::new();
     for (key,value) in pairs(raw).ok()? {
-        if query.insert(key,value).is_some() { return None; }
+        query.entry(key).or_default().push(value);
     }
     Some((fields,query))
 }

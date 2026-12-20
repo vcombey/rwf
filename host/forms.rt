@@ -29,20 +29,8 @@ pub fn layout(s: &str, locale: &str) -> String {
     } else {
         "</head>"
     };
-    let root = if html.contains("<nav ") {
-        " data-rwf-root=\"routes\""
-    } else {
-        ""
-    };
     html.replacen(marker, &format!("{scripts}{marker}"), 1)
-        .replacen(
-            "<html>",
-            &format!(
-                "<!doctype html><html{root} lang=\"{}\" hx-boost=\"true\">",
-                escape(locale)
-            ),
-            1,
-        )
+        .replacen("<html", &format!("<!doctype html><html lang=\"{}\" hx-boost=\"true\"", escape(locale)), 1)
 }
 
 fn rule(schema: &Value, body: &mut String) -> String {
@@ -94,7 +82,64 @@ fn rule(schema: &Value, body: &mut String) -> String {
     )
 }
 
-const POST: &str = "<form method=\"post\" action=\"";
+// html! serializes attribute values with double quotes and escapes embedded quotes.
+// Parse complete names so data-method, attribute order and value text cannot match.
+fn target(tag: &str) -> Option<&str> {
+    let mut rest = tag.strip_prefix("<form ")?;
+    let mut post = None;
+    let mut url = None;
+    while !rest.trim().is_empty() {
+        let (name, tail) = rest.trim_start().split_once("=\"")?;
+        let (value, tail) = tail.split_once('"')?;
+        if name.eq_ignore_ascii_case("method") {
+            if post.is_some() { return None; }
+            post = Some(value.eq_ignore_ascii_case("post"));
+        } else if name.eq_ignore_ascii_case("action") {
+            if url.is_some() { return None; }
+            url = Some(value);
+        }
+        rest = tail;
+    }
+    if post == Some(true) { url } else { None }
+}
+
+fn selected(h:&Map, candidates:&[String]) -> Option<String> {
+    if candidates.len()==1 { return Some(candidates[0].clone()); }
+    let host = get(h,"host");
+    if host.is_empty() { return None; }
+    for key in ["hx-current-url","referer"] {
+        let raw = get(h,key);
+        if raw.is_empty() { continue; }
+        let rest = raw.strip_prefix("http://")?;
+        let (authority,path) = rest.split_once('/')?;
+        if !authority.eq_ignore_ascii_case(host) { return None; }
+        let current = format!("/{}", path.split(['?','#']).next()?);
+        return candidates.iter().find(|p| **p==current).cloned();
+    }
+    None
+}
+// Called by html! as it closes a form. Only this node and its own fields
+// participate. Session rotation and CSRF injection require the final document.
+pub(crate) fn bind(html: &mut String, start: usize) {
+    let Some((tag,content)) = html[start..].split_once('>') else { return; };
+    let Some(url) = target(tag) else { return; };
+    if !local_post(url) { return; }
+    let Some(route) = crate::generated::routes().into_iter()
+        .find(|r| r.method == "POST" && matches(url,r.path)) else { return; };
+    if route.schema == "null" { return; }
+    let mut body = content.to_string();
+    let attrs = rule(&parse(route.schema).unwrap(), &mut body);
+    let end = start + tag.len();
+    html.truncate(end);
+    html.push_str(&attrs);
+    html.push('>');
+    html.push_str(&body);
+}
+
+fn local_post(url: &str) -> bool {
+    url.starts_with('/') && !url.starts_with("//") && !url.contains('\\') && !url.contains('&')
+}
+
 pub fn decorate(s: &str, csrf: &str) -> String {
     let mut html = String::new();
     let mut rest = s;
@@ -103,7 +148,7 @@ pub fn decorate(s: &str, csrf: &str) -> String {
         && !lower.contains("<base")
         && !lower.contains("formaction")
         && !lower.contains("formmethod");
-    while let Some(i) = rest.find(POST) {
+    while let Some(i) = rest.find("<form ") {
         html.push_str(&rest[..i]);
         rest = &rest[i..];
         let Some((tag, after)) = rest.split_once('>') else {
@@ -112,28 +157,19 @@ pub fn decorate(s: &str, csrf: &str) -> String {
         let Some((content, next)) = after.split_once("</form>") else {
             break;
         };
-        let target = tag[POST.len()..].split('"').next().unwrap();
-        let mut body = content.to_string();
+        let Some(target) = target(tag) else {
+            html.push_str(&rest[..rest.len()-next.len()]);
+            rest = next;
+            continue;
+        };
         html.push_str(tag);
-        let local = target.starts_with('/')
-            && !target.starts_with("//")
-            && !target.contains('\\')
-            && !target.contains('&');
-        if local {
-            for r in crate::generated::routes() {
-                if r.method == "POST" && matches(target, r.path) && r.schema != "null" {
-                    html.push_str(&rule(&parse(r.schema).unwrap(), &mut body));
-                    break;
-                }
-            }
-        }
         html.push('>');
-        if local && protect {
+        if local_post(target) && protect {
             html.push_str(&format!(
                 "<input type=\"hidden\" name=\"_csrf\" value=\"{csrf}\">"
             ));
         }
-        html.push_str(&body);
+        html.push_str(content);
         html.push_str("</form>");
         rest = next;
     }
@@ -157,7 +193,7 @@ pub fn feedback(
     only: bool,
     status: u32,
 ) -> Response {
-    let mut page = String::new();
+    let mut candidates = Vec::new();
     for candidate in r.pages {
         let mut url = candidate.to_string();
         for (key, value) in r.path.split('/').zip(path.split('/')) {
@@ -168,23 +204,23 @@ pub fn feedback(
         if url.contains('{') {
             continue;
         }
-        if page.is_empty() || *candidate == r.path {
-            page = url.clone();
-        }
-        if ["hx-current-url", "referer"]
-            .iter()
-            .any(|key| get(h, key).split('?').next().unwrap().ends_with(&url))
-        {
-            page = url;
-            break;
-        }
+        if !candidates.contains(&url) { candidates.push(url); }
     }
-    if page.is_empty() {
-        return Response::text(status, "text/plain", "Invalid form".to_string());
-    }
+    let Some(page) = selected(h,&candidates) else {
+        return Response::text(if candidates.is_empty() {status} else {400}, "text/plain", "Invalid form".to_string());
+    };
     let mut views = Map::new();
     for (k, v) in &fields {
         views.insert(format!("{}.{k}", r.name), v.clone());
+        if status==200 && !issues.iter().any(|e| &e.0==k) {
+            if let Some(code)=crate::generated::preview_message(r.name,k) {
+                let hint=crate::generated::issue_message(&language(h),code,&Value::Null);
+                views.insert(format!("{}.{k}.hint",r.name),hint);
+            }
+        }
+    }
+    for (key,_,message) in &issues {
+        views.insert(format!("{}.{key}.error",r.name),message.clone());
     }
     let mut headers = Map::new();
     for key in ["cookie", "accept-language"] {
@@ -197,9 +233,14 @@ pub fn feedback(
         return rendered;
     }
     let whole = &rendered.body;
-    let Some(i) = whole.find(&format!("{POST}{}\"", escape(path))) else {
+    let expected = escape(path);
+    let mut matching = whole.match_indices("<form ").filter(|(pos,_)| {
+        whole[*pos..].split_once('>').and_then(|(tag,_)| target(tag)) == Some(expected.as_str())
+    });
+    let Some((i,_)) = matching.next() else {
         return Response::new(500);
     };
+    if matching.next().is_some() { return Response::new(400); }
     let Some(end) = whole[i..].find("</form>") else {
         return Response::new(500);
     };
@@ -208,35 +249,8 @@ pub fn feedback(
     if !issues.is_empty() {
         body = body.replacen("<form ", "<form data-rwf-invalid-form=\"true\" ", 1);
     }
-    if status == 200 {
-        for field in fields.keys() {
-            if issues.iter().any(|issue| &issue.0 == field) {
-                continue;
-            }
-            if let Some(code) = crate::generated::preview_message(r.name, field) {
-                let slot = format!(
-                    "<div id=\"{}-feedback\" aria-live=\"polite\">",
-                    escape(field)
-                );
-                let hint = crate::generated::issue_message(&language(h), code, &Value::Null);
-                body = body.replace(
-                    &slot,
-                    &format!(
-                        "{slot}<span class=\"text-sm text-muted-foreground\">{}</span>",
-                        escape(&hint)
-                    ),
-                );
-            }
-        }
-    }
     for (key, _, text) in issues {
         let k = escape(&key);
-        let mut msg = escape(&text);
-        if crate::generated::preview_message(r.name, &key).is_some() {
-            msg = format!("<strong>{msg}</strong>");
-        }
-        let err=format!("<ui-field-error id=\"error-{k}\" data-slot=\"field-error\" data-rwf-error-for=\"{k}\" match=\"true\" role=\"alert\">{msg}</ui-field-error>");
-        let slot = format!("<div id=\"{k}-feedback\" aria-live=\"polite\">");
         let needle = format!(" name=\"{k}\"");
         if let Some(pos) = body.find(&needle) {
             let start = body[..pos].rfind('<').unwrap_or(pos);
@@ -256,14 +270,9 @@ pub fn feedback(
             ));
             body.replace_range(start..stop, &tag);
         }
-        if body.contains(&slot) {
-            body = body.replacen(&slot, &format!("{slot}{err}"), 1);
-        } else {
-            let pos = body
-                .find(&needle)
-                .and_then(|p| body[p..].find("</ui-field>").map(|v| v + p))
-                .unwrap_or(body.len() - 7);
-            body.insert_str(pos, &err);
+        if !body.contains(&format!(" data-rwf-error-for=\"{k}\"")) {
+            let fallback = format!("<span id=\"error-{k}\" role=\"alert\" data-rwf-error-for=\"{k}\">{}</span>",escape(&text));
+            body.insert_str(body.len()-7,&fallback);
         }
     }
     rendered.body = if only {

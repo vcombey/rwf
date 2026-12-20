@@ -10,13 +10,12 @@ pub struct Route {
     pub negotiate: bool,
     pub media: &'static [&'static str],
     pub pages: &'static [&'static str],
-    pub views: &'static [(&'static str, &'static str)],
     pub preview: bool,
     pub preview_json: bool,
     pub preview_html: bool,
     pub schema: &'static str,
 }
-use crate::channel::Action;
+use crate::channel::Incoming as Action;
 use crate::encoding::{quote, Encode};
 use crate::{crypto, generated, postgres};
 use std::collections::BTreeMap;
@@ -26,6 +25,8 @@ pub fn get<'a>(h: &'a Map, k: &str) -> &'a str {
     h.get(k).map(|s| s.as_str()).unwrap_or("")
 }
 pub struct Response {
+    pub operation: &'static str,
+    pub elapsed_ms: u128,
     pub status: u32,
     pub headers: Map,
     pub body: String,
@@ -34,6 +35,8 @@ pub struct Response {
 impl Response {
     pub fn new(status: u32) -> Self {
         Self {
+            operation: "unmatched",
+            elapsed_ms: 0,
             status,
             headers: Map::new(),
             body: String::new(),
@@ -99,6 +102,16 @@ fn rotate(old: &str, user: &str, logout: bool) -> postgres::Result<(String, Stri
         csrf,
         format!("rwf_session={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={age}"),
     ))
+}
+pub fn under(path:&str, dir:&str) -> bool {
+    let mut segments = path.split('/');
+    for slot in dir.split('/') {
+        let Some(value)=segments.next() else { return false; };
+        if slot.starts_with('_') {
+            if value.is_empty() { return false; }
+        } else if slot!=value { return false; }
+    }
+    true
 }
 pub fn matches(path: &str, template: &str) -> bool {
     let mut parts = path.split('/');
@@ -198,15 +211,9 @@ pub fn dispatch(
         .to_ascii_lowercase();
     if expected.is_empty() && generated::MCP && method == "POST" && path == "/mcp" {
         let mut a = Action::new("@mcp", "", false, true, &locale, h);
-        a.flag(h.contains_key("origin"));
-        a.flag(media == "application/json");
-        a.flag(json.0 > 0);
-        a.add(
-            h.get("mcp-protocol-version")
-                .map(|s| s.as_str())
-                .unwrap_or("2025-06-18"),
-        );
-        a.add(body);
+        a.form = media == "application/json";
+        a.accepts = json.0 > 0;
+        a.body = body.to_string();
         let mut res = a.run().response;
         if res.status != 202 {
             res.header("Content-Type", "application/json");
@@ -293,7 +300,9 @@ pub fn dispatch(
                 format!("{{\"statusCode\":{status},\"message\":{}}}", quote(msg)),
             )
         } else if html.0 > 0 {
-            let error = Action::new(&format!("@{status}"), "", hx, false, &locale, h).run();
+            let mut error = Action::new(&format!("@{status}"), "", hx, false, &locale, h);
+            error.path = path.to_string();
+            let error = error.run();
             let text = if error.response.body.is_empty() {
                 format!("<h1>{msg}</h1>")
             } else {
@@ -317,11 +326,19 @@ pub fn dispatch(
             };
             result.header("Vary", &joined);
         }
-        if result.body.starts_with("<html>") {
+        if result.body.starts_with("<html>") || result.body.starts_with("<html ") {
             result.body = crate::forms::layout(&result.body, &locale);
         }
     }
+    if let Some(route) = matched { result.operation=route.name; }
     result
+}
+
+fn login_response() -> Response {
+    match crate::generated::login_url() {
+        Some(url) => Response::redirect(url.as_str()),
+        None => Response::new(401),
+    }
 }
 
 fn run(
@@ -344,7 +361,7 @@ fn run(
     let (mut csrf, user) = current.unwrap_or_default();
     let login = r.access == "signed" && user.is_empty();
     if login && !mutation {
-        return Ok(Response::redirect("/login"));
+        return Ok(login_response());
     }
     let form_type = "application/x-www-form-urlencoded";
     let empty_form = media.is_empty()
@@ -358,19 +375,17 @@ fn run(
     let mut a = Action::new(r.name, &user, hx && r.html, api, locale, h);
     a.csrf = csrf.clone();
     a.login = login;
-    a.add(path);
-    a.add(query);
-    a.flag(form && !r.media.is_empty());
-    a.optional(preview);
-    a.add(if r.media.is_empty() { "" } else { body });
-    a.flag(mutation && r.session && (r.access != "visitor" || !token.is_empty()));
-    for (post, key) in r.views {
-        a.optional(fields.get(&format!("{post}.{key}")).map(|s| s.as_str()));
-    }
+    a.path = path.to_string();
+    a.query = query.to_string();
+    a.form = form && !r.media.is_empty();
+    a.selection = preview.map(|v| v.to_string());
+    if !r.media.is_empty() { a.body = body.to_string(); }
+    a.check = mutation && r.session && (r.access != "visitor" || !token.is_empty());
+    a.views = fields.clone();
     let a = a.run();
     let mut res = a.response;
     match a.kind.as_str() {
-        "csrf" if res.status == 303 => return Ok(Response::redirect("/login")),
+        "csrf" if res.status == 303 => return Ok(login_response()),
         "csrf" => {
             res.body = "Invalid CSRF token".to_string();
             return Ok(res);

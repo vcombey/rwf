@@ -1,0 +1,145 @@
+#![dialect(Rust)]
+
+// Preserve byte offsets into the original module. Never discover an action or
+// SQL invocation inside a comment, a quoted literal or a macro definition.
+pub struct Token { pub start: usize, pub end: usize, pub text: String }
+
+fn quoted(src: &str, i: usize, delimiter: u8) -> usize {
+    let mut j = i + 1;
+    let b = src.as_bytes();
+    while j < b.len() {
+        if b[j] == delimiter { return j + 1; }
+        if b[j] == b'\\' { j += 1; }
+        j += 1;
+    }
+    panic!("unterminated literal at byte {i}")
+}
+
+pub fn tokens(src: &str) -> Vec<Token> {
+    let b = src.as_bytes();
+    let mut i = 0;
+    let mut out = Vec::new();
+    while i < b.len() {
+        let start = i;
+        if b[i].is_ascii_whitespace() { i += 1; continue; }
+        if src[i..].starts_with("//") {
+            i += src[i..].find('\n').unwrap_or(src.len()-i);
+            continue;
+        }
+        if src[i..].starts_with("/*") {
+            i += 2;
+            let mut level = 1;
+            while i < b.len() && level > 0 {
+                if b[i..].starts_with(b"/*") { level += 1; i += 2; }
+                else if b[i..].starts_with(b"*/") { level -= 1; i += 2; }
+                else { i += 1; }
+            }
+            assert!(level == 0, "unterminated comment at byte {start}");
+            continue;
+        }
+        let mut raw = i;
+        if b[i] == b'r' {
+            raw += 1;
+            while b.get(raw) == Some(&b'#') { raw += 1; }
+        }
+        if raw > i && b.get(raw) == Some(&b'"') {
+            let end = format!("\"{}", &src[i+1..raw]);
+            let tail = &src[raw+1..];
+            i = raw + 1 + tail.find(&end).expect("unterminated raw string") + end.len();
+        } else if b[i] == b'"' || (b[i] == b'\'' &&
+            (b.get(i+2) == Some(&b'\'') || b.get(i+1) == Some(&b'\\'))) {
+            i = quoted(src,i,b[i]);
+        } else if b[i].is_ascii_alphanumeric() || b[i] == b'_' {
+            while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_') { i += 1; }
+        } else {
+            i += src[i..].chars().next().unwrap().len_utf8();
+        }
+        out.push(Token { start, end:i, text:src[start..i].to_string() });
+    }
+    out
+}
+
+pub fn at(t: &[Token], i: usize) -> &str {
+    t.get(i).map(|v| v.text.as_str()).unwrap_or("")
+}
+
+pub fn close(t: &[Token], i: usize) -> usize {
+    let left = at(t,i);
+    let right = match left { "(" => ")", "{" => "}", "[" => "]", "<" => ">", _ => panic!("expected group") };
+    let mut level = 1;
+    for j in i+1..t.len() {
+        if at(t,j) == left { level += 1; }
+        if at(t,j) == right { level -= 1; }
+        if level == 0 { return j; }
+    }
+    panic!("unclosed {left} at byte {}",t[i].start)
+}
+
+// Collect top-level public functions and only their parameter types.
+pub fn functions(src: &str) -> std::collections::BTreeMap<String,Vec<String>> {
+    let t = tokens(src);
+    let mut result = std::collections::BTreeMap::new();
+    let mut i = 0;
+    while i < t.len() {
+        if matches!(at(&t,i),"{"|"("|"[") { i = close(&t,i)+1; continue; }
+        if at(&t,i) != "pub" || at(&t,i+1) != "fn" { i += 1; continue; }
+        let name = at(&t,i+2);
+        i += 3;
+        if at(&t,i) == "<" { i = close(&t,i)+1; }
+        assert!(at(&t,i) == "(", "missing argument list for {name}");
+        let end = close(&t,i);
+        i += 1;
+        let mut args = Vec::new();
+        let mut ty = String::new();
+        let mut typed = false;
+        let mut depth = 0;
+        while i <= end {
+            let word = at(&t,i);
+            if depth == 0 && (word == "," || i == end) {
+                if typed { args.push(ty); ty = String::new(); }
+                typed = false;
+            } else if !typed && word == ":" {
+                typed = true;
+            } else if typed {
+                if matches!(word, "(" | "[" | "<") { depth += 1; }
+                if matches!(word, ")" | "]" | ">") && depth > 0 { depth -= 1; }
+                ty.push_str(word);
+            }
+            i += 1;
+        }
+        assert!(result.insert(name.to_string(),args).is_none(), "duplicate public function {name}");
+    }
+    result
+}
+
+pub fn macros(t: &[Token]) -> Vec<usize> {
+    let mut found = Vec::new();
+    let mut i = 0;
+    while i < t.len() {
+        if at(t,i+1) == "!" {
+            match (at(t,i),at(t,i+2)) {
+                ("macro_rules",_) => { i = close(t,i+3)+1; continue; }
+                ("html","{") | ("sql","(") => found.push(i),
+                _ => {}
+            }
+        }
+        i += 1;
+    }
+    found
+}
+
+// Editor offsets count UTF-16 units. The compiler uses byte positions.
+pub fn offsets(src: &str) -> Vec<u32> {
+    let t = tokens(src);
+    let mut offsets = Vec::new();
+    let mut cursor = 0;
+    let mut units = 0u32;
+    for i in macros(&t) {
+        for c in src[cursor..t[i].start].chars() {
+            units += if (c as u32) > 65535 { 2 } else { 1 };
+        }
+        offsets.push(units);
+        cursor = t[i].start;
+    }
+    offsets
+}

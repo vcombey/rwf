@@ -148,7 +148,7 @@ function lex(source) {
   return tokens;
 }
 
-export async function formatRattle(source, html, sqlLayout) {
+export async function formatRattle(source, html, sqlLayout, offsets) {
   const tokens = lex(source);
   const statements = new Map();
   const at = (i) => tokens[i]?.value;
@@ -159,11 +159,28 @@ export async function formatRattle(source, html, sqlLayout) {
   const comment = (i) => /^\/[/*]/.test(at(i));
 
   async function sql(i, end, indent) {
-    const comma = i + (at(i + 1) === 'as' ? 3 : 1);
+    const bare = /^(?:r#*)?"/.test(at(i));
+    const named = !bare && at(i) !== 'as';
+    const comma = bare ? i - 1 : i + (named ? (at(i + 1) === 'as' ? 3 : 1) : 2);
     const literal = at(comma + 1);
-    if (at(comma) !== ',' || !literal?.startsWith('"') || literal.includes('\\'))
-      throw Error('Expected a SQL literal without backslash escapes');
-    const original = literal.slice(1, -1);
+    const prefix = literal?.match(/^(?:r(#*))?"/);
+    if ((!bare && at(comma) !== ',') || !prefix || (!prefix[1] && literal.includes('\\')))
+      throw Error('Expected a SQL literal, use a raw string for quoted identifiers');
+    const suffix = '"' + (prefix[1] ?? '');
+    const template = literal.slice(prefix[0].length, -suffix.length);
+    // The SQL parser sees PostgreSQL placeholders. Restore only exact param
+    // tokens, never matching the same text inside a quoted SQL value.
+    const bindings = [];
+    const original = named ? template : template.replace(
+      /'(?:''|[^'])*'|"(?:""|[^"])*"|--[^\n]*|\/\*[\s\S]*?\*\/|(\$\w*\$)[\s\S]*?\1|\{\s*([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s*\}|\$\d+/g,
+      (match, dollar, key) => {
+        if (key) {
+          bindings.push(match);
+          return '$' + bindings.length;
+        }
+        if (/^\$\d/.test(match)) throw Error('Use named SQL parameters');
+        return match;
+      });
     const bytes = new TextEncoder().encode(original)
     const decode = (lo, hi) => new TextDecoder('utf-8', {fatal:true}).decode(bytes.subarray(lo,hi));
     const pieces = [];
@@ -183,8 +200,23 @@ export async function formatRattle(source, html, sqlLayout) {
     const after = (await scan(body)).tokens;
     if (before.length !== after.length || before.some(({ value }, i) => value !== after[i].text))
       throw Error('SQL token sequence changed');
-    statements.set(comma + 1, '"' + body + '"');
-    let result = span(i, comma) + ', "' + body + '"';
+    let restored = body;
+    if (bindings.length) {
+      const encoded = new TextEncoder().encode(body);
+      const decoder = new TextDecoder('utf-8', { fatal: true });
+      const chunks = [];
+      let start = 0;
+      for (const token of after) {
+        if (!/^\$\d+$/.test(token.text)) continue;
+        chunks.push(decoder.decode(encoded.subarray(start, token.start)), bindings[Number(token.text.slice(1))-1]);
+        start = token.end;
+      }
+      chunks.push(decoder.decode(encoded.subarray(start)));
+      restored = chunks.join('');
+    }
+    const replacement = prefix[0] + restored + suffix;
+    statements.set(comma + 1, replacement);
+    let result = (bare ? '' : span(i, comma) + ', ') + replacement;
     const args = [];
     for (let pos = comma + 2; pos < end;) {
       if (at(pos++) !== ',' || pos === end) throw Error('Expected a SQL parameter');
@@ -310,7 +342,7 @@ export async function formatRattle(source, html, sqlLayout) {
       if (at(i) === '{') depth++;
       const isHtml = at(i) === 'html' && at(i + 2) === '{';
       const isSql = at(i) === 'sql' && at(i + 2) === '(';
-      if (at(i + 1) === '!' && (isHtml || isSql)) {
+      if (at(i + 1) === '!' && (isHtml || isSql) && (!offsets || offsets.includes(token.start))) {
         const close = tokens[i + 2].next - 1;
         try {
           result +=
@@ -321,7 +353,8 @@ export async function formatRattle(source, html, sqlLayout) {
               : '!(' + (await sql(i + 3, close, indent)) + ')');
         } catch (error) {
           throw Error(
-            'line ' + source.slice(0, token.start).split('\n').length + ': ' + error.message,
+            'line ' + source.slice(0, token.start).split('\n').length +
+            ', column ' + (Array.from(source.slice(0, token.start).split('\n').pop()).length + 1) + ': ' + error.message,
           );
         }
         i = close;
@@ -347,11 +380,11 @@ export async function formatRattle(source, html, sqlLayout) {
   return output;
 }
 
-globalThis.formatFiles = async files => {
+globalThis.formatFiles = async (files, offsets = []) => {
   const changes = []
   for (const [index, source] of files.entries()) {
     try {
-      const result = await formatRattle(source, html, sqlLayout)
+      const result = await formatRattle(source, html, sqlLayout, offsets[index])
       if (result !== source) changes.push({index, result})
     } catch (e) {
       return {index, error:e.message}

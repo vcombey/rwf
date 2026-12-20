@@ -1,0 +1,38 @@
+
+pub fn test() {
+    let pages = vec!["/new".to_string(), "/team/new".to_string()];
+    let mut headers = Map::new();
+    headers.insert("host".to_string(), "localhost:8000".to_string());
+    assert!(selected(&headers, &pages).is_none());
+    for bad in ["http://example.test/new", "http://localhost:8000/prefix/new", "http://localhost:8000.evil/new"] {
+        headers.insert("referer".to_string(), bad.to_string());
+        assert!(selected(&headers, &pages).is_none());
+    }
+    headers.insert("referer".to_string(), "http://localhost:8000/team/new?tab=two".to_string());
+    assert_eq!(selected(&headers, &pages).unwrap(), "/team/new");
+    let forms = html! {
+        <form class="some class" action={url!(/register)} method="POST">
+            <input name="username" />
+        </form>
+        <form method="post" id="new" action={url!(/login)}>
+            <input name="email" />
+        </form>
+    }.into_string();
+    assert_eq!(forms.matches("data-rwf-fields").count(),2);
+    assert_eq!(forms.matches(" required=").count(),2);
+    let rendered = decorate(&forms, "nonce");
+    assert_eq!(rendered.matches("value=\"nonce\"").count(),2);
+    assert_eq!(rendered.matches("data-rwf-fields").count(),2);
+    for bad in [
+        r#"<form data-method="post" action="/register"></form>"#,
+        r#"<form action="//example.test" method="post"></form>"#,
+        r#"<form action="/register" method="post" action="https://example.test"></form>"#,
+    ] { assert!(!decorate(bad, "nonce").contains("nonce")); }
+    for content in [html!{<nav></nav>}, html!{<nav id="menu"></nav>}, html!{<header></header>}] {
+        let page = content.marked(" data-rwf-page=\"\"").wrap(|child|html!{<html><body>@{child}</body></html>}, "");
+        let source = page.into_string();
+        assert!(source.contains("data-rwf-root"));
+        assert!(source.contains("data-rwf-page"));
+    }
+    println!("PASS form attributes, exact feedback navigation and structural layout markers");
+}

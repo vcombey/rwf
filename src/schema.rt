@@ -81,6 +81,12 @@ pub fn keys(schema: &Value, value: &Value) -> Parse<()> {
 }
 
 pub fn validate(schema: &Value, value: &Value) -> Parse<()> {
+    if matches!(value,Value::Null) && matches!(schema.get("nullable"),Some(Value::Bool(true))) {
+        if let Some(Value::List(values)) = schema.get("enum") {
+            if !values.iter().any(|v| matches!(v,Value::Null)) { return Err(INVALID); }
+        }
+        return Ok(());
+    }
     let fmt = schema.get("format").and_then(|v| v.text().ok()).unwrap_or("");
     match schema.get("type").ok_or(INVALID)?.text()? {
         "string" => {
@@ -100,7 +106,7 @@ pub fn validate(schema: &Value, value: &Value) -> Parse<()> {
         }
         "integer" => {
             let n = value.integer()?;
-            let (lo, hi) = if fmt == "uint32" { (0,4294967295i64) } else { (-2147483648,2147483647i64) };
+            let (lo, hi) = if fmt == "uint32" { (0,4294967295i64) } else if fmt=="int64" { (i64::MIN,i64::MAX) } else { (-2147483648,2147483647i64) };
             if n < lo || n > hi || n < bound(schema,"minimum",lo)? || n > bound(schema,"maximum",hi)? {
                 return Err(INVALID);
             }
@@ -108,7 +114,10 @@ pub fn validate(schema: &Value, value: &Value) -> Parse<()> {
         "boolean" => { bool::decode(value)?; }
         "array" => {
             let item = schema.get("items").ok_or(INVALID)?;
-            for v in value.list()? { validate(item,v)?; }
+            let items = value.list()?;
+            let n = items.len() as i64;
+            if n < bound(schema,"minItems",0)? || n > bound(schema,"maxItems",n)? { return Err(INVALID); }
+            for v in items { validate(item,v)?; }
         }
         "object" => {
             keys(schema,value)?;

@@ -3,9 +3,9 @@ use crate::rwf::*;
 use crate::generated::*;
 
 pub fn action(user: SignedIn, username: Username) -> Action<UnfollowResponse> {
-    sql!(remove_follow, "
+    sql!("
       DELETE FROM follows
-      WHERE follower = $1 AND followed = (SELECT id FROM users WHERE username = $2)
-    ", user.id, username)?;
+      WHERE follower = {user.id} AND followed = (SELECT id FROM users WHERE username = {username})
+    ")?;
     Ok(UnfollowResponse::Status204)
 }

@@ -1,25 +1,42 @@
 #![dialect(Rust)]
 use crate::rwf::*;
 use crate::generated::*;
+use crate::model::draft::required;
+
+pub fn validate(_ctx: &Context, field: UpdateArticleField, value: &mut String) -> Task<Option<Message>> {
+    Ok(match field {
+        UpdateArticleField::Title => required(value, Message::EnterTitle, true),
+        UpdateArticleField::Description => required(value, Message::EnterDescription, true),
+        UpdateArticleField::Body => required(value, Message::EnterBody, false),
+        UpdateArticleField::Tags => None,
+    })
+}
+
+pub fn issue(field: UpdateArticleField, code: &str) -> Option<Message> {
+    if !matches!(code, "too_short" | "invalid_value") { return None; }
+    match field {
+        UpdateArticleField::Title => Some(Message::EnterTitle),
+        UpdateArticleField::Description => Some(Message::EnterDescription),
+        UpdateArticleField::Body => Some(Message::EnterBody),
+        UpdateArticleField::Tags => None,
+    }
+}
 
 pub fn action(user: SignedIn, slug: ArticleSlug, input: ArticleForm) -> Action<UpdateArticleResponse> {
-    sql!(update_draft, "
+    let updated = sql!("
       UPDATE articles
       SET
-        title = $1,
-        description = $2,
-        body = $3,
-        tags = journal_tags(coalesce($4, '')),
+        title = {input.title},
+        description = {input.description},
+        body = {input.body},
+        tags = journal_tags(coalesce({input.tags}, '')),
         updated_at = now()
-      WHERE slug = $5 AND author_id = $6
+      WHERE slug = {slug} AND author_id = {user.id}
       RETURNING slug
-    ",
-      input.title.trim().to_string(),
-      input.description.trim().to_string(),
-      input.body,
-      input.tags,
-      slug,
-      user.id
-    )?;
-    Ok(UpdateArticleResponse::Status303(Redirect::To(url!(/article/{slug}))))
+    ").optional()?;
+    match policy::update(if updated.is_some() { 1 } else { 0 }) {
+        303 => Ok(UpdateArticleResponse::Status303(Redirect::To(url!(/article/{slug})))),
+        404 => Err(Failure::Missing),
+        _ => Err(Failure::Database),
+    }
 }

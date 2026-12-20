@@ -1,17 +1,18 @@
 #![dialect(Rust)]
 use crate::rwf::*;
+use crate::components::feed::{feed, Source};
 use crate::generated::*;
 
-pub fn action(ctx: Visitor, tag: Option<String>, feed: Option<String>, page: Option<i32>) -> Action<HomeResponse> {
+pub fn action(ctx: Visitor, tag: Option<String>, filter: Option<FeedFilter>, page: Option<PageNumber>) -> Action<HomeResponse> {
     let signed = ctx.user.is_some();
-    let following = feed.is_some() && signed;
+    let following = filter.is_some() && signed;
     crate::refresh::home(&ctx.user, following, &tag, true);
     let active = match &tag {
         Some(t) if !t.is_empty() => format!("#{t}"),
         _ => String::new(),
     };
-    let posts = crate::components::feed(ctx.user,None,false,tag,following,page)?;
-    let popular = sql!(popular_tags, "
+    let posts = feed(ctx.user, Source::Home(tag, following), page)?;
+    let popular = sql!("
       SELECT coalesce(tag, '') AS label
       FROM articles
       CROSS JOIN LATERAL unnest(tags) AS tag
@@ -24,15 +25,19 @@ pub fn action(ctx: Visitor, tag: Option<String>, feed: Option<String>, page: Opt
     for row in popular { labels.push(row.label); }
     let subscriptions = if signed {
         html! {
-          <ui-button><a data-slot="button" href={url!(/?feed={"following"})}>{"Following"}</a></ui-button>
+          <ui-button>
+            <a data-slot="button" href={url!(/?feed={FeedFilter::following()})}>
+              {"Following"}
+            </a>
+          </ui-button>
         }
     } else { html! {} };
     Ok(HomeResponse::Status200(html! {
-      <header data-rwf-page="" class="grid gap-2">
+      <header class="grid gap-2">
         <h1 class="text-3xl font-semibold">{"Journal"}</h1>
         <p>{"Read, write, and follow the people whose stories you want to keep up with."}</p>
       </header>
-      <div data-rwf-page="" class="grid items-start gap-6 md:grid-cols-[minmax(0,1fr)_12rem]">
+      <div class="grid items-start gap-6 md:grid-cols-[minmax(0,1fr)_12rem]">
         <section>
           <nav class="flex flex-wrap items-center gap-2" aria-label="Article feeds">
             <ui-button><a data-slot="button" href={url!(/)}>{"Global feed"}</a></ui-button>
@@ -43,7 +48,7 @@ pub fn action(ctx: Visitor, tag: Option<String>, feed: Option<String>, page: Opt
         </section>
         <aside class="grid gap-2">
           <header><h2 class="text-lg font-semibold">{"Popular tags"}</h2></header>
-          <div class="flex flex-wrap gap-2">@{crate::components::tags(labels)}</div>
+          <div class="flex flex-wrap gap-2">@{crate::components::social::tags(labels)}</div>
         </aside>
       </div>
     }))

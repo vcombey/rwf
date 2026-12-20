@@ -1,7 +1,7 @@
 #![dialect(Rust)]
 use std::fmt::Write;
 
-pub trait Encode { fn encode(&self) -> String; }
+pub trait Encode { fn encode(&self) -> String; fn omitted(&self) -> bool { false } }
 pub fn quote(s: &str) -> String {
     let mut out = String::from("\"");
     for c in s.chars() {
@@ -28,6 +28,7 @@ impl<T: Encode> Encode for Vec<T> {
     }
 }
 impl<T: Encode> Encode for Option<T> {
+    fn omitted(&self) -> bool { self.is_none() }
     fn encode(&self) -> String {
         match self { Some(v) => v.encode(), None => String::from("null") }
     }

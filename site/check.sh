@@ -9,6 +9,9 @@ fail() { echo "Broken link $link in $page" >&2; exit 1; }
 jq -e -s 'map(map(.slug)) | .[0]==.[1] and (.[0]|unique|length)==(.[0]|length)' assets/{en,fr}.json >/dev/null
 # Landing interactions pair the highlighted tokens across code, forms and SQL.
 for page in index.html fr/index.html; do
+    grep -q 'data-link="article.author.following"' "$page"
+    grep -q 'data-link-source="address"' "$page"
+    grep -q 'article.favoritesCount' "$page"
     [[ $(grep -o '<pre ' "$page" | wc -l) -eq 18 ]]
     [[ $(grep -o '<li data-search-text=' "$page" | wc -l) -eq $(jq length assets/en.json) ]]
     grep -Eo 'data-link="[^"]+"' "$page" | cut -d '"' -f2 | sort -u |

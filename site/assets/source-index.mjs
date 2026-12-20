@@ -68,15 +68,20 @@ function database(file, i, line, tables, owner, offset = 0) {
 
 function rattle(file, index, tables) {
   const {path, lines, tokens, defs} = file
-  const module = name => index.get(name === 'generated' ? 'openapi.yaml' : name + '.rt')
+  const module = name => index.get(name === 'generated' ? 'openapi.yaml' : name.replaceAll('::', '/') + '.rt')
   const imports = new Map()
   for (const line of lines) {
-    const use = line.match(/^(?:pub )?use crate::(\w+)::(.+);/)
+    const use = line.match(/^(?:pub )?use crate::([\w:]+)::(.+);/)
     if (!use) continue
     const source = module(use[1])
     if (!source) continue
-    const names = use[2] === '*' ? source.defs.keys() : use[2].match(/\w+/g) || []
-    for (const name of names) imports.set(name, source.defs.get(name))
+    if (use[2] === '*') {
+      for (const [name, def] of source.defs) imports.set(name, def)
+    } else for (const item of use[2].replace(/[{}]/g, '').split(',')) {
+      const [name, alias] = item.trim().split(/\s+as\s+/)
+      imports.set(alias || name, source.defs.get(name))
+      imports.set(name, source.defs.get(name))
+    }
   }
   let owner = path, sql = false
   lines.forEach((line, i) => {
@@ -87,12 +92,13 @@ function rattle(file, index, tables) {
     if (start || sql) {
       const from = sql ? 0 : start.index + start[0].indexOf('"') + 1
       if (!sql) tokens[i].push({start: from - 1, name: '"', sql: true})
-      const end = line.indexOf('"', from)
+      const delimiter = sql || '"' + (start[0].match(/r(#+)"$/)?.[1] || '')
+      const end = line.indexOf(delimiter, from)
       database(file, i, line.slice(from, end < 0 ? undefined : end), tables, owner, from)
-      sql = end < 0
+      sql = end < 0 && delimiter
       if (!sql) tokens[i].push({start: end, name: '"', sql: false})
       const left = start ? from - 1 : 0
-      const right = sql ? line.length : end + 1
+      const right = sql ? line.length : end + delimiter.length
       source = line.slice(0, left).padEnd(right) + line.slice(right)
     }
     // Keep the original offsets when skipping literals, comments and SQL.
@@ -112,7 +118,8 @@ function rattle(file, index, tables) {
         continue
       }
       if (qualified && qualified[1] !== 'crate') {
-        symbol = module(qualified[1])?.defs.get(name)
+        const prefix = before.match(/\bcrate::((?:\w+::)+)$/)?.[1].slice(0, -2)
+        symbol = module(prefix || qualified[1])?.defs.get(name)
       } else if (qualified || /^::/.test(after) && /^[a-z]/.test(name)) {
         const target = module(name)
         if (target) {

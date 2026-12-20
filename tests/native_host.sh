@@ -35,7 +35,7 @@ request() {
     local start
     start=$(awk '{n+=length($0)+2} END {print n+3}' "$tmp/headers")
     tail -c "+$start" "$tmp/out" >"$tmp/body"
-    [[ $(awk 'NR==1 {print $2}' "$tmp/headers") == "$status" ]] || fail "expected $status, got $(head -1 "$tmp/headers")"
+    [[ $(awk 'NR==1 {print $2}' "$tmp/headers") == "$status" || $status == race ]] || fail "expected $status, got $(head -1 "$tmp/headers")"
     [[ -n $(header X-Request-Id) ]] || fail 'missing request ID'
     if [[ $method == HEAD || $status == 204 ]]; then
         [[ ! -s $tmp/body ]] || fail 'unexpected response body'
@@ -58,7 +58,9 @@ request HEAD /healthz 200 '' ''
 get /docs
 contains 'id="swagger-ui" data-openapi='
 get /openapi.json
-check '.paths and (.components.schemas|length==40) and (tostring|contains("Gen/Db.openapi.yaml")|not)'
+check '([.paths[][] | .operationId? // empty] | length == 28) and
+    (.components.schemas | length == 35 and has("ArticleDetails") and
+       ([has("Profile"),has("Comment"),has("AccountSettings"),has("ArticleSummary"),has("ArticleView")] | any | not)) and (tostring|contains("Gen/Db.openapi.yaml")|not)'
 get /static/rwf-auto-refresh.mjs
 contains WebSocket
 get /static/app.css
@@ -87,7 +89,30 @@ password=$(openssl rand -hex 12)
 user="username=$name&email=$name@example.com&password=$password"
 get /register
 contains data-rwf-fields
+contains 'data-rwf-root="routes"'
+contains 'data-rwf-layout="/register|/register"'
+contains 'data-rwf-page=""'
+contains 'name="_csrf"'
 [[ -n $csrf ]]
+# Two independent sessions claim the same fresh name with distinct addresses.
+race() {
+    tmp="$tmp/$1"
+    mkdir "$tmp"
+    cookie= csrf=
+    get /register
+    post /register race "username=rx$name&email=rx$1$name@example.com&password=$password"
+    case $(awk 'NR==1 {print $2}' "$tmp/headers") in
+        303) echo created ;;
+        422) contains 'data-rwf-error-for="username"'; echo rejected ;;
+        *) fail 'unexpected concurrent registration result' ;;
+    esac
+}
+race a >"$tmp/a-result" & first=$!
+race b >"$tmp/b-result" & second=$!
+wait "$first"
+wait "$second"
+[[ $(sort "$tmp/a-result" "$tmp/b-result") == $'created\nrejected' ]]
+count=$((count+4))
 visitor=$cookie
 post /register 403 "$user" 'X-CSRF-Token: wrong'
 post /register 200 "username=$name" 'RWF-Validate: username'
@@ -176,6 +201,10 @@ cookie= csrf=
 get /register
 post /register 303 "username=${name}b&email=${name}b@example.com&password=$password"
 get /settings
+post /settings 422 "username=$name&email=other$name@example.com"
+contains 'data-rwf-error-for="username"'
+post /settings 422 "username=other$name&email=$name@example.com"
+contains 'data-rwf-error-for="email"'
 post "/profile/$name/follow" 204
 get '/?feed=following'
 contains Updated

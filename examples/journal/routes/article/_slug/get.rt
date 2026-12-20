@@ -1,53 +1,60 @@
 #![dialect(Rust)]
 use crate::rwf::*;
 use crate::generated::*;
-use crate::components::{follow, favorite, tags};
+use crate::components::social::{follow, favorite, tags};
+
+pub struct ArticleView {
+    pub id: ArticleId,
+    pub author_id: UserId,
+    pub article: ArticleDetails,
+    pub owner: bool,
+    pub published: String,
+}
 
 pub fn action<F: Format<ArticleDetails>>(ctx: Context, slug: ArticleSlug) -> Action<ArticleResponse<F>> {
-    let a = sql!(load_article, "
+    let a = sql!(as ArticleView, r#"
       SELECT
         a.id,
         a.author_id,
-        a.slug,
-        a.title,
-        a.description,
-        a.body,
-        a.tags,
-        u.username,
-        EXISTS (SELECT 1 FROM follows WHERE follower = $2 AND followed = u.id) AS following,
-        (SELECT count(*)::int FROM article_favorites WHERE article_id = a.id) AS total,
+        a.slug AS "article.slug",
+        a.title AS "article.title",
+        a.description AS "article.description",
+        a.body AS "article.body",
+        array_remove(a.tags, NULL::text) AS "article.tagList",
+        u.username AS "article.author.username",
         EXISTS (
-          SELECT 1 FROM article_favorites WHERE article_id = a.id AND user_id = $2
-        ) AS favorited,
-        coalesce(a.author_id = $2, false) AS owner,
+          SELECT 1 FROM follows WHERE follower = {ctx.user} AND followed = u.id
+        ) AS "article.author.following",
+        (
+          SELECT count(*)::int FROM article_favorites WHERE article_id = a.id
+        ) AS "article.favoritesCount",
+        EXISTS (
+          SELECT 1 FROM article_favorites WHERE article_id = a.id AND user_id = {ctx.user}
+        ) AS "article.favorited",
+        coalesce(a.author_id = {ctx.user}, false) AS owner,
         to_char(a.created_at, 'Mon DD, YYYY') AS published
       FROM articles a
       JOIN users u ON a.author_id = u.id
-      WHERE a.slug = $1
+      WHERE a.slug = {slug}
       LIMIT 1
-    ", slug, ctx.user)?;
-    if !F::json() { crate::refresh::article(&a.slug, &a.id, &a.author_id, &ctx.user); }
-    let data = ArticleDetails {
-        slug: a.slug, title: a.title, description: a.description, body: a.body,
-        author: ArticleAuthor { username: a.username, following: a.following },
-        tagList: a.tags, favoritesCount: a.total, favorited: a.favorited,
-    };
-    let body = F::respond(data, |post| {
-        let comments = sql!(list_comments, "
+    "#)?;
+    if !F::json() { crate::refresh::article(&a.article.slug, &a.id, &a.author_id, &ctx.user); }
+    let body = F::respond(a.article, |post| {
+        let comments = sql!("
           SELECT
             c.id,
             c.body,
             c.author_id,
             u.username,
             to_char(c.created_at, 'Mon DD, YYYY') AS published,
-            coalesce(c.author_id = $2, false) AS owner
+            coalesce(c.author_id = {ctx.user}, false) AS owner
           FROM article_comments c
           JOIN articles a ON a.id = c.article_id
           JOIN users u ON u.id = c.author_id
-          WHERE a.slug = $1
+          WHERE a.slug = {slug}
           ORDER BY c.id DESC
-        ", slug, ctx.user)?;
-        for comment in &comments { watch_key("users", "id", &comment.author_id); }
+        ")?;
+        for comment in &comments { subscriptions::users::id(&comment.author_id); }
         let signed = ctx.user.is_some();
         let edit = if a.owner {
             html! {
@@ -128,7 +135,7 @@ pub fn action<F: Format<ArticleDetails>>(ctx: Context, slug: ArticleSlug) -> Act
             <title>{post.title}</title>
             <meta name="description" content={post.description} />
           </head>
-          <header data-rwf-page="" class="grid gap-3 wrap-anywhere">
+          <header class="grid gap-3 wrap-anywhere">
             <h1 class="text-3xl font-semibold">{post.title}</h1>
             <p>{post.description}</p>
             <div class="flex flex-wrap items-center gap-2">
@@ -141,7 +148,7 @@ pub fn action<F: Format<ArticleDetails>>(ctx: Context, slug: ArticleSlug) -> Act
               @{favorite(&slug,post.favoritesCount,post.favorited,signed)}
             </div>
           </header>
-          <div data-rwf-page="" class="grid max-w-2xl gap-6">
+          <div class="grid max-w-2xl gap-6">
             <div
               class="prose prose-neutral dark:prose-invert whitespace-pre-wrap wrap-anywhere"
               hx-disable="true"

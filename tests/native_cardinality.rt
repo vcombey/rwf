@@ -16,10 +16,49 @@ fn bindings(id: String) -> Task<()> {
     let _: Vec<SeriesRow> = sql!(series, "SELECT generate_series(1,3) AS n")?;
     let _: Vec<WideRow> = sql!(wide, "DELETE FROM articles WHERE author_id=$1 RETURNING id", id)?;
     let _: Vec<BatchRow> = sql!(batch, "INSERT INTO follows VALUES ($1,$2), ($2,$1) RETURNING follower", id, id)?;
+    let joined = sql!(join_null, "SELECT a.slug, NULL::integer AS n FROM users u LEFT JOIN articles a ON a.author_id=u.id LIMIT 1")?;
+    let _: Option<String> = joined.slug;
+    let _: Option<i32> = joined.n;
+    Ok(())
+}
+
+fn setting() -> Task<String> {
+    Ok(sql!("SELECT current_setting('rwf.probe') AS value")?.value)
+}
+
+fn transactions() -> Task<()> {
+    let probe = sql!("SELECT ARRAY[NULL::text,'NULL','x'] AS labels, COALESCE(NULL::int,42) AS n, COALESCE(NULL::int,NULL::int) AS none")?;
+    let values:Vec<Option<String>> = probe.labels;
+    assert_eq!(values, vec![None,Some("NULL".to_string()),Some("x".to_string())]);
+    let n:i32 = probe.n;
+    assert_eq!(n,42);
+    assert_eq!(probe.none,None);
+    sql!("SELECT set_config('rwf.probe', 'initial', false) AS value")?;
+    let cancelled: Task<()> = transaction(|| {
+        sql!("SELECT set_config('rwf.probe', 'first', false) AS value")?;
+        assert_eq!(setting()?, "first");
+        let inner: Task<()> = transaction(|| {
+            sql!("SELECT set_config('rwf.probe', 'second', false) AS value")?;
+            assert_eq!(setting()?, "second");
+            Err(Failure::Missing)
+        });
+        assert!(matches!(inner,Err(Failure::Missing)));
+        assert_eq!(setting()?, "first");
+        Err(Failure::Missing)
+    });
+    assert!(matches!(cancelled, Err(Failure::Missing)));
+    assert_eq!(setting()?, "initial");
+    transaction(|| {
+        sql!("SELECT set_config('rwf.probe', 'commit', false) AS value")?;
+        Ok(())
+    })?;
+    assert_eq!(setting()?, "commit");
     Ok(())
 }
 
 pub fn test() {
+    assert!(crate::channel::scope(transactions).0.is_ok());
+    println!("PASS transaction commit, rollback and nested savepoint");
     assert!(matches!(statement("total").unwrap().2, Cardinality::ExactlyOne));
     assert!(matches!(statement("lookup").unwrap().2, Cardinality::AtMostOne));
     assert!(matches!(statement("nested").unwrap().2, Cardinality::Many));

@@ -1,42 +1,42 @@
 #![dialect(Rust)]
 
-use crate::rwf::{watch, watch_key};
+use crate::generated::{ArticleId, ArticleSlug, UserId, subscriptions::*};
 
-pub fn home(viewer: &Option<String>, following: bool, tag: &Option<String>, popular: bool) {
-    watch("users");
-    watch("article_favorites");
+pub fn home(viewer: &Option<UserId>, following: bool, tag: &Option<String>, popular: bool) {
+    users::all();
+    article_favorites::all();
     if following {
-        if let Some(id) = viewer { watch_key("follows", "viewer", id); }
+        if let Some(id) = viewer { follows::viewer(id); }
     }
     match tag {
         Some(topic) if !topic.is_empty() => {
-            watch_key("articles", "tag", topic);
-            if popular { watch_key("articles", "tags", ""); }
+            articles::tag(topic);
+            if popular { articles::tags(); }
         }
-        _ => watch("articles"),
+        _ => articles::all(),
     }
 }
 
-pub fn article(slug: &str, id: &str, author: &str, viewer: &Option<String>) {
-    watch_key("articles", "slug", slug);
-    watch_key("article_comments", "article", id);
-    watch_key("users", "id", author);
-    watch_key("article_favorites", "article", id);
+pub fn article(slug: &ArticleSlug, id: &ArticleId, author: &UserId, viewer: &Option<UserId>) {
+    articles::slug(slug);
+    article_comments::article(id);
+    users::id(author);
+    article_favorites::article(id);
     if let Some(user) = viewer {
-        watch_key("follows", "pair", &format!("{user}/{author}"));
+        follows::pair(user,author);
     }
 }
 
-pub fn profile(viewer: &Option<String>, id: &str, favorites: bool) {
-    watch("article_favorites");
+pub fn profile(viewer: &Option<UserId>, id: &UserId, favorites: bool) {
+    article_favorites::all();
     if let Some(user) = viewer {
-        watch_key("follows", "pair", &format!("{user}/{id}"));
+        follows::pair(user,id);
     }
     if favorites {
-        watch("users");
-        watch_key("articles", "existing", "");
+        users::all();
+        articles::existing();
     } else {
-        watch_key("users", "id", id);
-        watch_key("articles", "author", id);
+        users::id(id);
+        articles::author(id);
     }
 }

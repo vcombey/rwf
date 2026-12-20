@@ -55,7 +55,7 @@ function renderSource(index, path, menu) {
     for (const part of tokens[i] ?? []) {
       const { start, name, symbol, target } = part
       if (start < end) continue
-      const uses = symbol?.uses
+      const uses = symbol?.uses.slice().sort((a,b) => Number(b.direct) - Number(a.direct))
       if (!part.href && !target && !uses?.length && part.sql === undefined) continue
       tokenize(line.slice(end, start), sql ? 'sql' : language, content)
       end = start + name.length

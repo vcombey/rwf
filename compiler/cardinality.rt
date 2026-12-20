@@ -1,19 +1,111 @@
 #![dialect(Rust)]
 
 // PostgreSQL's analyzed query records resolved relations, operators and casts.
-// As in BWF, inspect a SQL-standard function body without executing the query.
+// Inspect a SQL-standard function body without executing the query.
 use crate::postgres::{Cardinality, Database, Description, Result};
 use Cardinality::{ExactlyOne, AtMostOne, Many};
 
-pub fn infer(db: &mut Database, sql: &str, desc: &Description) -> Result<Cardinality> {
-    if desc.fields.is_empty() { return Ok(Many); }
+// A parameter acquires a column identity only through a direct comparison
+// or assignment. Functions that transform a value can change its domain.
+pub struct Analysis {
+    pub count: Cardinality,
+    pub inputs: Vec<Option<String>>,
+    pub nullable: Vec<bool>,
+    pub dense: Vec<bool>,
+}
+fn relation(q: &Node, n: &str) -> String {
+    let i = n.parse::<usize>().unwrap_or(0);
+    if i == 0 { return String::new(); }
+    match q.field(":rtable").children.get(i-1) {
+        Some(rel) => rel.get(":relid").to_string(),
+        None => String::new(),
+    }
+}
+fn parameter(mut expr: &Node) -> &Node {
+    while expr.tag == "RELABELTYPE" { expr = expr.field(":arg"); }
+    if expr.tag == "PARAM" && expr.get(":paramkind") == "0" { expr } else { &EMPTY }
+}
+fn bind(info: &mut Analysis, param: &Node, relation: &str, att: &str, c: &crate::Contract) -> Result<()> {
+    let Some(origin) = c.attributes.get(&format!("{relation}/{att}")) else { return Ok(()); };
+    let Some(domain) = c.domains.get(origin) else { return Ok(()); };
+    let Ok(id) = param.get(":paramid").parse::<usize>() else { return Ok(()); };
+    if id == 0 || id > info.inputs.len() { return Err("invalid SQL parameter number"); }
+    let slot = &mut info.inputs[id - 1];
+    if let Some(old) = slot {
+        if old != domain { return Err("SQL parameter used for incompatible column domains"); }
+    } else { *slot = Some(domain.clone()); }
+    Ok(())
+}
+fn inspect(q: &Node, node: &Node, info: &mut Analysis, c: &crate::Contract) -> Result<()> {
+    let scope = if node.tag == "QUERY" { node } else { q };
+    if node.tag == "QUERY" && matches!(node.get(":commandType"), "2" | "3") {
+        let target = relation(node, node.get(":resultRelation"));
+        for entry in &node.field(":targetList").children {
+            let value = entry.field(":expr");
+            let mut p = parameter(value);
+            // INSERT … SELECT forwards a target from the SELECT subquery.
+            if value.tag == "VAR" && value.get(":varlevelsup") == "0" {
+                let i = value.get(":varno").parse::<usize>().unwrap_or(0);
+                if i > 0 {
+                    if let Some(rte) = node.field(":rtable").children.get(i-1) {
+                        for sub in &rte.field(":subquery").field(":targetList").children {
+                            if sub.get(":resno") == value.get(":varattno") { p = parameter(sub.field(":expr")); }
+                        }
+                    }
+                }
+            }
+            bind(info, p, &target, entry.get(":resno"), c)?;
+        }
+    }
+    if matches!(node.tag.as_str(), "OPEXPR" | "DISTINCTEXPR") {
+        let args = &node.field(":args").children;
+        if args.len() == 2 {
+            for i in 0..2 {
+                let var = &args[i];
+                if var.tag == "VAR" && var.get(":varlevelsup") == "0" && var.get(":vartype") == args[1-i].get(":paramtype") {
+                    bind(info, parameter(&args[1-i]), &relation(scope, var.get(":varno")), var.get(":varattno"), c)?;
+                }
+            }
+        }
+    }
+    for child in &node.children {
+        if !child.children.is_empty() { inspect(scope, child, info, c)?; }
+    }
+    Ok(())
+}
+
+fn outer(join: &Node, index: &str, optional: bool) -> bool {
+    if join.tag == "RANGETBLREF" { return optional && join.get(":rtindex") == index; }
+    if join.tag == "JOINEXPR" {
+        let kind = join.get(":jointype");
+        return outer(join.field(":larg"), index, optional || matches!(kind,"2" | "3"))
+            || outer(join.field(":rarg"), index, optional || matches!(kind,"1" | "2"));
+    }
+    join.tag == "(" && join.children.iter().any(|item| outer(item,index,optional))
+}
+fn possibly_null(q: &Node, expr: &Node) -> bool {
+    match expr.tag.as_str() {
+        "CONST" => expr.get(":constisnull") == "true",
+        "VAR" => expr.field(":varnullingrels").children.len() > 1 || outer(q.field(":jointree").field(":fromlist"),expr.get(":varno"),false),
+        "RELABELTYPE" => possibly_null(q,expr.field(":arg")),
+        "CASEEXPR" => possibly_null(q,expr.field(":defresult"))
+            || expr.field(":args").children.iter().any(|arm| possibly_null(q,arm.field(":result"))),
+        "COALESCEEXPR" => expr.field(":args").children.iter().all(|arg| {
+            !matches!(arg.tag.as_str(),"CONST"|"COALESCEEXPR"|"RELABELTYPE") || possibly_null(q,arg)
+        }),
+        "NULLIFEXPR" => true,
+        _ => false,
+    }
+}
+
+pub fn infer(db: &mut Database, sql: &str, desc: &Description, c: &crate::Contract) -> Result<Analysis> {
     db.query("BEGIN", &[])?;
-    let result = analyze(db, sql, desc);
+    let result = analyze(db, sql, desc, c);
     db.query("ROLLBACK", &[])?;
     result
 }
 
-fn analyze(db: &mut Database, sql: &str, desc: &Description) -> Result<Cardinality> {
+fn analyze(db: &mut Database, sql: &str, desc: &Description, c: &crate::Contract) -> Result<Analysis> {
     let mut types = Vec::new();
     for oid in &desc.params {
         let rows = db.query("SELECT pg_catalog.format_type($1::oid, NULL)", &[Some(oid.to_string())])?;
@@ -29,7 +121,23 @@ fn analyze(db: &mut Database, sql: &str, desc: &Description) -> Result<Cardinali
     let root = parse(&mut input, 0)?;
     let query = root.only().only();
     if !input.trim().is_empty() || query.tag != "QUERY" { return Err("unexpected PostgreSQL query tree"); }
-    cardinality(db, query)
+    let count = if desc.fields.is_empty() { Many } else { cardinality(db, query)? };
+    let mut info = Analysis { count, inputs: vec![None; desc.params.len()], nullable: Vec::new(), dense: Vec::new() };
+    inspect(query, query, &mut info, c)?;
+    let outputs = if query.get(":commandType") == "1" { ":targetList" } else { ":returningList" };
+    let remove = if desc.fields.iter().any(|f|f.oid==1009) {
+        let rows=db.query("SELECT 'pg_catalog.array_remove(anycompatiblearray,anycompatible)'::regprocedure::oid", &[])?;
+        rows[0][0].clone().ok_or("missing array_remove")?
+    } else { String::new() };
+    for entry in &query.field(outputs).children {
+        if entry.get(":resjunk") == "true" { continue; }
+        let expr = entry.field(":expr");
+        info.nullable.push(possibly_null(query, expr));
+        let args=&expr.field(":args").children;
+        info.dense.push(expr.tag=="FUNCEXPR" && expr.get(":funcid")==remove &&
+            args.len()==2 && args[1].tag=="CONST" && args[1].get(":constisnull")=="true");
+    }
+    Ok(info)
 }
 
 // nodeToString emits nested nodes, lists and constant byte arrays. Only

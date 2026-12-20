@@ -2,9 +2,9 @@
 
 // JSON-RPC is decoded here. The host can only re-enter a selected HTTP route,
 // with the original session and CSRF header. It never interprets arguments.
-use crate::rwf::{Encode, Read, line, quote, reply, segment};
+use crate::rwf::{Encode, quote, segment};
+use crate::channel::reply;
 use crate::json::{Value, Object, parse};
-use crate::wire::frame;
 
 const PROTOCOL: &str = "2025-06-18";
 
@@ -62,18 +62,20 @@ fn request(tool: &Tool, args: &Object) -> Option<(String,String)> {
             }
         } else if path.contains(&slot) {
             path = path.replace(&slot,&segment(&scalar(value)?));
+        } else if let Value::List(items) = value {
+            for item in items { query.push(pair(key,item)?); }
         } else { query.push(pair(key,value)?); }
     }
     if !query.is_empty() { path.push('?'); path.push_str(&query.join("&")); }
     Some((path,body))
 }
 
-pub fn dispatch(tools: Vec<Tool>, server: &str) {
-    let origin = bool::read();
-    let json = bool::read();
-    let accepts = bool::read();
-    let protocol = line();
-    let body = line();
+pub fn dispatch(tools: Vec<Tool>, server: &str, input: &crate::channel::Incoming) {
+    let origin = input.headers.contains_key("origin");
+    let json = input.form;
+    let accepts = input.accepts;
+    let protocol = input.headers.get("mcp-protocol-version").map(|v| v.as_str()).unwrap_or(PROTOCOL);
+    let body = &input.body;
     if origin { return error(403,"null",-32600,"Origin is not allowed"); }
     if !json { return error(415,"null",-32600,"Expected application/json"); }
     if !accepts { return error(406,"null",-32600,"Expected Accept for application/json"); }
@@ -108,10 +110,16 @@ pub fn dispatch(tools: Vec<Tool>, server: &str) {
             let Some((path,body)) = args.object().ok().and_then(|a| request(tool,a)) else {
                 return error(200,&id,-32602,"Invalid arguments");
             };
-            crate::channel::emit(format!("CALL\t{}\t{}\t{}\t{}\t{}",tool.name,tool.method,frame(&path),tool.media,frame(&body)));
-            let success = bool::read();
-            let json_response = bool::read();
-            let data = line();
+            let mut h = crate::host::Map::new();
+            for key in ["cookie", "x-csrf-token"] {
+                if let Some(s) = input.headers.get(key) { h.insert(key.to_string(), s.clone()); }
+            }
+            h.insert("accept".to_string(), "application/json".to_string());
+            h.insert("content-type".to_string(), tool.media.to_string());
+            let response = crate::host::dispatch(tool.method, &path, &h, &body, &crate::host::Map::new(), tool.name);
+            let success = (200..300).contains(&response.status);
+            let json_response = crate::host::get(&response.headers, "Content-Type") == "application/json";
+            let data = response.body;
             let mut result = format!("{{\"content\":[{{\"type\":\"text\",\"text\":{}}}]",quote(&data));
             if !success { result.push_str(",\"isError\":true"); }
             else if json_response && matches!(parse(&data),Ok(Value::Map(_))) {

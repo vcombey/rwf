@@ -15,9 +15,9 @@ case $1 in
         # Paths and source text are data, never interpolated into jq programs.
         (
             cd "$app"
-            find . -name '.*' ! -name . -prune -o -type f -name '*.rt' -print0 |
+            find . -type d ! -name . \( -name '.*' -o -name build -o -name generated -o -name Gen -o -name vendor -o -name node_modules -o -name dist -o -name static -o -name tests -o -name proofs -o -name specs \) -prune -o -type f -name '*.rt' -print0 |
             while IFS= read -r -d '' file; do
-                case ${file#./} in routes/*) ;; */*) continue ;; esac
+                case ${file#./} in routes/*) ;; */*) mkdir -p "$out/${file%/*}" ;; esac
                 jq -Rsc --arg file "${file#./}" '{($file): .}' <"$file"
             done
         ) | jq -sc 'add // {}' > "$out/source.json"
@@ -28,6 +28,11 @@ case $1 in
         else
             echo 'Install yaml2json (Haskell yaml) or yq (Mike Farah v4).' >&2
             exit 1
+        fi
+        if [[ -f $contract/refresh.json ]]; then
+            jq -e 'if type=="object" and length>0 then . else error("empty refresh.json") end' "$contract/refresh.json" >"$out/refresh.input.json"
+        else
+            echo '{}' >"$out/refresh.input.json"
         fi
         if [[ -f $contract/messages.mf2.json ]]; then
             cp "$contract/messages.mf2.json" "$out/messages.input.json"
@@ -42,5 +47,30 @@ cat > "$out/BUILD.bazel" <<'BUILD'
 load("@rattle//bazel:rules.bzl", "rattle_binary")
 rattle_binary(name = "app", root = "main.rt", proved = True,
               const_eval = True,
-              specs = [], proofs = [], srcs = glob(["*.rt"]), deps = ["@rattle//library/std"])
+              specs = [], proofs = [], srcs = glob(["**/*.rt"]), deps = ["@rattle//library/std"])
 BUILD
+
+# A project can ship a core-free policy library with checked specifications.
+# Stage every member or fail, so partial checkouts cannot silently lose proofs.
+if [[ $1 == app && ( -e $3/specs || -e $3/proofs ) ]]; then
+    for path in policy.rt policy; do
+        if [[ -e $3/$path ]]; then
+            echo "$path conflicts with the verification library specs/policy.rt" >&2
+            exit 1
+        fi
+    done
+    for file in specs/policy.rt specs/Lib.antt proofs/Lib.antt; do
+        [[ -s $3/$file ]] || { echo "Missing application verification source $file" >&2; exit 1; }
+    done
+    cp "$3/specs/policy.rt" "$out/"
+    mkdir -p "$out/specs" "$out/proofs"
+    cp "$3/specs/Lib.antt" "$out/specs/"
+    cp "$3/proofs/Lib.antt" "$out/proofs/"
+    cat > "$out/BUILD.bazel" <<'BUILD'
+load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_library")
+rattle_library(name = "policy", root = "policy.rt", srcs = ["policy.rt"], uses_core = False)
+rattle_binary(name = "app", root = "main.rt", proved = True, const_eval = True,
+              specs = [], proofs = [], srcs = glob(["**/*.rt"], exclude = ["policy.rt"]),
+              deps = [":policy", "@rattle//library/std"])
+BUILD
+fi

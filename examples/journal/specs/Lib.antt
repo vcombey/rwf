@@ -1,0 +1,12 @@
+from Prim.Native.Nat use ℕ
+from native.Bool use ltb
+from std.Bool use cond
+
+abbrev pub status : ℕ → ℕ
+status rows = cond (ltb rows 1) 404 (cond (ltb rows 2) 204 500)
+
+abbrev pub update : ℕ → ℕ
+update rows = cond (ltb rows 1) 404 (cond (ltb rows 2) 303 500)
+
+abbrev pub draft : ℕ → ℕ
+draft size = cond (ltb size 1) 422 200
