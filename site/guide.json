@@ -31,10 +31,10 @@
               "Compiler and database",
               "Compilateur et base de données"
             ],
-            "sample": "export RATTLE_ROOT=/opt/rattle/rattle\nexport PGHOST=127.0.0.1 PGPORT=5432\nexport PGUSER=journal PGDATABASE=journal\nrwf check --app ../hello\nrwf dev --app ../hello --port 8000",
+            "sample": "export RATTLE_ROOT=/opt/rattle/rattle\nrwf check --app ../hello\nrwf dev --app ../hello --port 8000",
             "detail": [
-              "Build <a href=\"https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle\">Rattle 3237c14</a> with its pinned Bazel version. Install jq and either yaml2json or Mike Farah’s yq v4. Even the starter needs a PostgreSQL connection during generation. Use a disposable instance accepting local connections without a password. Leave existing authentication rules unchanged. Open <code>http://127.0.0.1:8000/hello/Ada</code>.",
-              "Compilez <a href=\"https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle\">Rattle 3237c14</a> avec sa version de Bazel. Installez jq et yaml2json ou yq v4 de Mike Farah. Même le projet de départ demande PostgreSQL à la génération. Utilisez une instance jetable acceptant les connexions locales sans mot de passe. Préservez les règles d’authentification existantes. Ouvrez <code>http://127.0.0.1:8000/hello/Ada</code>."
+              "Build <a href=\"https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle\">Rattle 3237c14</a> with its pinned Bazel version. Install jq and either yaml2json or Mike Farah’s yq v4. The starter needs no database. For SQL or database schema references use an isolated PostgreSQL instance on loopback. Open <code>http://127.0.0.1:8000/hello/Ada</code>.",
+              "Compilez <a href=\"https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle\">Rattle 3237c14</a> avec sa version de Bazel. Installez jq et yaml2json ou yq v4 de Mike Farah. Le projet de départ fonctionne sans base. Pour du SQL ou des références au catalogue, utilisez une instance PostgreSQL locale isolée. Ouvrez <code>http://127.0.0.1:8000/hello/Ada</code>."
             ]
           }
         ],
@@ -63,7 +63,7 @@
           "Load the demo data",
           "Charger les données de démonstration"
         ],
-        "sample": "cd examples/journal\npsql -X -v ON_ERROR_STOP=1 -1 \\\n  -f Migrations/000_journal_schema.sql \\\n  -f Fixtures.sql\nrwf install-refresh\nrwf dev --port 8000",
+        "sample": "cd examples/journal\nexport PGHOST=127.0.0.1 PGUSER=journal PGDATABASE=journal\npsql -X -v ON_ERROR_STOP=1 -1 \\\n  -f Migrations/000_journal_schema.sql \\\n  -f Fixtures.sql\nrwf install-refresh\nrwf dev --port 8000",
         "detail": [
           "Start at the repository root after installation with a fresh database. Open <code>http://127.0.0.1:8000</code>. Sign in with the public fixture <code>camille@example.test</code> and its demonstration password <code>journal-demo</code>.",
           "Depuis la racine du dépôt, après installation, utilisez une base vierge. Ouvrez <code>http://127.0.0.1:8000</code>. Connectez-vous avec le compte public <code>camille@example.test</code> et son mot de passe de démonstration <code>journal-demo</code>."
@@ -135,7 +135,7 @@
           "Inspect generated modules",
           "Inspecter les modules générés"
         ],
-        "sample": "rwf generate --out /tmp/journal-modules\nls /tmp/journal-modules\nrwf check",
+        "sample": "rwf generate --app examples/journal --out /tmp/journal-modules\nls /tmp/journal-modules\nrwf check --app examples/journal",
         "detail": [
           "Generation reads OpenAPI, messages and the migrated schema. <code>generated.rt</code> contains the types and bindings. <code>sources.json</code> maps generated modules to handwritten files. The launcher requests a compiler verdict for both executables before serving.",
           "La génération lit OpenAPI, les messages et le schéma migré. <code>generated.rt</code> contient les types et liaisons. <code>sources.json</code> associe chaque module généré à son fichier source. Le lanceur demande un verdict du compilateur pour les deux exécutables avant de servir."
@@ -747,10 +747,10 @@
           "Fetch one extra row",
           "Lire une ligne de plus"
         ],
-        "file": "examples/journal/components.rt",
+        "file": "examples/journal/components/feed.rt",
         "lines": [
-          320,
-          333
+          83,
+          96
         ],
         "detail": [
           "The eleventh result determines whether to display a next link. Each pair of URLs targets the page and its feed fragment with the same filters.",
@@ -807,7 +807,7 @@
           "Run the checks",
           "Exécuter les contrôles"
         ],
-        "sample": "bash tests/cli.sh\nbash tests/formatting.sh\n./rwf fmt --check examples/journal starter\n./rwf check",
+        "sample": "bash tests/cli.sh\nbash tests/formatting.sh\n./rwf fmt --check examples/journal starter\n./rwf check --app examples/journal",
         "detail": [
           "The launcher test simulates compiler success and failure. Only the last command invokes the full compiler on Journal. Run it against an isolated database with the schema installed.",
           "Le test du lanceur simule les succès et échecs de compilation. Seule la dernière commande lance la vérification complète de Journal. Exécutez-la avec le schéma installé sur une base isolée."
@@ -856,7 +856,7 @@
           "Start the executable",
           "Lancer l’exécutable"
         ],
-        "sample": "rwf build --out ../journal-build\ncd ../journal-build\n./journal --serve 8000",
+        "sample": "rwf build --app examples/journal --out ../journal-build\ncd ../journal-build\n./app --serve 8000",
         "detail": [
           "Run this from the repository root with the same PostgreSQL variables as during installation. Keep the server and database on loopback. This preview is experimental and unsuitable for production.",
           "Depuis la racine du dépôt, conservez les variables PostgreSQL de l’installation. Gardez le serveur et la base sur la boucle locale. Cette version expérimentale est inadaptée à la production."
@@ -882,7 +882,7 @@
           "Locate the failing step",
           "Identifier l’étape en échec"
         ],
-        "sample": "psql -X -c \"select current_database(), current_user\"\nrwf generate --out ../inspect-journal\nrwf check",
+        "sample": "psql -X -c \"select current_database(), current_user\"\nrwf generate --app examples/journal --out ../inspect-journal\nrwf check --app examples/journal",
         "detail": [
           "Check the database name and role first. Generation checks the inputs and writes the source map. A successful check also verifies the application.",
           "Vérifiez d’abord la base et le rôle. La génération contrôle les entrées et écrit la correspondance des sources. Un contrôle complet vérifie aussi l’application."

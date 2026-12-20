@@ -9,6 +9,7 @@ cd "$tmp"
 shared=$tmp/rwf
 ln -s "$cli" "$shared"
 mkdir routes
+echo 'openapi: 3.2.1' >openapi.yaml
 awk '{printf "%s\r\n",$0}' >original <<'SAMPLE'
 #![dialect(Rust)]
 // html! { <unfinished> }

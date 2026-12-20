@@ -24,7 +24,7 @@ cd my-site
 
 Keep the framework checkout separate from the site. Run the remaining
 commands from the new app directory (or pass `--app /path/to/my-site`).
-From the framework root the default app is Journal.
+Use `--app examples/journal` to work on Journal from the framework root.
 
 ## Prepare the runtime
 
@@ -42,7 +42,7 @@ unproved build.
 - Install jq, curl, tar, OpenSSL and either Haskell yaml's yaml2json or
   Mike Farah's yq v4. Formatting also uses Chrome or Chromium (set
   `CHROMIUM` to the executable if needed). Formatting can run on the host.
-- Even an app without queries needs PostgreSQL during generation. Use a new
+- The starter needs no database. For SQL or database schema references, set up PostgreSQL. Use a new
   disposable cluster on loopback inside the isolated environment. For example,
   as a non-root user with PostgreSQL tools on PATH and a free port:
 
@@ -94,7 +94,7 @@ rwf dev --port 8000
 
 For a one-off test in a container, `rwf build --out ../preview` checks the
 generator and application and creates a self-contained app directory.
-Choose a fresh output path. Run `cd ../preview && ./journal --serve 8000`
+Choose a fresh output path. Run `cd ../preview && ./app --serve 8000`
 with the same database settings. The executable is named `journal` even
 for a custom app. Use a client inside the container for loopback requests.
 

@@ -12,7 +12,7 @@ fn sql_type(oid: u32) -> &'static str {
 }
 
 pub fn scan(
-    db: &mut Database,
+    db: &mut Option<Database>,
     c: &Contract,
     source: &str,
     path: &str,
@@ -38,6 +38,10 @@ pub fn scan(
         assert!(!sql.contains('\\'), "use literal SQL without escapes");
         rest = after;
         let line = source[..source.len() - tail.len()].lines().count();
+        if db.is_none() {
+            *db = Some(postgres::open().unwrap_or_else(|why| panic!("{path}:{line} SQL requires PostgreSQL: {why}")));
+        }
+        let db = db.as_mut().unwrap();
         let desc = db
             .prepare(sql)
             .unwrap_or_else(|why| panic!("{path}:{line} {name}: {why}"));

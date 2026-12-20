@@ -15,9 +15,9 @@ case $1 in
         # Paths and source text are data, never interpolated into jq programs.
         (
             cd "$app"
-            find . -name '.*' ! -name . -prune -o -type f -name '*.rt' -print0 |
+            find . -type d ! -name . \( -name '.*' -o -name build -o -name generated -o -name Gen -o -name vendor -o -name node_modules -o -name dist -o -name static -o -name tests -o -name proofs -o -name specs \) -prune -o -type f -name '*.rt' -print0 |
             while IFS= read -r -d '' file; do
-                case ${file#./} in routes/*) ;; */*) continue ;; esac
+                case ${file#./} in routes/*) ;; */*) mkdir -p "$out/${file%/*}" ;; esac
                 jq -Rsc --arg file "${file#./}" '{($file): .}' <"$file"
             done
         ) | jq -sc 'add // {}' > "$out/source.json"
@@ -42,5 +42,5 @@ cat > "$out/BUILD.bazel" <<'BUILD'
 load("@rattle//bazel:rules.bzl", "rattle_binary")
 rattle_binary(name = "app", root = "main.rt", proved = True,
               const_eval = True,
-              specs = [], proofs = [], srcs = glob(["*.rt"]), deps = ["@rattle//library/std"])
+              specs = [], proofs = [], srcs = glob(["**/*.rt"]), deps = ["@rattle//library/std"])
 BUILD

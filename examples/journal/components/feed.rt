@@ -1,0 +1,133 @@
+#![dialect(Rust)]
+use crate::rwf::*;
+use crate::generated::*;
+use crate::components::social::{favorite, tags};
+
+fn page_link(link: &impl Fn(i32) -> (Url, Url), page: i32, label: &str) -> Html {
+    if page < 0 || page > 99999 { return html! {}; }
+    let (href, target) = link(page);
+    html! {
+      <ui-pagination-item>
+        <ui-pagination-link page={(page+1).to_string()}>
+          <a
+            data-slot="pagination-link"
+            hx-target="#article-feed"
+            hx-swap="outerHTML"
+            hx-get={target}
+            hx-push-url={Url(href.0.clone())}
+            href={href}
+          >
+            {label}
+          </a>
+        </ui-pagination-link>
+      </ui-pagination-item>
+    }
+}
+
+fn pagination(link: impl Fn(i32) -> (Url, Url), page: i32, more: bool) -> Html {
+    if page == 0 && !more { return html! {}; }
+    let count = page + if more { 2 } else { 1 };
+    html! {
+      <ui-pagination aria-label="Pagination" page={(page+1).to_string()} page-count={count.to_string()}>
+        <ui-pagination-list data-slot="pagination-list">
+          @{page_link(&link,page-1,"Previous")}
+          @{if more { page_link(&link,page+1,"Next") } else { html! {} }}
+        </ui-pagination-list>
+      </ui-pagination>
+    }
+}
+
+pub enum Source {
+    Home(Option<String>, bool),
+    Profile(Username, bool),
+}
+
+pub fn feed(user_id: Option<String>, source: Source, page: Option<i32>) -> Task<Html> {
+    let (author, favorites, tag, following) = match source {
+        Source::Home(tag, following) => (None, false, tag, following),
+        Source::Profile(name, favorites) => (Some(name), favorites, None, false),
+    };
+    let index = page.unwrap_or(0);
+    let tag = tag.unwrap_or_default();
+    let mut rows = sql!(feed_items, "
+      SELECT
+        a.slug,
+        a.title,
+        a.description,
+        u.username,
+        array_remove(a.tags, NULL::text) AS tags,
+        to_char(a.created_at, 'Mon DD, YYYY') AS published,
+        (SELECT count(*)::int FROM article_favorites WHERE article_id = a.id) AS total,
+        EXISTS (
+          SELECT 1 FROM article_favorites WHERE article_id = a.id AND user_id = $5
+        ) AS favorited
+      FROM articles a
+      JOIN users u ON a.author_id = u.id
+      WHERE
+        (
+          $1::text IS NULL
+          OR (NOT $2 AND u.username = $1)
+          OR (
+            $2
+            AND EXISTS (
+              SELECT 1
+              FROM article_favorites f
+              JOIN users r ON r.id = f.user_id
+              WHERE r.username = $1 AND f.article_id = a.id
+            )
+          )
+        )
+        AND ($3::text = '' OR $3 = ANY (a.tags))
+        AND (NOT $4 OR EXISTS (SELECT 1 FROM follows WHERE follower = $5 AND followed = u.id))
+      ORDER BY a.created_at DESC, a.id DESC
+      LIMIT 11 OFFSET $6::int
+    ", author, favorites, tag, following, user_id, index*10)?;
+    let tag = if tag.is_empty() { None } else { Some(tag) };
+    let feed = if following { Some(String::from("following")) } else { None };
+    let link = |page: i32| match &author {
+        Some(name) if favorites => (
+            url!(/profile/{name}/favorites?{page}),
+            url!(/profile/{name}/feed?{page}&{favorites}),
+        ),
+        Some(name) => (url!(/profile/{name}?{page}), url!(/profile/{name}/feed?{page})),
+        None => (url!(/?{tag}&{feed}&{page}), url!(/feed?{tag}&{feed}&{page})),
+    };
+    let more = rows.len() > 10;
+    rows.truncate(10);
+    let entries = if rows.is_empty() {
+        html! {
+          <p class="py-4 text-(--ui-muted-foreground)">{"There are no articles here yet."}</p>
+        }
+    } else {
+        html! {
+          <div class="divide-y divide-(--ui-border)">
+            for a in rows {
+              <article class="grid gap-2 py-4 wrap-anywhere">
+                <header
+                  class="flex flex-wrap items-center justify-between gap-2 text-sm text-(--ui-muted-foreground)"
+                >
+                  <div>
+                    <a href={url!(/profile/{a.username})}>{a.username}</a>
+                    <small class="ms-2">{a.published}</small>
+                  </div>
+                  @{favorite(&a.slug,a.total,a.favorited,user_id.is_some())}
+                </header>
+                <section>
+                  <h2 class="text-lg font-semibold">
+                    <a href={url!(/article/{a.slug})}>{a.title}</a>
+                  </h2>
+                  <p>{a.description}</p>
+                </section>
+                <footer class="flex flex-wrap gap-2 empty:hidden">@{tags(a.tags)}</footer>
+              </article>
+            }
+          </div>
+        }
+    };
+    Ok(html! {
+      <div id="article-feed">
+        @{entries}
+        @{pagination(link,index,more)}
+      </div>
+    })
+}

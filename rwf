@@ -6,7 +6,6 @@ while [[ -L $launcher ]]; do
     if [[ $target == /* ]]; then launcher=$target; else launcher=$(dirname "$launcher")/$target; fi
 done
 root=$(cd "$(dirname "$launcher")" && pwd -P)
-journal=$root/examples/journal
 fail() { echo "$*" >&2; exit 1; }
 usage='rwf new|generate|build --out DIR | check | dev [--port PORT] | install-refresh | fmt [--check] [paths...]  [--app DIR]'
 mode=${1:-help}
@@ -28,8 +27,14 @@ while (( $# )); do
 done
 if [[ -z $app ]]; then
     app=$(pwd -P)
-    while [[ $app != / && ! -f $app/routes/get.rt ]]; do app=$(dirname "$app"); done
-    if [[ $app == / ]]; then app=$journal; fi
+    while [[ $app != / && ! -f $app/openapi.yaml ]]; do app=$(dirname "$app"); done
+    if [[ $app == / ]]; then
+        case $mode in
+            new) ;;
+            fmt|format) (( ${#paths[@]} )) || fail 'Outside a project. Use --app DIR or pass source paths.' ;;
+            *) fail 'No openapi.yaml found. Run from a project or use --app DIR.' ;;
+        esac
+    fi
 else
     app=$(cd "$app" && pwd -P)
 fi
@@ -59,12 +64,13 @@ decode() {
 if [[ -n ${DATABASE_URL:-} ]]; then
     pattern='^postgres(ql)?://(([^@:/?#]+)@)?(localhost|127[.]0[.]0[.]1)(:([0-9]+))?/([^/?#]+)$'
     [[ $DATABASE_URL =~ $pattern ]] || fail 'Expected a local PostgreSQL URL without password or options'
-    PGUSER=${BASH_REMATCH[3]:-journal} PGPORT=${BASH_REMATCH[6]:-5432} PGDATABASE=${BASH_REMATCH[7]} PGHOST=127.0.0.1
+    PGUSER=${BASH_REMATCH[3]:-${PGUSER:-${USER:-postgres}}} PGPORT=${BASH_REMATCH[6]:-5432} PGDATABASE=${BASH_REMATCH[7]} PGHOST=127.0.0.1
     PGUSER=$(decode "$PGUSER")
     PGDATABASE=$(decode "$PGDATABASE")
 fi
 case ${PGHOST-127.0.0.1} in localhost|127.0.0.1) ;; *) fail 'Loopback PostgreSQL required' ;; esac
-export PGHOST=127.0.0.1 PGPORT=${PGPORT-5432} PGUSER=${PGUSER-journal} PGDATABASE=${PGDATABASE-journal}
+export PGHOST=127.0.0.1 PGPORT=${PGPORT-5432} PGUSER=${PGUSER-${USER:-postgres}}
+export PGDATABASE=${PGDATABASE-$PGUSER}
 [[ -n $PGUSER && -n $PGDATABASE && $PGDATABASE != *[=/]* ]] || fail 'Invalid local database or user'
 valid_port() { [[ $1 =~ ^[0-9]{1,5}$ ]] && (( 10#$1 >= 1 && 10#$1 <= 65535 )); }
 valid_port "$PGPORT" || fail 'Invalid database port'
@@ -116,7 +122,7 @@ while :; do
                 stop
                 if [[ -d $tmp/current ]]; then rm -r "$tmp/current"; fi
                 mv "$tmp/next" "$tmp/current"
-                (cd "$tmp/current" && exec ./journal --serve "$port") &
+                (cd "$tmp/current" && exec ./app --serve "$port") &
                 active=$!
                 echo "RWF http://127.0.0.1:$port"
             fi
@@ -125,5 +131,5 @@ while :; do
         if [[ -d $tmp/next ]]; then rm -r "$tmp/next"; fi
     fi
     sleep 0.5
-    if [[ -n $active ]]; then kill -0 "$active" 2>/dev/null || fail 'Journal exited'; fi
+    if [[ -n $active ]]; then kill -0 "$active" 2>/dev/null || fail 'RWF application exited'; fi
 done

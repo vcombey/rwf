@@ -48,9 +48,17 @@ bash "$tests/compile.sh" live_test
 ./live_test
 
 "$root/rwf" new --out "$tmp/hello"
+mkdir -p "$tmp/hello/model/text"
+printf '%s\n' '#![dialect(Rust)]' 'pub fn identity(name: String) -> String { name }' >"$tmp/hello/model/text/greeting.rt"
+sed 's/Greeting { name }/Greeting { name: crate::model::text::greeting::identity(name) }/' "$tmp/hello/routes/hello/_name/get.rt" >"$tmp/get"
+mv "$tmp/get" "$tmp/hello/routes/hello/_name/get.rt"
 bash "$root/tools/stage.sh" app "$tmp/starter" "$tmp/hello" "$tmp/hello"
 cd "$tmp/starter"
-"$generator"
+PGPORT=1 "$generator"
+jq -e '.["model/text/greeting.rt"]=="model/text/greeting.rt"' sources.json >/dev/null
+reject '.["model.rt"]="#![dialect(Rust)]"' "module model declared by" source.json
+reject '.["host.rt"]="#![dialect(Rust)]"' "reserved by the framework" source.json
+PGPORT=1 "$generator"
 bash "$tests/compile.sh" starter
 printf 'GET /hello/Ada HTTP/1.1\r\nAccept: application/json\r\n\r\n' | ./starter --request >response
 grep -q '^HTTP/1.1 200' response

@@ -108,8 +108,11 @@ pub struct Contract {
     pub domains: Strings,
 }
 impl Contract {
-    pub fn new(document: Value, db: &mut Database) -> Self {
+    pub fn new(document: Value, db: Option<&mut Database>) -> Self {
         let mut columns = Value::map();
+        let Some(db) = db else {
+            return Self { document, db: columns, domains: Strings::new() };
+        };
         let rows=db.query("SELECT c.relname,a.attname,a.atttypid FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid WHERE c.relkind IN ('r','p') AND c.relnamespace=current_schema()::regnamespace AND a.attnum>0 AND NOT a.attisdropped",&[]).unwrap();
         for row in rows {
             let table = row[0].as_ref().unwrap();
@@ -132,6 +135,7 @@ impl Contract {
             if kind == "array" {
                 spec.put("items", parse(r#"{"type":"string"}"#).unwrap());
             }
+            assert!(!columns.has(&k), "duplicate database model {k} at {table}.{field}");
             columns.put(&k, spec);
         }
         Self {

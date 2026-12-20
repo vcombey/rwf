@@ -387,6 +387,11 @@ pub fn emit(
     files: &Strings,
     out: &mut String,
 ) -> String {
+    if files.contains_key("auth.rt") {
+        out.push_str("pub use crate::auth::login_url;\n");
+    } else {
+        out.push_str("pub fn login_url()->Option<Url>{None}\n");
+    }
     let mut urls = Strings::new();
     let mut arms = String::new();
     let mut registry = String::new();

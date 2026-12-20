@@ -1,5 +1,6 @@
 #![dialect(Rust)]
 use crate::rwf::*;
+use crate::components::feed::{feed as render_feed, Source};
 use crate::generated::*;
 
 pub fn action(ctx: Context, username: Username, page: Option<i32>, favorites: Option<bool>) -> Action<ProfileFeedResponse> {
@@ -7,6 +8,6 @@ pub fn action(ctx: Context, username: Username, page: Option<i32>, favorites: Op
       SELECT id FROM users WHERE username = $1 LIMIT 1
     ", username)?;
     crate::refresh::profile(&None, &profile.id, favorites.unwrap_or(false));
-    let posts = crate::components::feed(ctx.user, Some(username), favorites.unwrap_or(false), None, false, page)?;
+    let posts = render_feed(ctx.user, Source::Profile(username, favorites.unwrap_or(false)), page)?;
     Ok(ProfileFeedResponse::Status200(posts))
 }

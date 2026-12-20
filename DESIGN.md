@@ -1,0 +1,37 @@
+# RWF design decisions
+
+The numbers below identify the 55 items in the 20 December 2026 design review.
+This file records the public contract, each Rattle-specific choice and its cost.
+A test path names the regression check. An open item is a work item, not a guarantee.
+
+## Application structure
+
+- **01, 02, 03, 05, 08.** The application owns its routes, domain rules and views. The framework owns the entry point, dispatcher, server, codecs, generator and browser protocol. The source explorer exports the tracked application alone. A directory creates an inline Rattle module containing file modules, so imports use real paths without a handwritten registry. Routes keep operation-based module names to support path parameters and hyphens. The source map preserves file names. A file and folder sharing a module, or a root shadowing a runtime module, fail generation. Check `tests/native.sh`, `tests/cli.sh` and `site/check.sh`.
+- **04.** Journal uses `Source::Home` and `Source::Profile` for the feed. Choosing an author rules out the home-only tag and following filters. The profile tab is a named choice. These types belong to Journal. Check the profile and feed requests in `tests/native_host.sh`.
+- **06, 44.** No implicit demo project. The launcher walks up to an OpenAPI document, or takes `--app`. All applications build to `app`, so renaming a checkout has no effect on deployment. PostgreSQL is opened when a database reference or a statement requires it. The optional `auth.rt` module supplies `login_url() -> Option<Url>`. Without a login destination the server returns 401. The application chooses a checked URL. See `examples/journal/auth.rt` and the disconnected starter test in `tests/native.sh`.
+- **09, 53.** OpenAPI owns the HTTP contract. SQL-only records and view state stay out of it. Journal uses inferred rows for its feed, profile, comments and settings. It explicitly constructs the nested public article payload. Removing five unused internal schema names can affect clients that imported them independently of an operation. The same three operations remain available through the explicit MCP list. Check `examples/journal/openapi.yaml` and `tests/native_host.sh`.
+
+## Choices specific to Rattle
+
+- **13, 27, 34.** Keep a single `url!` and direct `html!`. Use `Format` and `RedirectOrJson` traits to select the response type. The HTML closure can load comments without issuing those queries for a JSON client. This ties the representation to the call site without an additional endpoint declaration. Check `tests/negative.sh` and `tests/native_host.sh`.
+- **16, 22.** PostgreSQL prepares SQL. The generator infers result cardinality from the analyzed statement. A required missing row exits the action. `.optional()?` explicitly makes absence a business outcome. Conservative unknowns return a list. The driver checks cardinality before commit. See `tests/native_cardinality.rt`.
+- **26.** Exclude secrets from generated form views. Keep the same typed action for HTML and JSON. Check the negative test for `LoginView.password`.
+- **37.** Auto Refresh sends a bounded projection of change keys and can fall back to table invalidation. Avoid broadcasting row contents. The application still chooses which records matter. Check `tests/native_live.rt`.
+- **43, 49, 52.** Keep the agent onboarding path and the manual path. Interactive simulations illustrate a property. Only actually verified specifications count as proofs. Fast offline tests may skip proofs, but no such executable starts a listener. The release and development build require both Bazel verdicts. Check `tests/cli.sh`, `tests/site.sh` and `examples/verified-delete`.
+
+## Open implementation work
+
+- **07, 17–21.** Source parsing, automatic SQL bindings, nested projections, nullability and transaction scopes.
+- **10–12, 14–15.** Constrained scalar and column identities, session keys, query parameters and explicit escape hatches.
+- **23–25, 54–55.** Typed validation, conflict handling and form feedback independent of serialized attribute order.
+- **28–30, 32–33, 35–36.** Error resolution, HTTP parameters and status types, nullable fields, structural layouts, assets and localization.
+- **38–40.** Typed subscriptions, in-process action protocol, concurrency and diagnostics.
+- **42.** Connect business specifications to application verification.
+- **45–46, 50–51.** Disposable database checks, reload, route synchronization and port selection.
+
+## Deferred scope
+
+- **31.** The preview supports a subset of OpenAPI. Expand it against a compatibility corpus as real operations require it.
+- **41.** Keep the preview on isolated Linux x86-64 and local PostgreSQL. This is not a production deployment profile.
+- **47.** Use Rattle revision `3237c1496bb7566637d2bacf51c67d8c984d4e56`. Package distribution and a general static exporter are separate projects.
+- **48.** The server, PostgreSQL driver and generator run in Rattle. Shell, jq, a YAML reader, Bazel and a browser for formatting remain build tools. Browser code remains JavaScript. Do not add a second application runtime.

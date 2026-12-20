@@ -1,0 +1,52 @@
+#![dialect(Rust)]
+use crate::rwf::*;
+use crate::generated::*;
+use crate::components::social::follow;
+use crate::components::feed::{feed, Source};
+
+pub enum Tab { Published, Favorites }
+
+pub fn profile(ctx: Context, username: Username, page: Option<i32>, tab: Tab) -> Task<Html> {
+    let favorites = matches!(tab, Tab::Favorites);
+    let user = sql!(load_profile, "
+      SELECT
+        u.id,
+        u.username,
+        coalesce(u.bio, '') AS bio,
+        coalesce(u.image, '') AS image,
+        EXISTS (SELECT 1 FROM follows WHERE follower = $2 AND followed = u.id) AS following,
+        coalesce(u.id = $2, false) AS owner
+      FROM users u
+      WHERE u.username = $1
+    ", username, ctx.user)?;
+    let signed = ctx.user.is_some();
+    crate::refresh::profile(&ctx.user, &user.id, favorites);
+    let listing = feed(ctx.user,Source::Profile(username, favorites),page)?;
+    let avatar = if user.image.starts_with("https://") || user.image.starts_with("http://") {
+        html! {
+          <ui-avatar data-slot="avatar" aria-hidden="true">
+            <img data-slot="avatar-image" src={user.image} alt="" referrerpolicy="no-referrer" />
+          </ui-avatar>
+        }
+    } else { html! {} };
+    Ok(html! {
+      <head><title>{"Profile • Journal"}</title></head>
+      <header data-rwf-page="" class="grid gap-3 justify-items-start wrap-anywhere">
+        @{avatar}
+        <h1 class="text-3xl font-semibold">{user.username}</h1>
+        <p>{user.bio}</p>
+        @{follow(&user.username,user.following,user.owner,signed)}
+      </header>
+      <nav data-rwf-page="" class="flex flex-wrap gap-2" aria-label="Profile feeds">
+        <ui-button>
+          <a data-slot="button" href={url!(/profile/{user.username})}>{"Published articles"}</a>
+        </ui-button>
+        <ui-button>
+          <a data-slot="button" href={url!(/profile/{user.username}/favorites)}>
+            {"Favorited articles"}
+          </a>
+        </ui-button>
+      </nav>
+      @{listing}
+    })
+}

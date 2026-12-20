@@ -1,0 +1,97 @@
+#![dialect(Rust)]
+use crate::rwf::*;
+use crate::generated::*;
+
+pub fn submit(label: &str) -> Html {
+    html! {
+      <ui-button>
+        <button data-slot="button" data-variant="solid" type="submit" class="justify-self-start">
+          {label}
+        </button>
+      </ui-button>
+    }
+}
+
+pub fn labeled(id: &str, label: &str, control: Html) -> Html {
+    html! {
+      <ui-field data-slot="field" data-rwf-field="">
+        <ui-field-label id={format!("{id}-label")} data-slot="field-label"><label for={id}>{label}</label></ui-field-label>
+        @{control}
+      </ui-field>
+    }
+}
+
+pub fn textarea(prefix: &str, key: &str, label: &str, value: &str, rows: &str) -> Html {
+    let id = format!("{prefix}-{key}");
+    labeled(&id,label,html! {
+      <ui-textarea><textarea name={key} data-slot="textarea" id={id} rows={rows}>{value}</textarea></ui-textarea>
+    })
+}
+
+pub fn account_field(prefix: &str, key: &str, label: &str, value: &str, action: Url) -> Html {
+    let id = format!("{prefix}-{key}");
+    let target = format!("#{key}-feedback");
+    let feedback = format!("{key}-feedback");
+    let trigger = match (prefix,key) {
+        ("registration","username") => "input changed delay:400ms",
+        ("registration","email") => "blur",
+        _ => "change",
+    };
+    let kind = match key { "image" => "url", "email" => "email", _ => "text" };
+    let autocomplete = if key == "image" { "url" } else { key };
+    let headers = format!("{{\"RWF-Validate\":\"{key}\"}}");
+    labeled(&id,label,html! {
+      <ui-input>
+        <input
+          type={kind}
+          name={key}
+          value={value}
+          data-slot="input"
+          id={id}
+          autocomplete={autocomplete}
+          aria-describedby={feedback}
+          hx-post={action}
+          hx-trigger={trigger}
+          hx-headers={headers}
+          hx-params={key}
+          hx-select={target}
+          hx-target={target}
+          hx-swap="outerHTML"
+          hx-sync="this:replace"
+        />
+      </ui-input>
+      <div id={feedback} aria-live="polite"></div>
+    })
+}
+
+pub fn password(prefix: &str, locale: &str) -> Html {
+    let id = format!("{prefix}-password");
+    let autocomplete = if prefix == "login" { "current-password" } else { "new-password" };
+    let label = if prefix == "settings" { msg_new_password(locale) } else { msg_password_label(locale) };
+    let hint = if prefix == "settings" {
+        html! {
+          <ui-field-description id="settings-password-hint" data-slot="field-description">
+            {msg_password_hint(locale)}
+          </ui-field-description>
+        }
+    } else { html! {} };
+    labeled(&id,&label,html! {
+      <ui-password-input data-slot="password-input">
+        <input
+          type="password"
+          name="password"
+          data-slot="password-input-control"
+          id={id}
+          autocomplete={autocomplete}
+        />
+        <ui-password-input-toggle class="[&:not(:defined)]:hidden">
+          <button
+            data-slot="password-input-toggle"
+            type="button"
+            aria-label={msg_show_password(locale)}
+          ></button>
+        </ui-password-input-toggle>
+      </ui-password-input>
+      @{hint}
+    })
+}

@@ -45,11 +45,10 @@ cd ../hello
 
 Creating the starter requires Bash. To run it, prepare a writable [Rattle workspace at 3237c14](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle) with its compiler and Bazel. Install jq, either yaml2json (Haskell yaml) or Mike Farah’s yq v4, curl, tar and OpenSSL. The formatter also uses Chrome or Chromium. Set `CHROMIUM` to its executable if needed.
 
-Even the starter needs a PostgreSQL connection for generation. Use a disposable local PostgreSQL 14+ instance with a dedicated role and database. Give the generation role permission to create temporary objects. The driver supports local connections without a password or TLS. Leave authentication on existing instances unchanged.
+The starter runs without a database. SQL statements and database schema references require PostgreSQL. Use a disposable local PostgreSQL 14+ instance with a dedicated role and database. Give the generation role permission to create temporary objects. The driver supports local connections without a password or TLS. Leave authentication on existing instances unchanged.
 
 ```sh
 export RATTLE_ROOT=/opt/rattle/rattle
-export PGHOST=127.0.0.1 PGPORT=5432 PGUSER=journal PGDATABASE=journal
 rwf fmt --check
 rwf dev --port 8000
 ```
@@ -82,7 +81,7 @@ To migrate, replace `one!` with `sql!` and remove manual vector handling for sin
 | `rwf build --out ../app` | Package the checked executable, contract and browser assets. |
 | `rwf dev` | Watch sources and serve verified builds on loopback. |
 
-Use a fresh output directory for each build. Pass `--app DIR` to choose an application explicitly. From the repository root, the default is [Journal](examples/journal/README.md).
+Use a fresh output directory for each build. Pass `--app DIR` to choose an application explicitly. From the repository root, pass `--app examples/journal` to work on [Journal](examples/journal/README.md). The output executable is `app`. See [design decisions](DESIGN.md).
 
 ## Development
 

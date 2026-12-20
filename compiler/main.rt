@@ -21,15 +21,41 @@ fn load(path: &str) -> Value {
 fn write(name: &str, data: &str) {
     fs::write(name, data.as_bytes()).unwrap();
 }
+// Application directories become real modules. Keep the original path in
+// diagnostics and imports, independently of the order files are discovered.
+fn declarations(names: &Strings, prefix: &str) -> String {
+    let mut children = Strings::new();
+    let mut out = String::new();
+    for (name, file) in names {
+        let Some(rest) = name.strip_prefix(prefix) else { continue; };
+        if let Some((dir, _)) = rest.split_once('/') {
+            let child = format!("{prefix}{dir}");
+            if let Some(other) = names.get(&child) {
+                panic!("module {child} declared by {other} and {file}");
+            }
+            children.insert(dir.to_string(), format!("{child}/"));
+        } else {
+            out.push_str(&format!("pub mod {rest};\n"));
+        }
+    }
+    for (dir, child) in children {
+        out.push_str(&format!("pub mod {dir} {{\n{}}}\n", declarations(names, &child)));
+    }
+    out
+}
 fn main() {
     let source = load("source.json");
-    let mut db = postgres::open().expect("RWF PostgreSQL connection");
-    let mut contract = Contract::new(load("openapi.input.json"), &mut db);
+    let document = load("openapi.input.json");
+    let mut db = if document.encode().contains("./Gen/Db.openapi.yaml#") {
+        Some(postgres::open().expect("database schema references require PostgreSQL"))
+    } else { None };
+    let mut contract = Contract::new(document, db.as_mut());
     let mut code = String::from("#![dialect(Rust)]\nuse crate::rwf::*;\n");
-    let mut modules = String::new();
+    let mut names = Strings::new();
+    let runtime = fs::read_to_string("modules.txt").unwrap();
     let mut files = Strings::new();
     let mut statements = Strings::new();
-    let mut routes = routes::discover(&contract, &source);
+    let routes = routes::discover(&contract, &source);
     for route in &routes {
         for p in &route.params {
             if p.kind == "path" {
@@ -45,19 +71,24 @@ fn main() {
             src.starts_with("#![dialect(Rust)]"),
             "missing dialect in {path}"
         );
-        let mut name = format!("source_{index}");
-        if !path.contains('/') {
-            name = checked(path.strip_suffix(".rt").unwrap()).to_string();
-        }
-        for r in &mut routes {
-            if r.file == *path {
-                name = format!("route_{}", r.name);
-            }
+        let name = if let Some(route) = routes.iter().find(|r| r.file == *path) {
+            format!("route_{}", route.name)
+        } else if path.starts_with("routes/") {
+            format!("source_{index}")
+        } else {
+            let module = path.strip_suffix(".rt").unwrap();
+            for part in module.split('/') { checked(part); }
+            let root = module.split('/').next().unwrap();
+            assert!(root != "main" && !runtime.contains(&format!("mod {root};")),
+                "{path}: module {root} is reserved by the framework");
+            module.to_string()
+        };
+        if let Some(other) = names.insert(name.clone(), path.clone()) {
+            panic!("module {name} declared by {other} and {path}");
         }
         let filename = format!("{name}.rt");
         sqlgen::scan(&mut db, &contract, src, path, &mut statements, &mut code);
         write(&filename, src);
-        modules.push_str(&format!("mod {name};\n"));
         files.insert(path.clone(), name);
         index += 1;
     }
@@ -71,9 +102,10 @@ fn main() {
     contract::messages(&load("messages.input.json"), &mut code);
     let paths = routes::emit(&contract, &routes, &source, &files, &mut code);
     write("generated.rt", &code);
+    let modules = declarations(&names, "");
     let main = format!(
         "#![dialect(Rust)]\n{paths}\n{}\n{modules}\nfn main() {{ host::main(); }}\n",
-        fs::read_to_string("modules.txt").unwrap()
+        runtime
     );
     write("main.rt", &main);
     write("openapi.json", &contract.public().encode());

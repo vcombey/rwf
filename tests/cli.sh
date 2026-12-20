@@ -13,6 +13,10 @@ cd "$dir"
 export PATH="$dir:$PATH" RATTLE_ROOT=$dir TMPDIR=$dir EVENTS=$dir/events FAIL=none
 unset DATABASE_URL
 "$cli" new --out hello
+if "$cli" check 2>log; then exit 1; fi
+grep -q 'No openapi.yaml found' log
+mkdir -p hello/model/account
+echo '#![dialect(Rust)]' > hello/model/account/login.rt
 if "$cli" new --out hello 2>log; then exit 1; fi
 # A downloaded project has the same installation path as any local app.
 cat >psql <<'PSQL'
@@ -55,6 +59,9 @@ cat >generator <<'GEN'
 #!/bin/sh
 echo '{"route_home.rt":"routes/get.rt"}' >sources.json
 echo '{}' >openapi.json
+jq -e 'has("model/account/login.rt")' source.json >/dev/null || exit 1
+mkdir -p model/account
+echo '#![dialect(Rust)]' >model/account/login.rt
 echo generated >> "$EVENTS"
 GEN
 cat >program <<'APP'
@@ -82,9 +89,9 @@ for url in 'postgres://local:password@localhost/test' 'postgres://external/db' '
     if DATABASE_URL=$url "$cli" check --app hello 2>log; then exit 1; fi
 done
 DATABASE_URL='postgresql://j%6Furnal@localhost:5432/journal' "$cli" build --out result --app hello 2>log
-[[ -x result/journal && -f result/openapi.json ]]
+[[ -x result/app && -f result/openapi.json ]]
 "$cli" generate --app hello --out generated
-[[ -e generated/openapi.json && ! -e generated/source.json ]]
+[[ -f generated/model/account/login.rt && -e generated/openapi.json && ! -e generated/source.json ]]
 echo 'PASS build and dev require both verdicts, map diagnostics and reject remote database URLs'
 : >events
 "$cli" dev --app hello >log 2>&1 &
@@ -101,13 +108,13 @@ await_event() {
 await_event served 1
 initial=$(awk '/served/ {print $2}' events)
 touch reject
-echo broken >hello/edit.rt
+echo broken >hello/model/account/login.rt
 await_event failed 1
 kill -0 "$initial"
 mv reject delay
-echo intermediate >hello/edit.rt
+echo intermediate >hello/model/account/login.rt
 await_event started 1
-echo final >hello/edit.rt
+echo final >hello/model/account/login.rt
 mv delay done
 await_event served 2
 [[ $(grep -c '^generator' events) == 4 ]]

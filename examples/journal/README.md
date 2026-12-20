@@ -9,6 +9,7 @@ A publishing app built with RWF. [Follow the tutorial](https://vcombey.github.io
 Follow the [toolchain instructions](https://github.com/vcombey/rwf#start-a-project). Use a separate empty test database with the PostgreSQL environment variables set. Put the RWF checkout on your PATH and open a shell in this directory. The same commands work in an extracted Journal archive.
 
 ```sh
+export PGHOST=127.0.0.1 PGPORT=5432 PGUSER=journal PGDATABASE=journal
 psql -X -v ON_ERROR_STOP=1 -1 \
   -f Migrations/000_journal_schema.sql -f Fixtures.sql
 rwf install-refresh
@@ -25,7 +26,7 @@ Run from the repository root. These tests write to the database. Use fresh dispo
 
 - `bash tests/native.sh` checks generation, HTTP responses, notifications, JSON and the starter offline. Its fast test binaries skip proofs and never serve requests.
 - `./rwf generate --out ../modules` followed by `bash tests/negative.sh ../modules` exercises invalid programs and URL encoding.
-- `./rwf build --out ../journal-app` followed by `(cd ../journal-app && bash ../rwf/tests/native_host.sh ./journal)` replays HTTP against the verified executable when the checkout is named `rwf`.
+- `./rwf build --out ../journal-app` followed by `(cd ../journal-app && bash ../rwf/tests/native_host.sh ./app)` replays HTTP against the verified executable when the checkout is named `rwf`.
 - With a verified server running on a fresh fixture database, run `bash tests/native_browser.sh http://127.0.0.1:8000` in a second terminal.
 
 The launcher uses Bazel targets with `proved = True`. The scope of those checks depends on the upstream Rattle libraries and compiler settings. No production security guarantee is implied.

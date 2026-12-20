@@ -1,7 +1,7 @@
 #![dialect(Rust)]
 use crate::rwf::*;
 use crate::generated::*;
-use crate::components::{follow, favorite, tags};
+use crate::components::social::{follow, favorite, tags};
 
 pub fn action<F: Format<ArticleDetails>>(ctx: Context, slug: ArticleSlug) -> Action<ArticleResponse<F>> {
     let a = sql!(load_article, "

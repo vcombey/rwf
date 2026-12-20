@@ -1,7 +1,7 @@
 #![dialect(Rust)]
 use crate::rwf::*;
 use crate::generated::*;
-use crate::components::*;
+use crate::components::fields::*;
 
 pub fn action(user: SignedIn, form: SaveSettingsView) -> Action<SettingsResponse> {
     let row = sql!(account_settings, "

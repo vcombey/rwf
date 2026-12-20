@@ -18,8 +18,8 @@ pub fn action(_user: SignedIn, slug: ArticleSlug, form: CommentView) -> Action<C
         data-rwf-clear-on-204="body"
       >
         <section class="grid gap-4">
-          @{crate::components::textarea("article","body","Write a comment",&form.body.unwrap_or_default(),"3")}
-          @{crate::components::submit("Post comment")}
+          @{crate::components::fields::textarea("article","body","Write a comment",&form.body.unwrap_or_default(),"3")}
+          @{crate::components::fields::submit("Post comment")}
         </section>
       </form>
     }))

@@ -1,5 +1,6 @@
 #![dialect(Rust)]
 use crate::rwf::*;
+use crate::components::feed::{feed as render_feed, Source};
 use crate::generated::*;
 
 pub fn action(ctx: Visitor, tag: Option<String>, feed: Option<String>, page: Option<i32>) -> Action<HomeResponse> {
@@ -10,7 +11,7 @@ pub fn action(ctx: Visitor, tag: Option<String>, feed: Option<String>, page: Opt
         Some(t) if !t.is_empty() => format!("#{t}"),
         _ => String::new(),
     };
-    let posts = crate::components::feed(ctx.user,None,false,tag,following,page)?;
+    let posts = render_feed(ctx.user, Source::Home(tag, following), page)?;
     let popular = sql!(popular_tags, "
       SELECT coalesce(tag, '') AS label
       FROM articles
@@ -43,7 +44,7 @@ pub fn action(ctx: Visitor, tag: Option<String>, feed: Option<String>, page: Opt
         </section>
         <aside class="grid gap-2">
           <header><h2 class="text-lg font-semibold">{"Popular tags"}</h2></header>
-          <div class="flex flex-wrap gap-2">@{crate::components::tags(labels)}</div>
+          <div class="flex flex-wrap gap-2">@{crate::components::social::tags(labels)}</div>
         </aside>
       </div>
     }))

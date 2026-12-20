@@ -194,6 +194,6 @@ pub fn main() {
             });
         }
     } else {
-        eprintln!("Use rwf dev or journal --request");
+        eprintln!("Use rwf dev or app --request");
     }
 }

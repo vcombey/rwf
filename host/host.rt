@@ -324,6 +324,13 @@ pub fn dispatch(
     result
 }
 
+fn login_response() -> Response {
+    match crate::generated::login_url() {
+        Some(url) => Response::redirect(&url.0),
+        None => Response::new(401),
+    }
+}
+
 fn run(
     r: &Route,
     h: &Map,
@@ -344,7 +351,7 @@ fn run(
     let (mut csrf, user) = current.unwrap_or_default();
     let login = r.access == "signed" && user.is_empty();
     if login && !mutation {
-        return Ok(Response::redirect("/login"));
+        return Ok(login_response());
     }
     let form_type = "application/x-www-form-urlencoded";
     let empty_form = media.is_empty()
@@ -370,7 +377,7 @@ fn run(
     let a = a.run();
     let mut res = a.response;
     match a.kind.as_str() {
-        "csrf" if res.status == 303 => return Ok(Response::redirect("/login")),
+        "csrf" if res.status == 303 => return Ok(login_response()),
         "csrf" => {
             res.body = "Invalid CSRF token".to_string();
             return Ok(res);

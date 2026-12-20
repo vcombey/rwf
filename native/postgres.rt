@@ -330,12 +330,13 @@ pub fn open() -> Result<Database> {
     if host != "127.0.0.1" && host != "localhost" {
         return Err("loopback PostgreSQL required");
     }
+    let user = get("PGUSER", &get("USER", "postgres"));
     Database::connect(
         get("PGPORT", "5432")
             .parse()
             .map_err(|_| "invalid PGPORT")?,
-        &get("PGDATABASE", "journal"),
-        &get("PGUSER", "journal"),
+        &get("PGDATABASE", &user),
+        &user,
     )
 }
 

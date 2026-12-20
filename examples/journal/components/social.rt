@@ -1,0 +1,123 @@
+#![dialect(Rust)]
+use crate::rwf::*;
+use crate::generated::*;
+
+pub fn tags(items: Vec<String>) -> Html {
+    let mut links = String::new();
+    for tag in items {
+        if tag.is_empty() { continue; }
+        let link = html! {
+          <ui-button>
+            <a
+              data-slot="button"
+              class="max-w-full whitespace-normal wrap-anywhere"
+              href={url!(/?{tag})}
+            >
+              {tag}
+            </a>
+          </ui-button>
+        };
+        links.push_str(&link.0);
+    }
+    Html(links)
+}
+
+pub fn favorite(slug: &ArticleSlug, count: i32, mine: bool, signed: bool) -> Html {
+    if !signed {
+        html! {
+          <ui-button>
+            <a data-slot="button" href={url!(/login)} aria-label="Sign in to favorite">
+              {format!("♡ {count}")}
+            </a>
+          </ui-button>
+        }
+    } else if mine {
+        html! {
+          <ui-button>
+            <button
+              data-slot="button"
+              data-variant="solid"
+              type="button"
+              hx-push-url="false"
+              hx-target="this"
+              hx-swap="none"
+              data-rwf-form-error="journal-form-error"
+              hx-delete={url!(/article/{slug}/favorite)}
+              aria-label="Remove favorite"
+            >
+              {format!("♥ {count}")}
+            </button>
+          </ui-button>
+        }
+    } else {
+        html! {
+          <form
+            method="post"
+            action={url!(/article/{slug}/favorite)}
+            hx-push-url="false"
+            hx-target="this"
+            hx-swap="none"
+            data-rwf-form-error="journal-form-error"
+          >
+            <ui-button>
+              <button data-slot="button" type="submit" aria-label="Favorite article">
+                {format!("♡ {count}")}
+              </button>
+            </ui-button>
+          </form>
+        }
+    }
+}
+
+pub fn follow(name: &Username, following: bool, owner: bool, signed: bool) -> Html {
+    if owner {
+        html! {
+          <ui-button><a data-slot="button" href={url!(/settings)}>{"Edit profile"}</a></ui-button>
+        }
+    } else if !signed {
+        html! {
+          <ui-button>
+            <a data-slot="button" href={url!(/login)}>
+              {"Follow "}
+              {name}
+            </a>
+          </ui-button>
+        }
+    } else if following {
+        html! {
+          <ui-button>
+            <button
+              data-slot="button"
+              data-variant="solid"
+              type="button"
+              hx-push-url="false"
+              hx-target="this"
+              hx-swap="none"
+              data-rwf-form-error="journal-form-error"
+              hx-delete={url!(/profile/{name}/follow)}
+            >
+              {"Unfollow "}
+              {name}
+            </button>
+          </ui-button>
+        }
+    } else {
+        html! {
+          <form
+            method="post"
+            action={url!(/profile/{name}/follow)}
+            hx-push-url="false"
+            hx-target="this"
+            hx-swap="none"
+            data-rwf-form-error="journal-form-error"
+          >
+            <ui-button>
+              <button data-slot="button" type="submit">
+                {"Follow "}
+                {name}
+              </button>
+            </ui-button>
+          </form>
+        }
+    }
+}
