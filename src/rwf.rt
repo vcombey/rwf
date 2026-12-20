@@ -68,12 +68,25 @@ impl<T: Read> Read for Vec<T> {
 }
 pub struct FormIssue { pub field: String, pub code: String, pub message: String }
 pub enum Submission<T> { Valid(T), Invalid(Vec<FormIssue>) }
+pub fn many<T>(rows: Task<Vec<T>>) -> Task<Vec<T>> { rows }
 pub fn required<T>(rows: Task<Vec<T>>) -> Task<T> {
     let mut values = rows?;
     match values.len() {
         0 => Err(Failure::Missing),
         1 => Ok(values.pop().unwrap()),
         _ => Err(Failure::Database),
+    }
+}
+pub trait Optional<T> {
+    fn optional(self) -> Task<Option<T>>;
+}
+impl<T> Optional<T> for Task<T> {
+    fn optional(self) -> Task<Option<T>> {
+        match self {
+            Ok(value) => Ok(Some(value)),
+            Err(Failure::Missing) => Ok(None),
+            Err(error) => Err(error),
+        }
     }
 }
 pub fn hash_password(password: &String) -> Task<String> {
@@ -125,16 +138,12 @@ impl<T: Encode> Format<T> for Json {
 }
 
 macro_rules! sql {
-    ($name:ident as $model:ident, $statement:literal $(, $arg:expr)*) => {{
-        let rows: $crate::rwf::Task<Vec<$model>> = $crate::generated::$name($statement $(, &$arg)*);
-        rows
-    }};
-    ($name:ident, $statement:literal $(, $arg:expr)*) => {
-        $crate::generated::$name($statement $(, &$arg)*)
+    ($name:ident as $model:ident, $statement:literal $(, $arg:expr)*) => {
+        $crate::generated::$name($statement, None::<&$model> $(, &$arg)*)
     };
-}
-macro_rules! one {
-    ($($args:tt)*) => { $crate::rwf::required(sql!($($args)*)) };
+    ($name:ident, $statement:literal $(, $arg:expr)*) => {
+        $crate::generated::$name($statement, None $(, &$arg)*)
+    };
 }
 pub fn text(out: &mut String, s: &str) {
     for c in s.chars() {

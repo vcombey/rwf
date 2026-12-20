@@ -370,7 +370,7 @@ pub fn feed(user_id: Option<String>, author: Option<Username>, favorites: bool, 
 }
 
 pub fn profile(ctx: Context, username: Username, page: Option<i32>, favorites: bool) -> Task<Html> {
-    let user = one!(load_profile, "
+    let user = sql!(load_profile, "
       SELECT
         u.id,
         u.username,

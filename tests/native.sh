@@ -64,8 +64,10 @@ jq '.components.schemas.Directory = {
     }
 }' openapi.input.json >updated
 mv updated openapi.input.json
+jq --rawfile tests "$tests/native_cardinality.rt" '.["cardinality.rt"] = $tests' source.json >updated
+mv updated source.json
 "$generator"
-entry 'test();'
+entry 'cardinality::test(); test();'
 cat "$tests/native_json.rt" >>main.rt
 bash "$tests/compile.sh" json_test
 ./json_test

@@ -169,7 +169,7 @@
     viewer: <span class="code-type">Option&lt;String&gt;</span>,
     address: <span class="contract-token contract-input" data-type="request" data-link="address">ArticleSlug</span>,
 ) -&gt; <span class="code-type">Action&lt;ArticleResponse&lt;F&gt;&gt;</span> {
-    <span class="code-key">let</span> view = <span class="code-key">one!</span>(load_article <span class="code-key">as</span> <span class="code-type">ArticleView</span>, <span class="code-string">"</span>
+    <span class="code-key">let</span> view = <span class="code-key">sql!</span>(load_article <span class="code-key">as</span> <span class="code-type">ArticleView</span>, <span class="code-string">"</span>
       <span class="code-key">SELECT</span>
         a.slug <span class="code-key">AS</span> <span class="contract-token" data-type="response" data-link="article.slug">slug</span>,
         a.title <span class="code-key">AS</span> <span class="contract-token" data-type="response" data-link="article.title">title</span>,

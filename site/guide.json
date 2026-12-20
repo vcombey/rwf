@@ -459,8 +459,8 @@
         ],
         "file": "examples/journal/routes/article/_slug/comments/_comment/delete.rt",
         "detail": [
-          "SignedIn supplies the account. The DELETE checks all three identifiers at once. The one! macro requires one returned row before the action can return 204.",
-          "SignedIn fournit le compte. Le DELETE vérifie les trois identifiants ensemble. La macro one! exige une ligne en retour avant que l’action puisse répondre 204."
+          "SignedIn supplies the account. The DELETE checks all three identifiers at once. RWF recognizes the comment’s primary key. If RETURNING yields no row, sql!(…)? ends the action with 404.",
+          "SignedIn fournit le compte. Le DELETE vérifie les trois identifiants ensemble. RWF reconnaît la clé primaire du commentaire. Si RETURNING ne renvoie aucune ligne, sql!(…)? termine l’action avec une 404."
         ],
         "tips": [
           [
@@ -670,6 +670,10 @@
           [
             "Check the selected column aliases against the fields and apply migrations before generation.",
             "Vérifiez les alias des colonnes et appliquez les migrations avant la génération."
+          ],
+          [
+            "RWF infers how many rows the SQL can return. This search returns a Vec<ArticleHit>. A lookup by primary key or a LIMIT 1 returns a single row with sql!(…)? and an Option with sql!(…).optional()?. A missing required row gives 404 if declared, otherwise 500.",
+            "RWF déduit le nombre de lignes possibles du SQL. Cette recherche renvoie un Vec<ArticleHit>. Avec une recherche par clé primaire ou un LIMIT 1, sql!(…)? donne une ligne et sql!(…).optional()? donne une Option. Si une ligne requise manque, l’action renvoie 404 si le contrat le prévoit, sinon 500."
           ]
         ]
       },
@@ -690,7 +694,7 @@
         "file": "examples/journal/routes/article/_slug/get.rt",
         "lines": [
           6,
-          27
+          28
         ],
         "detail": [
           "EXISTS answers whether the viewer follows this author or has saved the article. A separate count gives the total, independent of the viewer.",
@@ -719,8 +723,8 @@
         ],
         "file": "examples/journal/routes/article/_slug/comments/post.rt",
         "detail": [
-          "If the article is missing, SELECT yields no rows and the INSERT writes nothing. RETURNING supplies the row that one! expects. This atomicity covers the single statement.",
-          "Si l’article manque, le SELECT ne renvoie aucune ligne et l’INSERT n’écrit rien. RETURNING fournit la ligne attendue par one!. L’atomicité porte sur cette instruction."
+          "The slug is unique, so the INSERT can add at most one comment. If the article is missing, SELECT yields no rows, the INSERT writes nothing and sql!(…)? returns 404.",
+          "Le slug est unique, donc l’INSERT peut ajouter au plus un commentaire. Si l’article manque, le SELECT ne renvoie aucune ligne, l’INSERT n’écrit rien et sql!(…)? renvoie une 404."
         ],
         "tips": [
           [

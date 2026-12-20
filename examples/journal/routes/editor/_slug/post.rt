@@ -3,7 +3,7 @@ use crate::rwf::*;
 use crate::generated::*;
 
 pub fn action(user: SignedIn, slug: ArticleSlug, input: ArticleForm) -> Action<UpdateArticleResponse> {
-    one!(update_draft, "
+    sql!(update_draft, "
       UPDATE articles
       SET
         title = $1,

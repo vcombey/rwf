@@ -211,6 +211,8 @@ rpc tools/call "$(jq -nc --arg name "$name" '{name:"searchArticles",arguments:{b
 delete "/article/$published" 204 "$json"
 delete "$article" 204 "$json"
 get "$article" 404
+post "$article/favorite" 404
+post "$article/comments" 404 'body=missing'
 post /logout 303
 get /login
 post /login 403 '_csrf=a&_csrf=b' "$json"
@@ -221,6 +223,8 @@ post /login 422 'email=a&email=b&password=secret' "$json"
 check '.errors[0].code=="duplicate_field" and (tostring|contains("secret")|not)'
 api POST /login 200 "{\"email\":\"$name@example.com\",\"password\":\"incorrect-login-test\"}" 'RWF-Validate: *'
 check '.=={valid:true,errors:[]}'
+post /login 422 "email=missing-$name@example.com&password=incorrect-login-test"
+contains 'Incorrect email or password'
 post /login 422 "email=$name@example.com&password=incorrect-login-test"
 contains 'Incorrect email or password'
 if grep -q incorrect-login-test "$tmp/body"; then fail 'password echoed'; fi

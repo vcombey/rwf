@@ -82,7 +82,7 @@ export function highlightExamples(root) {
     const fragment = document.createDocumentFragment()
     const lang = code.dataset.language
     if (lang === 'rt') {
-      const parts = code.textContent.split(/(\b(?:sql|one)!\([^"]*?")((?:\\.|[^"\\])*)"/g)
+      const parts = code.textContent.split(/(\bsql!\([^"]*?")((?:\\.|[^"\\])*)"/g)
       parts.forEach((part, i) => {
         tokenize(part, i % 3 === 2 ? 'sql' : lang, fragment)
         if (i % 3 === 2) fragment.append('"')

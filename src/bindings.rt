@@ -53,12 +53,12 @@ macro_rules! reader {
 }
 
 macro_rules! statement {
-    ($name:ident($($arg:ident: $ty:ty),*) -> $row:ident { $($key:ident),* }, $sql:literal) => {
-        pub fn $name(statement: &str $(, $arg: &impl $crate::rwf::Bind<$ty>)*) -> $crate::rwf::Task<Vec<$row>> {
+    ($name:ident($($arg:ident: $ty:ty),*) -> $row:ident { $($key:ident),* }, $collect:ident, $result:ty, $sql:literal) => {
+        pub fn $name(statement: &str, _projection: Option<&$row> $(, $arg: &impl $crate::rwf::Bind<$ty>)*) -> $crate::rwf::Task<$result> {
             if statement != $sql { return Err($crate::rwf::Failure::Database); }
             let keys: &[&str] = &[$(stringify!($key)),*];
-            $crate::rows::query(stringify!($name), vec![$($arg.parameter()),*], keys.len() as u32,
-                |row| Ok($row { $($key: row.next()?),* }))
+            $crate::rwf::$collect($crate::rows::query(stringify!($name), vec![$($arg.parameter()),*], keys.len() as u32,
+                |row| Ok($row { $($key: row.next()?),* })))
         }
     }
 }

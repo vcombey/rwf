@@ -3,6 +3,8 @@ deleteComment	user: SignedIn	user: Context	Context
 deleteComment	comment, user.id, slug	slug, user.id, slug	i32
 deleteComment	Status204	Status201	Status201
 article	Status200(body)	Status200(html! {})	Html
+article	let a = sql!(load_article,	let a: Vec<LoadArticleRow> = sql!(load_article,	LoadArticleRow
+article	let comments = sql!(list_comments,	let comments: ListCommentsRow = sql!(list_comments,	ListCommentsRow
 article	</ui-button>	</ui-field>	matching_html_tag
 article	hx-delete={url!(/article/{slug})}	hx-delete={String::from("/bad")}	Url
 article	</article>	</section>	matching_html_tag
