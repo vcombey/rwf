@@ -1,0 +1,77 @@
+compiler/main.rt
+  s_323bf4acccd724::t_a676706f1dcb69 85-86
+compiler/sqlgen.rt
+  s_323bf4acccd724::t_172344f5417d42 14-131,137,140-148,151-198,209-211,219-220,230,240-242,244,246-247,249-251,253-257,270,272,275-276
+examples/journal/components/feed.rt
+  s_323bf4acccd724::t_6139fa579f306a 52-53,63,69-70,72,77,81-82,84-85
+examples/journal/components/profile.rt
+  s_323bf4acccd724::t_eb44e34ce13322 11,17-18,20-21
+examples/journal/model/account.rt
+  s_323bf4acccd724::t_dadf3fa2d9f830 8-11,16-20
+examples/journal/routes/article/_slug/comments/_comment/delete.rt
+  s_323bf4acccd724::t_4767a84f37dee9 6,8,10
+examples/journal/routes/article/_slug/comments/post.rt
+  s_323bf4acccd724::t_d476c428de8680 14,16,18
+examples/journal/routes/article/_slug/delete.rt
+  s_323bf4acccd724::t_e9c3787d304935 6-8
+examples/journal/routes/article/_slug/favorite/delete.rt
+  s_323bf4acccd724::t_92cd323d3f0394 6,8,10,14
+examples/journal/routes/article/_slug/favorite/post.rt
+  s_323bf4acccd724::t_7c8b14b387e195 6,8,11,16
+examples/journal/routes/article/_slug/get.rt
+  s_323bf4acccd724::t_1c6ce3f8964fe4 6-13,15,19-30,32-34,38,40-43,50,54,56
+examples/journal/routes/articles/post.rt
+  s_323bf4acccd724::t_3ab1ebd48206c4 26,28,30
+examples/journal/routes/articles/query.rt
+  s_323bf4acccd724::t_d8fd53096908f2 6-8,13-16,19
+examples/journal/routes/editor/_slug/get.rt
+  s_323bf4acccd724::t_6c22d79ba44325 6-8
+examples/journal/routes/editor/_slug/post.rt
+  s_323bf4acccd724::t_332fbe646d3b65 26,29-32,34,36
+examples/journal/routes/login/post.rt
+  s_323bf4acccd724::t_4ed5ab7afaff48 12-14
+examples/journal/routes/profile/_username/follow/delete.rt
+  s_323bf4acccd724::t_80daefa781e781 6,8-9
+examples/journal/routes/profile/_username/follow/post.rt
+  s_323bf4acccd724::t_d70735abf167ff 6,8,10
+examples/journal/routes/register/post.rt
+  s_323bf4acccd724::t_7a35b23024e129 28,30,33
+examples/journal/routes/settings/get.rt
+  s_323bf4acccd724::t_e47562537dcdfb 7-9
+examples/journal/routes/settings/post.rt
+  s_323bf4acccd724::t_970f12a94e72b0 26-28,31-35,37,39,42
+site/assets/guide-syntax.mjs
+  s_323bf4acccd724::t_617b2e3f05470d 85-93
+site/assets/source-index.mjs
+  s_323bf4acccd724::t_410cd221a63d23 71,74,78-84,95-96,98,101,121-122
+site/guide.json
+  s_323bf4acccd724::t_785db0c4ce05ff 697
+site/templates/index.html
+  s_323bf4acccd724::t_e4bd5462211ae5 169,172,174-178,181-182,188,191,193,195,198
+src/bindings.rt
+  s_323bf4acccd724::t_a25268c25c7341 68,71
+tests/formatting.sh
+  s_323bf4acccd724::t_c07a2415c25af3 21-22,72-74
+tests/native.sh
+  s_323bf4acccd724::t_8d962e986b5b92 32
+tests/negative.tsv
+  s_323bf4acccd724::t_dcd30e30b97f83 6-7
+tools/formatter.js
+  s_323bf4acccd724::t_9d3e932310a92f 162-164,166-183,203-219
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f622f2e21f94461fb4b65e1eabbde459fc0b68a4",
+  "prompts": {},
+  "sessions": {
+    "s_323bf4acccd724": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28db6-cb53-7a63-a974-de9257774f77",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    }
+  }
+}
