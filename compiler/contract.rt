@@ -104,7 +104,7 @@ fn pointer(s: &str) -> String {
 }
 pub struct Contract {
     pub document: Value,
-    db: Value,
+    pub db: Value,
     pub domains: Strings,
     pub attributes: Strings,
 }
@@ -311,6 +311,13 @@ impl Contract {
         )
     }
     pub fn models(&self, out: &mut String) {
+        let mut defined=Strings::new();
+        for (key,_) in self.schemas().entries() {
+            let t=model(key);
+            if let Some(previous)=defined.insert(t.clone(),key.clone()) {
+                panic!("generated model {t} shared by {previous} and {key}");
+            }
+        }
         let session = self.domains.get("rwf_sessions.user_id").map(|v| v.as_str()).unwrap_or("String");
         out.push_str(&format!("pub type SessionUser = {session};\n"));
         for (origin, domain) in &self.domains {
@@ -319,7 +326,7 @@ impl Contract {
             let mut spec = column.copy();
             if let Some(raw) = self.schemas().get(domain) {
                 spec = self.schema(raw);
-                assert_eq!(spec.s("origin"), origin, "{domain} collides with {origin}");
+                assert_eq!(spec.s("origin"), origin, "components/schemas/{domain} collides with {origin}");
             }
             for (key, raw) in self.schemas().entries() {
                 if key != domain && raw.s("$ref").starts_with("./Gen/Db.openapi.yaml#") {
@@ -403,66 +410,4 @@ fn base(spec: &Value) -> &'static str {
         "boolean" => "bool",
         _ => panic!("expected scalar"),
     }
-}
-
-pub fn messages(data: &Value, out: &mut String) {
-    let default = data.s("default");
-    let locales = data.at("locales");
-    let names: Vec<&str> = locales.entries().iter().map(|(k, _)| k.as_str()).collect();
-    out.push_str(&format!(
-        "pub const DEFAULT_LOCALE:&str={default:?};pub const LOCALES:&[&str]=&{names:?};\n"
-    ));
-    let mut cases = String::new();
-    let mut messages = String::new();
-    let mut codes = String::new();
-    for (key, raw) in locales.at(default).entries() {
-        checked(key);
-        let integer = raw.text().unwrap().starts_with(".input");
-        if !integer {
-            let variant = title(key);
-            messages.push_str(&format!("{variant},"));
-            codes.push_str(&format!("Self::{variant}=>{key:?},"));
-        }
-        let arg = if integer { ", value:i32" } else { "" };
-        out.push_str(&format!(
-            "pub fn msg_{key}(locale:&str{arg})->String {{ match locale {{\n"
-        ));
-        for (locale, map) in locales.entries() {
-            let t = map.at(key).text().unwrap();
-            let expr = if integer {
-                let (header, template) = t.split_once('\n').unwrap();
-                let param = header
-                    .strip_prefix(".input {$")
-                    .unwrap()
-                    .strip_suffix(" :integer}")
-                    .unwrap();
-                let body = template
-                    .strip_prefix("{{")
-                    .unwrap()
-                    .strip_suffix("}}")
-                    .unwrap();
-                format!("{body:?}.replace(\"{{\u{24}{param}}}\",&value.to_string())")
-            } else {
-                format!("{t:?}.to_string()")
-            };
-            out.push_str(&format!("{locale:?}=>{expr},"));
-        }
-        out.push_str(&format!(
-            "_=>msg_{key}({default:?}{}) }} }}\n",
-            if integer { ",value" } else { "" }
-        ));
-        let extra = if integer {
-            let k = if key == "too_short" {
-                "minLength"
-            } else {
-                "maxLength"
-            };
-            format!(",rule.get(\"{k}\").and_then(|v| v.integer().ok()).unwrap_or(0) as i32")
-        } else {
-            String::new()
-        };
-        cases.push_str(&format!("{key:?}=>msg_{key}(locale{extra}),"));
-    }
-    out.push_str(&format!("pub enum Message{{{messages}}} impl Message {{pub fn code(self)->&'static str{{match self{{{codes}}}}}}}\n"));
-    out.push_str(&format!("pub fn issue_message(locale:&str,code:&str,rule:&crate::json::Value)->String {{match code {{ {cases} _=>code.replace(\"_\",\" \") }} }}\n"));
 }

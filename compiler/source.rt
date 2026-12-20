@@ -111,3 +111,35 @@ pub fn functions(src: &str) -> std::collections::BTreeMap<String,Vec<String>> {
     }
     result
 }
+
+pub fn macros(t: &[Token]) -> Vec<usize> {
+    let mut found = Vec::new();
+    let mut i = 0;
+    while i < t.len() {
+        if at(t,i+1) == "!" {
+            match (at(t,i),at(t,i+2)) {
+                ("macro_rules",_) => { i = close(t,i+3)+1; continue; }
+                ("html","{") | ("sql","(") => found.push(i),
+                _ => {}
+            }
+        }
+        i += 1;
+    }
+    found
+}
+
+// Editor offsets count UTF-16 units. The compiler uses byte positions.
+pub fn offsets(src: &str) -> Vec<u32> {
+    let t = tokens(src);
+    let mut offsets = Vec::new();
+    let mut cursor = 0;
+    let mut units = 0u32;
+    for i in macros(&t) {
+        for c in src[cursor..t[i].start].chars() {
+            units += if (c as u32) > 65535 { 2 } else { 1 };
+        }
+        offsets.push(units);
+        cursor = t[i].start;
+    }
+    offsets
+}

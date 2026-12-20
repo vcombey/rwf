@@ -36,3 +36,4 @@ account	form.email	form.secret_password.value	value
 article	url!(/login)	Url(String::from("/login"))	Url
 article	let a = sql!(	let unsafe_html = Html(String::new()); let a = sql!(	Html
 article	let a = sql!(	reply(999,"html",String::new()); let a = sql!(	reply
+article	subscriptions::users::id(&comment.author_id)	subscriptions::users::id(&a.id)	UserId

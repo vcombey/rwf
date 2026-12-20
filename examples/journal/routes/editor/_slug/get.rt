@@ -4,7 +4,9 @@ use crate::generated::*;
 
 pub fn action(user: SignedIn, slug: ArticleSlug, form: UpdateArticleView) -> Action<EditArticleResponse> {
     let a = sql!("
-      SELECT title, description, body, array_remove(tags, NULL::text) AS tags FROM articles WHERE slug = {slug} AND author_id = {user.id}
+      SELECT title, description, body, array_remove(tags, NULL::text) AS tags
+      FROM articles
+      WHERE slug = {slug} AND author_id = {user.id}
     ")?;
     Ok(EditArticleResponse::Status200(crate::components::editor::editor(
         url!(/editor/{slug}), "Edit article", form.title.or(a.title.into_inner()),

@@ -142,15 +142,11 @@ pub fn scan(
     let at = |i:usize| source::at(&tokens,i);
     let mut code = String::new();
     let mut cursor = 0;
-    let mut i = 0;
-    while i < tokens.len() {
-        if at(i) == "macro_rules" && at(i+1) == "!" {
-            i = source::close(&tokens,i+3)+1;
-            continue;
-        }
-        if at(i) != "sql" || at(i+1) != "!" || at(i+2) != "(" { i += 1; continue; }
+    for i in source::macros(&tokens) {
+        if at(i) != "sql" { continue; }
         let start = tokens[i].start;
         let line = source[..start].bytes().filter(|c| *c==b'\n').count()+1;
+        let column = source[..start].rsplit('\n').next().unwrap().chars().count()+1;
         let end = source::close(&tokens,i+2);
         let mut pos = i+3;
         let anonymous = at(pos) == "as" || at(pos).starts_with('"') || at(pos).starts_with("r#");
@@ -171,7 +167,6 @@ pub fn scan(
             assert!(literal.starts_with('r'), "{path}:{line}: expected SQL literal");
             &literal[quote+1..literal.len()-quote]
         };
-        i = end+1;
         let mut query = text.to_string();
         if anonymous {
             assert!(pos+1 == end, "{path}:{line}: use named parameters inside SQL");
@@ -202,10 +197,10 @@ pub fn scan(
         let db = db.as_mut().unwrap();
         let desc = db
             .prepare(sql)
-            .unwrap_or_else(|why| panic!("{path}:{line} {name}: {why}"));
+            .unwrap_or_else(|why| panic!("{path}:{line}:{column}: sql! {why}"));
         let signature = postgres::signature(db, &desc).unwrap();
         let analysis = cardinality::infer(db, sql, &desc, c)
-            .unwrap_or_else(|why| panic!("{path}:{line} {name}: cannot infer cardinality: {why}"));
+            .unwrap_or_else(|why| panic!("{path}:{line}:{column}: sql! cannot infer cardinality: {why}"));
         let mut cols = Strings::new();
         let mut decode = String::new();
         let mut init = Vec::new();

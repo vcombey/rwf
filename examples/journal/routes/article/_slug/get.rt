@@ -54,7 +54,7 @@ pub fn action<F: Format<ArticleDetails>>(ctx: Context, slug: ArticleSlug) -> Act
           WHERE a.slug = {slug}
           ORDER BY c.id DESC
         ")?;
-        for comment in &comments { watch_key("users", "id", &comment.author_id); }
+        for comment in &comments { subscriptions::users::id(&comment.author_id); }
         let signed = ctx.user.is_some();
         let edit = if a.owner {
             html! {

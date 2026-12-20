@@ -14,7 +14,7 @@ fn editor_field(field: Control, label: &str) -> Html {
           </ui-field-description>
         }
     } else { html! {} };
-    labeled(&id,label,&field.feedback,html! {
+    labeled(&id,label,&field.feedback,false,html! {
       <ui-input><input type="text" name={key} value={value} data-slot="input" id={id} /></ui-input>
       @{hint}
     })

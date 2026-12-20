@@ -39,11 +39,18 @@ while IFS= read -r -d '' file; do
     i=$((i+1))
 done <"$tmp/paths" >"$tmp/input.jsonl"
 if (( i == 0 )); then exit 0; fi
+# A prepared workspace supplies the same token boundaries as generation.
+# Standalone formatting stays available on hosts without the Linux toolchain.
+: >"$tmp/offsets"
+if [[ -n ${RATTLE_ROOT:-} ]]; then
+    bash "$tools/build.sh" macros "$app" "$app" "$tmp" <"$tmp/input.jsonl" >"$tmp/offsets"
+    jq -se --argjson n "$i" 'length == $n and all(.[]; type == "array")' "$tmp/offsets" >/dev/null
+fi
 bundle=$(bash "$tools/bundle.sh")
 chrome_start '--host-resolver-rules=MAP * ~NOTFOUND'
 cdp Network.enable
 cdp Network.setBlockedURLs '{"urls":["*"]}'
-jq -sc --rawfile js "$bundle" '{expression:($js+"\n;formatFiles(" + tojson + ")"),returnByValue:true,awaitPromise:true}' "$tmp/input.jsonl" >"$tmp/call"
+jq -sc --slurpfile offsets "$tmp/offsets" --rawfile js "$bundle" '{expression:($js+"\n;formatFiles(" + tojson + "," + ($offsets|tojson) + ")"),returnByValue:true,awaitPromise:true}' "$tmp/input.jsonl" >"$tmp/call"
 cdp Runtime.evaluate - <"$tmp/call"
 jq -e '.result.result.value' "$tmp/response" >"$tmp/result"
 if jq -e '.error' "$tmp/result" >/dev/null; then

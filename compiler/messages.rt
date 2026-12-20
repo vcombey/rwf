@@ -1,0 +1,109 @@
+#![dialect(Rust)]
+use crate::*;
+
+type Signature = Vec<(String,String)>;
+
+fn inputs<'a>(key:&str, text:&'a str) -> (Signature,&'a str) {
+    let mut args = Signature::new();
+    let mut rest = text;
+    while rest.starts_with(".input ") {
+        let (line,tail)=rest.split_once('\n').unwrap_or_else(||panic!("{key}: missing message body"));
+        let (name,kind)=line.strip_prefix(".input {$").and_then(|s|s.strip_suffix('}'))
+            .and_then(|s|s.split_once(" :")).unwrap_or_else(||panic!("{key}: invalid input"));
+        assert!(matches!(kind,"integer"|"string"),"{key}: unsupported input {kind}");
+        assert!(!args.iter().any(|(n,_)|n==name),"{key}: duplicate input {name}");
+        args.push((checked(name).to_string(),kind.to_string()));
+        rest=tail;
+    }
+    (args,rest)
+}
+
+// Append each argument once. User text may itself contain placeholder syntax.
+fn pattern(key:&str, text:&str, args:&Signature) -> String {
+    let mut tail=text.strip_prefix("{{").and_then(|s|s.strip_suffix("}}"))
+        .unwrap_or_else(||panic!("{key}: expected a quoted pattern"));
+    let mut result=String::from("{let mut output=String::new();");
+    while let Some((prefix,rest))=tail.split_once("{$") {
+        let (name,next)=rest.split_once('}').unwrap_or_else(||panic!("{key}: unclosed variable"));
+        assert!(!prefix.contains(['{','}']),"{key}: unsupported pattern");
+        let i=args.iter().position(|(n,_)|n==name).unwrap_or_else(||panic!("{key}: unknown variable {name}"));
+        result.push_str(&format!("output.push_str({prefix:?});output.push_str(&a{i}.to_string());"));
+        tail=next;
+    }
+    assert!(!tail.contains(['{','}']),"{key}: unsupported pattern");
+    format!("{result}output.push_str({tail:?});output}}")
+}
+
+fn expression(key:&str, lang:&str, text:&str, args:&Signature) -> String {
+    if args.is_empty() {
+        assert!(!text.starts_with('.') && !text.contains(['{','}']),"{key}: unsupported message");
+        return format!("{text:?}.to_string()");
+    }
+    let Some(body)=text.strip_prefix(".match $") else {return pattern(key,text,args);};
+    let (name,choices)=body.split_once('\n').unwrap_or_else(||panic!("{key}: missing plural cases"));
+    let i=args.iter().position(|(n,t)|n==name && t=="integer").unwrap_or_else(||panic!("{key}: expected integer selector"));
+    let mut branches=Strings::new();
+    for line in choices.lines() {
+        let (label,p)=line.split_once(' ').unwrap_or_else(||panic!("{key}: invalid plural case"));
+        assert!(matches!(label,"one"|"*") || label.parse::<i32>().is_ok(),"{key}: unsupported selector {label}");
+        assert!(branches.insert(label.to_string(),pattern(key,p,args)).is_none(),"{key}: duplicate case {label}");
+    }
+    let mut expr=branches.remove("*").unwrap_or_else(||panic!("{key}: missing fallback"));
+    if let Some(one)=branches.remove("one") {
+        let extra=match lang.split('-').next().unwrap() {
+            "fr"=>format!(" || a{i}==0"), "en"=>String::new(), _=>panic!("{key}: unsupported plural locale {lang}")
+        };
+        expr=format!("if a{i}==1 || a{i} == -1{extra} {one} else {expr}");
+    }
+    for (label,p) in branches {
+        let n=label.parse::<i32>().unwrap();
+        expr=format!("if a{i}=={n} {p} else {{ {expr} }}");
+    }
+    format!("{{ {expr} }}")
+}
+
+pub fn emit(data:&Value,out:&mut String) {
+    let default=data.s("default");
+    let locales=data.at("locales");
+    let names:Vec<&str>=locales.entries().iter().map(|(k,_)|k.as_str()).collect();
+    assert!(locales.has(default),"missing default locale {default}");
+    let base=locales.at(default);
+    for (locale,map) in locales.entries() {
+        for (key,_) in map.entries() { assert!(base.has(key),"{key}: extra translation in {locale}"); }
+    }
+    out.push_str(&format!("pub const DEFAULT_LOCALE:&str={default:?};pub const LOCALES:&[&str]=&{names:?};\n"));
+    let mut cases=String::new();
+    let mut messages=String::new();
+    let mut codes=String::new();
+    for (key,raw) in base.entries() {
+        checked(key);
+        let (args,_)=inputs(key,raw.text().unwrap_or_else(|_|panic!("{key}: expected text")));
+        if args.is_empty() {
+            let variant=title(key);
+            messages.push_str(&format!("{variant},"));
+            codes.push_str(&format!("Self::{variant}=>{key:?},"));
+            cases.push_str(&format!("{key:?}=>msg_{key}(locale),"));
+        } else if key=="too_short" || key=="too_long" {
+            assert!(args.len()==1 && args[0].1=="integer","{key}: expected one integer");
+            let bound=if key=="too_short" {"minLength"} else {"maxLength"};
+            cases.push_str(&format!("{key:?}=>msg_{key}(locale,rule.get({bound:?}).and_then(|v|v.integer().ok()).unwrap_or(0) as i32),"));
+        }
+        let mut params=String::new();
+        for (i,(_,kind)) in args.iter().enumerate() {
+            let ty=if kind=="integer" {"i32"} else {"&str"};
+            params.push_str(&format!(",a{i}:{ty}"));
+        }
+        out.push_str(&format!("pub fn msg_{key}(locale:&str{params})->String {{ match locale {{\n"));
+        for (locale,map) in locales.entries() {
+            let (sig,text)=inputs(key,map.at(key).text().unwrap_or_else(|_|panic!("{key}: missing translation in {locale}")));
+            assert_eq!(sig,args,"{key}: inconsistent arguments in {locale}");
+            let expr=expression(key,locale,text,&args);
+            if locale==default {continue;}
+            out.push_str(&format!("{locale:?}=>{expr},"));
+        }
+        let expr=expression(key,default,inputs(key,raw.text().unwrap()).1,&args);
+        out.push_str(&format!("_=>{expr} }} }}\n"));
+    }
+    out.push_str(&format!("pub enum Message{{{messages}}} impl Message {{pub fn code(self)->&'static str{{match self{{{codes}}}}}}}\n"));
+    out.push_str(&format!("pub fn issue_message(locale:&str,code:&str,rule:&crate::json::Value)->String {{match code {{ {cases} _=>code.replace(\"_\",\" \") }} }}\n"));
+}

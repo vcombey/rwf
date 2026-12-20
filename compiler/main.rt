@@ -1,6 +1,8 @@
 #![dialect(Rust)]
 mod cardinality;
 mod contract;
+mod messages;
+mod refresh;
 mod encoding;
 mod json;
 mod postgres;
@@ -46,9 +48,20 @@ fn declarations(names: &Strings, prefix: &str) -> String {
     out
 }
 fn main() {
+    if std::env::args().nth(1).as_deref()==Some("--macros") {
+        use std::io::Read;
+        let mut input = String::new();
+        std::io::stdin().read_to_string(&mut input).unwrap();
+        for line in input.lines() {
+            let file = parse(line).unwrap();
+            println!("{}",source::offsets(file.text().unwrap()).encode());
+        }
+        return;
+    }
     let source = load("source.json");
     let document = load("openapi.input.json");
-    let mut db = if document.encode().contains("./Gen/Db.openapi.yaml#") {
+    let subscriptions = load("refresh.input.json");
+    let mut db = if !subscriptions.entries().is_empty() || document.encode().contains("./Gen/Db.openapi.yaml#") {
         Some(postgres::open().expect("database schema references require PostgreSQL"))
     } else { None };
     let contract = Contract::new(document, db.as_mut());
@@ -57,8 +70,14 @@ fn main() {
     let runtime = fs::read_to_string("modules.txt").unwrap();
     let mut files = Strings::new();
     let mut statements = Strings::new();
-    let routes = routes::discover(&contract, &source);
+    let sync=std::env::args().nth(1).as_deref()==Some("--sync");
+    let routes = routes::discover(&contract, &source, sync);
+    if sync {
+        write("missing.json",&routes::missing(&contract,&routes,&source).encode());
+        return;
+    }
     contract.models(&mut code);
+    refresh::emit(&contract,&subscriptions,&mut code);
     let mut index = 0;
     for (path, text) in source.object().unwrap() {
         let src = text.text().unwrap();
@@ -94,7 +113,7 @@ fn main() {
         code.push_str(&format!("\"{k}\" => Some({v}),\n"));
     }
     code.push_str("_=>None } }\n");
-    contract::messages(&load("messages.input.json"), &mut code);
+    messages::emit(&load("messages.input.json"), &mut code);
     let paths = routes::emit(&contract, &routes, &source, &files, &mut code);
     write("generated.rt", &code);
     let modules = declarations(&names, "");

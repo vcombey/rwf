@@ -1,7 +1,12 @@
 // Run against schemas that do not appear in an operation.
 pub fn test() {
     use crate::encoding::Encode;
-    use crate::generated::read_json_Directory;
+    use crate::generated::{read_json_Directory,msg_items};
+    assert_eq!(msg_items("fr","Ada",0),"Ada a 0 élément");
+    assert_eq!(msg_items("fr","Ada",2),"Ada a 2 éléments");
+    assert_eq!(msg_items("en","Ada",1),"Ada has one");
+    assert_eq!(msg_items("en","{$count}",0),"{$count} has 0");
+    println!("PASS typed catalog parameters, non-recursive interpolation and plurals");
     for input in [
         r#"{"people":[]}"#,
         r#"{"people":[{"name":"Zoé"}]}"#,

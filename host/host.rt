@@ -25,6 +25,8 @@ pub fn get<'a>(h: &'a Map, k: &str) -> &'a str {
     h.get(k).map(|s| s.as_str()).unwrap_or("")
 }
 pub struct Response {
+    pub operation: &'static str,
+    pub elapsed_ms: u128,
     pub status: u32,
     pub headers: Map,
     pub body: String,
@@ -33,6 +35,8 @@ pub struct Response {
 impl Response {
     pub fn new(status: u32) -> Self {
         Self {
+            operation: "unmatched",
+            elapsed_ms: 0,
             status,
             headers: Map::new(),
             body: String::new(),
@@ -326,6 +330,7 @@ pub fn dispatch(
             result.body = crate::forms::layout(&result.body, &locale);
         }
     }
+    if let Some(route) = matched { result.operation=route.name; }
     result
 }
 

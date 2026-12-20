@@ -12,7 +12,7 @@ pub fn submit(label: &str) -> Html {
     }
 }
 
-pub fn labeled(id: &str, label: &str, field: &Feedback, control: Html) -> Html {
+pub fn labeled(id: &str, label: &str, field: &Feedback, preview: bool, control: Html) -> Html {
     let key = field.name;
     let note = match (&field.error,&field.hint) {
         (Some(msg),_) => html! {
@@ -31,11 +31,16 @@ pub fn labeled(id: &str, label: &str, field: &Feedback, control: Html) -> Html {
         },
         _ => html! {},
     };
+    let note = if preview {
+        html! {
+          <div id={format!("{key}-feedback")} aria-live="polite">@{note}</div>
+        }
+    } else { note };
     html! {
       <ui-field data-slot="field" data-rwf-field="">
         <ui-field-label id={format!("{id}-label")} data-slot="field-label"><label for={id}>{label}</label></ui-field-label>
         @{control}
-        <div id={format!("{key}-feedback")} aria-live="polite">@{note}</div>
+        @{note}
       </ui-field>
     }
 }
@@ -44,7 +49,7 @@ pub fn textarea(prefix: &str, field: Control, label: &str, rows: &str) -> Html {
     let key = field.feedback.name;
     let value = field.text();
     let id = format!("{prefix}-{key}");
-    labeled(&id,label,&field.feedback,html! {
+    labeled(&id,label,&field.feedback,false,html! {
       <ui-textarea><textarea name={key} data-slot="textarea" id={id} rows={rows}>{value}</textarea></ui-textarea>
     })
 }
@@ -63,7 +68,7 @@ pub fn account_field(prefix: &str, field: Control, label: &str, action: Url) -> 
     let kind = match key { "image" => "url", "email" => "email", _ => "text" };
     let autocomplete = if key == "image" { "url" } else { key };
     let headers = format!("{{\"RWF-Validate\":\"{key}\"}}");
-    labeled(&id,label,&field.feedback,html! {
+    labeled(&id,label,&field.feedback,true,html! {
       <ui-input>
         <input
           type={kind}
@@ -97,7 +102,7 @@ pub fn password(prefix: &str, field: Feedback, locale: &str) -> Html {
           </ui-field-description>
         }
     } else { html! {} };
-    labeled(&id,&label,&field,html! {
+    labeled(&id,&label,&field,false,html! {
       <ui-password-input data-slot="password-input">
         <input
           type="password"

@@ -53,6 +53,7 @@ check_http() {
     grep -q "^HTTP/1.1 $3" response
     grep -Fq "$4" response
 }
+check_http '/echo/test' 'Accept: text/html' 501 ''
 check_http '/filters?tag=a%26b&tag=&tag=2' 'x-PAGE: 1' 200 '/filters?tag=a%26b&tag=&tag=2'
 grep -q '^X-Result: 1' response
 check_http '/filters?tag=a&tag=b&tag=c&tag=d' 'X-Page: 1' 400 ''

@@ -2,7 +2,7 @@
 
 The numbers below identify the 55 items in the 20 December 2026 design review.
 This file records the public contract, each Rattle-specific choice and its cost.
-A test path names the regression check. An open item is a work item, not a guarantee.
+A test path names the regression check. The review contains 39 implemented changes, 11 retained choices, a cardinality check and four deferred items. The limits below are part of the contract.
 
 ## Application structure
 
@@ -17,7 +17,7 @@ A test path names the regression check. An open item is a work item, not a guara
 - **16, 22.** PostgreSQL prepares SQL. The generator infers result cardinality from the analyzed statement. A required missing row exits the action. `.optional()?` explicitly makes absence a business outcome. Conservative unknowns return a list. The driver checks cardinality before commit. See `tests/native_cardinality.rt`.
 - **26.** Exclude secrets from generated form views. Keep the same typed action for HTML and JSON. Check the negative test for `LoginView.password`.
 - **37.** Auto Refresh sends a bounded projection of change keys and can fall back to table invalidation. Avoid broadcasting row contents. The application still chooses which records matter. Check `tests/native_live.rt`.
-- **43, 49, 52.** Keep the agent onboarding path and the manual path. Interactive simulations illustrate a property. Only actually verified specifications count as proofs. Fast offline tests may skip proofs, but no such executable starts a listener. The release and development build require both Bazel verdicts. Check `tests/cli.sh`, `tests/site.sh` and `examples/verified-delete`.
+- **43, 49, 52.** Keep the agent onboarding path and the manual path. Interactive simulations illustrate a property. Only actually verified specifications count as proofs. Fast offline tests may skip proofs, but no such executable starts a listener. The release and development build require both Bazel verdicts. Check `tests/cli.sh`, `tests/site.sh` and `tests/policies.sh`. The landing page links the three Journal functions to their specifications, proofs and CI checks.
 
 ## Contract identity
 
@@ -57,11 +57,25 @@ A test path names the regression check. An open item is a work item, not a guara
 | 29 | Exact statuses, classes and default. | An operation-specific status constructor checks the range and excludes more specific responses. Dynamic statuses support a single representation. The redirect Location belongs to Redirect. Reserved transport headers cannot be overridden. See `tests/contracts.sh`. |
 | 30 | Nullable values in JSON objects. | A required nullable value is `Nullable<T>`. `Option<Nullable<T>>` distinguishes omission, null and a concrete value. Omission is decided before encoding. Both scalar/null type orders and integer ranges are covered in `tests/native_json.rt`. |
 
-## Open implementation work
+## Generation and development
 
-- **36.** Localization.
-- **38, 40.** Typed subscriptions, concurrency and diagnostics.
-- **45–46, 50–51.** Disposable database checks, reload, route synchronization and port selection.
+- **07–08.** `compiler/source.rt` identifies public functions, macro definitions and real SQL and HTML invocations. Diagnostics use source paths and line and column numbers. The formatter requests these positions from the verified generator when `RATTLE_ROOT` is set. It converts byte offsets to UTF-16 for Chromium. Without a Linux workspace a standalone scanner keeps the editor usable. Run `tests/formatting.sh` in both environments. `tests/native.sh` covers schema vs column identity, generated response type collisions, duplicate module paths and a PostgreSQL diagnostic.
+- **36.** Generate message functions with named string and integer arguments. Interpolate once so user text stays literal. Support one integer selector with `one` and `*` branches in French and English. Reject unknown syntax and mismatched signatures at generation with the message key. This is a subset of MessageFormat 2. See `compiler/messages.rt` and `tests/native_json.rt`.
+- **38.** The application declares change keys in `refresh.json`. Generate the matching SQL projections and Rattle subscription functions from one catalog. Journal subscribes with typed identifiers in `refresh.rt`. Custom trigger SQL remains an explicit alternative for other applications. `rwf install-refresh` rejects simultaneous declarations. Check `tests/native_live.rt`, `tests/native_browser.sh` and `tests/negative.tsv`.
+- **40.** Bound the listener to 64 active clients including WebSockets. A full listener replies 503. Log the operation, request ID, elapsed milliseconds, status, active count and cause without request arguments. This bounds connection work and leaves slow clients consuming slots. There is no pool. See `tests/server.sh` and `tests/load.sh`.
+- **45.** `rwf db check` starts a private PostgreSQL cluster on a local socket, runs sorted migrations then fixtures in one transaction and discards the cluster. It ignores the development database. PostgreSQL requires a non-root user. Installation into a real project remains explicit. See `tests/db.sh`.
+- **46, 51.** Hash sources including specifications, assets, catalogs and framework tools. Use stable Bazel package labels for each dev session and stage a fresh tree per build. Failed or superseded builds leave the previous process running. There is a short restart gap after success. Bind 8000 or ask the kernel for a free port, record the live socket port and reuse it. An explicit occupied port is an error. See `tests/cli.sh` and `tests/server.sh`.
+- **50.** `rwf sync` uses the verified generator to create missing typed actions. A new action returns 501. Publish with a hard link in the destination directory to avoid overwriting concurrent edits. Running twice leaves existing files untouched. See `tests/contracts.sh` and `tests/native.sh`.
+
+## Validation record, 20 December 2026
+
+These are measurements on one isolated Linux x86-64 preview environment. They are not throughput targets.
+
+- Bazel verified the generator, Journal and the database-free starter. The verified generator reproduced the staged Rattle, specifications, contracts, trigger SQL and source maps byte for byte. The initial three-target build after dependency setup took 153.975 s. The last generator change took 32.617 s. Rebuilding unchanged targets took 1.631 s. These times exclude downloading and bootstrapping the toolchain.
+- The pinned community image in `.github/workflows/checks.yml` uses Rattle 3237c14. The compiler SHA-256 is `f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0`. CI runs the three policy proofs and requires three incorrect specifications to fail. The compiler, checker, OS, database and the values passed by callers remain trust assumptions.
+- `tests/native_host.sh` replayed 121 requests on the verified executable. The response logs covered all 28 OpenAPI operations. `tests/negative.sh` checked URL encoding and rejected 39 incorrect programs. The disconnected starter built two operations and zero statements.
+- Twelve concurrent home requests waited on twelve database connections during a fixture-only lock. All returned 200 and released their connections. At the listener limit a 65th client got 503, then a new client succeeded after a slot was freed.
+- `tests/parity.sh` compared 64 fixture screenshots in two languages and two viewport widths against the reference. All images, controls, links and visible text matched. Sixteen browser titles differ only in the project name. Chromium also exercised refresh, reconnect and history in both layouts.
 
 ## Deferred scope
 

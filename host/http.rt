@@ -1,6 +1,17 @@
 #![dialect(Rust)]
 use crate::{crypto, host::*};
 use std::io::{Read, Write};
+use std::sync::atomic::{AtomicUsize, Ordering};
+const MAX_CONNECTIONS: usize = 64;
+static ACTIVE: AtomicUsize = AtomicUsize::new(0);
+struct Permit;
+impl Drop for Permit {
+    fn drop(&mut self) { ACTIVE.fetch_sub(1,Ordering::Relaxed); }
+}
+fn permit() -> Option<Permit> {
+    if ACTIVE.fetch_add(1,Ordering::Relaxed) < MAX_CONNECTIONS { Some(Permit) }
+    else { ACTIVE.fetch_sub(1,Ordering::Relaxed); None }
+}
 pub struct Request {
     pub method: String,
     pub url: String,
@@ -77,9 +88,13 @@ pub fn write(out: &mut impl Write, mut r: Response, head: bool, bytes: Option<Ve
     r.header("Connection", "close");
     let id = crypto::token(16);
     r.header("X-Request-Id", &id);
+    let cause = match r.status {
+        400 => "invalid_request", 401|403 => "access", 404 => "missing", 422 => "validation",
+        503 => "capacity", 500..=599 => "internal", 400..=499 => "client", _ => "ok",
+    };
     eprintln!(
-        "{{\"event_name\":\"http.response\",\"request_id\":\"{id}\",\"status\":{}}}",
-        r.status
+        "{{\"event_name\":\"http.response\",\"request_id\":\"{id}\",\"operation\":\"{}\",\"status\":{},\"duration_ms\":{},\"cause\":\"{cause}\",\"active\":{}}}",
+        r.operation, r.status, r.elapsed_ms, ACTIVE.load(Ordering::Relaxed)
     );
     let reason = match r.status {
         200 => "OK",
@@ -93,6 +108,8 @@ pub fn write(out: &mut impl Write, mut r: Response, head: bool, bytes: Option<Ve
         406 => "Not Acceptable",
         422 => "Unprocessable Content",
         500 => "Internal Server Error",
+        501 => "Not Implemented",
+        503 => "Service Unavailable",
         _ => "",
     };
     let mut msg = format!("HTTP/1.1 {} {reason}\r\n", r.status);
@@ -106,6 +123,7 @@ pub fn write(out: &mut impl Write, mut r: Response, head: bool, bytes: Option<Ve
     let _ = out.flush();
 }
 pub fn respond(req: Request, out: &mut impl Write) {
+    let start=std::time::Instant::now();
     let head = req.method == "HEAD";
     let path = req.url.split('?').next().unwrap();
     if head || req.method == "GET" {
@@ -156,6 +174,8 @@ pub fn respond(req: Request, out: &mut impl Write) {
     if !head && req.method == "GET" {
         crate::live::capture(&req, &mut r);
     }
+    if path=="/mcp" { r.operation="mcp"; }
+    r.elapsed_ms=start.elapsed().as_millis();
     write(out, r, head, None);
 }
 pub fn main() {
@@ -167,19 +187,33 @@ pub fn main() {
             Err(n) => write(&mut out, Response::new(n), false, None),
         }
     } else if mode == "--serve" {
-        let port = std::env::args()
-            .nth(2)
-            .unwrap_or_else(|| "8000".to_string())
-            .parse::<u16>()
-            .unwrap();
-        let listener =
-            std::net::TcpListener::bind(std::net::SocketAddr::from(([127, 0, 0, 1], port)))
-                .unwrap();
+        let requested=std::env::args().nth(2).unwrap_or_else(|| "auto".to_string());
+        let bind = |port:u16| std::net::TcpListener::bind(std::net::SocketAddr::from(([127,0,0,1],port)));
+        let listener = if requested=="auto" {
+            bind(8000).or_else(|_| bind(0))
+        } else {
+            bind(requested.parse::<u16>().expect("invalid port"))
+        };
+        let listener=listener.unwrap_or_else(|_| {
+            eprintln!("Cannot listen on 127.0.0.1:{requested}");
+            std::process::exit(1)
+        });
+        let port=listener.local_addr().unwrap().port();
+        if let Some(ready)=std::env::args().nth(3) {
+            std::fs::write(ready, format!("{port}\n")).unwrap();
+        }
+        println!("RWF http://127.0.0.1:{port}");
         loop {
             let Ok((mut stream, _)) = listener.accept() else {
                 continue;
             };
+            let Some(slot)=permit() else {
+                let _=stream.set_write_timeout(Some(std::time::Duration::from_millis(100)));
+                write(&mut stream, Response::new(503), false, None);
+                continue;
+            };
             std::thread::spawn_detached(move || {
+                let _permit=slot;
                 let timeout = Some(std::time::Duration::from_secs(30));
                 if stream.set_read_timeout(timeout).is_err()
                     || stream.set_write_timeout(timeout).is_err()

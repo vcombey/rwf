@@ -64,7 +64,7 @@ fn security(c: &Contract, op: &Value) -> String {
     .to_string()
 }
 
-pub fn discover(c: &Contract, sources: &Value) -> Vec<Route> {
+pub fn discover(c: &Contract, sources: &Value, sync:bool) -> Vec<Route> {
     let mut routes = Vec::new();
     for (path, methods) in c.document.at("paths").entries() {
         let mut folder = "routes".to_string();
@@ -101,10 +101,14 @@ pub fn discover(c: &Contract, sources: &Value) -> Vec<Route> {
             let name = checked(op.s("operationId")).to_string();
             assert!(!routes.iter().any(|r: &Route| r.name == name));
             let file = format!("{folder}/{method}.rt");
+            for other in &routes {
+                assert!(other.file!=file,"route collision in {file} for {} and {path}",other.path);
+                assert!(title(&other.name)!=title(&name),"generated response collision between {} and {name}",other.name);
+            }
             let src = sources
                 .at(&file)
                 .text()
-                .unwrap_or_else(|_| panic!("missing {file}"));
+                .unwrap_or_else(|_| if sync { "pub fn action() {}" } else { panic!("missing {file}") });
             let functions = source::functions(src);
             let args = functions.get("action").unwrap_or_else(|| panic!("{file}: missing pub fn action"));
             let mut views = Vec::new();
@@ -183,6 +187,48 @@ pub fn discover(c: &Contract, sources: &Value) -> Vec<Route> {
         }
     }
     routes
+}
+
+fn preview(c:&Contract,r:&Route,routes:&[Route])->(bool,bool,bool) {
+    let res=r.op.at("responses");
+    let view=format!("{}View",title(&r.name));
+    let ok = c.resolve(res.at("200"));
+    let err = c.resolve(res.at("422"));
+    let live_html = ok.at("content").has("text/html")
+        && err.at("content").has("text/html")
+        && routes.iter().any(|page|page.views.contains(&view));
+    let live_json = ok.at("content").has("application/json")
+        && err.at("content").has("application/json")
+        && c.resolve(ok.at("content").at("application/json").at("schema"))
+            .at("properties")
+            .has("valid");
+    let preview = r.method == "POST" && c.resolve(&r.body).has("properties") && (live_html || live_json);
+    (preview,live_html,live_json)
+}
+
+pub fn missing(c:&Contract,routes:&[Route],src:&Value) -> Value {
+    let mut files=Value::map();
+    for r in routes {
+        if src.has(&r.file) { continue; }
+        let name=title(&r.name);
+        let context=match r.access.as_str() {
+            "signed"=>"user: SignedIn", "visitor"=>"visitor: Visitor", _ if r.session=>"ctx: Context", _=>"config: Config"
+        };
+        let mut args=vec![context.to_string()];
+        for p in &r.params {
+            if p.kind=="header" {continue;}
+            let ty=if p.required {p.ty.clone()} else {format!("Option<{}>",p.ty)};
+            args.push(format!("_{}: {ty}",p.name));
+        }
+        if r.params.iter().any(|p|p.kind=="header"){args.push(format!("headers: {name}Headers"));}
+        if !r.media.is_empty() {args.push(format!("input: {}",c.ty(&r.body)));}
+        let preview = preview(c,r,routes).0;
+        let (generic,_,_,bound)=response(c,r,preview,&mut String::new());
+        let variable=if generic {"<F>"} else {""};
+        let action=format!("#![dialect(Rust)]\nuse crate::rwf::*;\nuse crate::generated::*;\n\npub fn action{bound}({}) -> Action<{name}Response{variable}> {{\n    Err(Failure::Unimplemented)\n}}\n",args.join(", "));
+        files.put(&r.file,Value::Text(action));
+    }
+    files
 }
 
 fn layout(file: &str, files: &Strings, initial: &str) -> String {
@@ -283,7 +329,7 @@ fn header_field(wire:&str) -> String {
     field
 }
 
-fn response(c: &Contract, r: &Route, preview: bool, out: &mut String) -> (bool, bool, bool) {
+fn response(c: &Contract, r: &Route, preview: bool, out: &mut String) -> (bool, bool, bool, String) {
     let name = format!("{}Response", title(&r.name));
     let responses = r.op.at("responses");
     let redirect = responses.has("303");
@@ -430,7 +476,7 @@ fn response(c: &Contract, r: &Route, preview: bool, out: &mut String) -> (bool, 
     }
     let g = if generic.is_empty() { "" } else { "<F>" };
     out.push_str(&format!("pub enum {name}{generic} {{ {variants} }}\nimpl{generic} {name}{g} {{fn send(self,layout:impl FnOnce(Html)->Html){{match self{{{arms}}}}}}}\n"));
-    (!generic.is_empty(), html, json)
+    (!generic.is_empty(), html, json, generic)
 }
 
 fn descriptor(c: &Contract, r: &Route, body: &Value) -> String {
@@ -559,17 +605,8 @@ pub fn emit(
             c.schema(&r.body)
         };
         let res = r.op.at("responses");
-        let ok = c.resolve(res.at("200"));
         let err = c.resolve(res.at("422"));
-        let live_html = ok.at("content").has("text/html")
-            && err.at("content").has("text/html")
-            && !pages.is_empty();
-        let live_json = ok.at("content").has("application/json")
-            && err.at("content").has("application/json")
-            && c.resolve(ok.at("content").at("application/json").at("schema"))
-                .at("properties")
-                .has("valid");
-        let preview = method == "POST" && body.has("properties") && (live_html || live_json);
+        let (preview,live_html,live_json)=preview(c,r,routes);
         assert!(
             !r.manual
                 || (!preview
@@ -627,7 +664,7 @@ pub fn emit(
             reads.push_str(&format!("let Some({arg})=crate::input::body::<{t}>(request,&ctx,{name:?},SCHEMA_{t},&[{keys}],{hook},{},&policy) else {{return;}};",r.manual));
             params.push_str(",payload");
         }
-        let (generic, html, api) = response(c, r, preview, out);
+        let (generic, html, api, _) = response(c, r, preview, out);
         let missing = if res.has("404") { 404 } else { 500 };
         let ctx = match access.as_str() {
             "signed" => "SignedIn{id:ctx.user.clone().unwrap(),context:ctx}",

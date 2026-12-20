@@ -148,7 +148,7 @@ function lex(source) {
   return tokens;
 }
 
-export async function formatRattle(source, html, sqlLayout) {
+export async function formatRattle(source, html, sqlLayout, offsets) {
   const tokens = lex(source);
   const statements = new Map();
   const at = (i) => tokens[i]?.value;
@@ -342,7 +342,7 @@ export async function formatRattle(source, html, sqlLayout) {
       if (at(i) === '{') depth++;
       const isHtml = at(i) === 'html' && at(i + 2) === '{';
       const isSql = at(i) === 'sql' && at(i + 2) === '(';
-      if (at(i + 1) === '!' && (isHtml || isSql)) {
+      if (at(i + 1) === '!' && (isHtml || isSql) && (!offsets || offsets.includes(token.start))) {
         const close = tokens[i + 2].next - 1;
         try {
           result +=
@@ -353,7 +353,8 @@ export async function formatRattle(source, html, sqlLayout) {
               : '!(' + (await sql(i + 3, close, indent)) + ')');
         } catch (error) {
           throw Error(
-            'line ' + source.slice(0, token.start).split('\n').length + ': ' + error.message,
+            'line ' + source.slice(0, token.start).split('\n').length +
+            ', column ' + (Array.from(source.slice(0, token.start).split('\n').pop()).length + 1) + ': ' + error.message,
           );
         }
         i = close;
@@ -379,11 +380,11 @@ export async function formatRattle(source, html, sqlLayout) {
   return output;
 }
 
-globalThis.formatFiles = async files => {
+globalThis.formatFiles = async (files, offsets = []) => {
   const changes = []
   for (const [index, source] of files.entries()) {
     try {
-      const result = await formatRattle(source, html, sqlLayout)
+      const result = await formatRattle(source, html, sqlLayout, offsets[index])
       if (result !== source) changes.push({index, result})
     } catch (e) {
       return {index, error:e.message}

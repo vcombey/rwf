@@ -4,7 +4,7 @@ use std::fmt::Write;
 use crate::generated::SessionUser;
 use crate::wire::{Parameter,frame};
 
-pub enum Failure { Missing, Database, Invalid(String, String), Field(String, String, String) }
+pub enum Failure { Unimplemented, Missing, Database, Invalid(String, String), Field(String, String, String) }
 pub type Task<T> = Result<T, Failure>;
 pub type Action<R> = Task<R>;
 
@@ -163,6 +163,7 @@ pub(crate) fn redirect(r: Redirect) {
 }
 pub fn failure(error: Failure, missing: u32) {
     match error {
+        Failure::Unimplemented => reply(501,"empty",String::new()),
         Failure::Missing => reply(missing, "error", String::new()),
         Failure::Database => reply(500, "error", String::new()),
         Failure::Field(..) | Failure::Invalid(..) => reply(500, "error", String::new()),

@@ -101,8 +101,8 @@
             ],
             "file": "examples/journal/refresh.rt",
             "lines": [
-              19,
-              27
+              20,
+              28
             ],
             "detail": [
               "The other tab updates automatically. Open a different article and repeat the test. Its comment list stays unchanged.",
@@ -116,8 +116,8 @@
             "Une relation manquante indique une migration absente ou appliquée sur une autre base."
           ],
           [
-            "If changes appear only on reload, check <code>refresh.sql</code> and the WebSocket connection.",
-            "Si les changements ne sont visibles qu’après rechargement, vérifiez <code>refresh.sql</code> et la connexion WebSocket."
+            "If changes appear only on reload, check <code>refresh.json</code> and the WebSocket connection.",
+            "Si les changements ne sont visibles qu’après rechargement, vérifiez <code>refresh.json</code> et la connexion WebSocket."
           ]
         ]
       },
@@ -237,7 +237,7 @@
             "file": "starter/openapi.yaml",
             "lines": [
               30,
-              42
+              40
             ],
             "detail": [
               "The JSON response references Greeting. All named schemas are checked, including those without a route.",
@@ -389,7 +389,7 @@
             "file": "examples/journal/model/account.rt",
             "lines": [
               1,
-              17
+              22
             ],
             "detail": [
               "Journal checks conflicts against PostgreSQL. The unique constraint remains authoritative when two requests arrive together.",
@@ -560,7 +560,7 @@
         ],
         "file": "examples/journal/refresh.rt",
         "lines": [
-          19,
+          20,
           28
         ],
         "detail": [
@@ -569,8 +569,8 @@
         ],
         "tips": [
           [
-            "Run <code>rwf install-refresh</code> to install the framework functions and the application's subscription keys in one transaction.",
-            "Lancez <code>rwf install-refresh</code> pour installer les fonctions du framework et les clés d’abonnement de l’application dans une même transaction."
+            "Declare keys in <code>refresh.json</code> to generate typed subscriptions and SQL. Run <code>rwf install-refresh</code> to install the framework functions and the application's subscription keys in one transaction.",
+            "Déclarez les clés dans <code>refresh.json</code> pour générer les abonnements typés et le SQL. Lancez <code>rwf install-refresh</code> pour installer les fonctions du framework et les clés d’abonnement de l’application dans une même transaction."
           ],
           [
             "Commit the transaction before checking the other tab. PostgreSQL delivers notifications on commit.",
@@ -624,8 +624,8 @@
         ],
         "file": "examples/journal/routes/layout.rt",
         "lines": [
-          14,
-          22
+          5,
+          16
         ],
         "detail": [
           "A build copies the application assets and downloads pinned browser packages into static. Keep that directory alongside the executable and openapi.json.",
@@ -809,8 +809,8 @@
         ],
         "sample": "bash tests/cli.sh\nbash tests/formatting.sh\n./rwf fmt --check examples/journal starter\n./rwf check --app examples/journal",
         "detail": [
-          "The launcher test simulates compiler success and failure. Only the last command invokes the full compiler on Journal. Run it against an isolated database with the schema installed.",
-          "Le test du lanceur simule les succès et échecs de compilation. Seule la dernière commande lance la vérification complète de Journal. Exécutez-la avec le schéma installé sur une base isolée."
+          "The launcher test simulates compiler success and failure. The last command verifies the full application. Run it against an isolated database with the schema installed.",
+          "Le test du lanceur simule les succès et échecs de compilation. La dernière commande vérifie toute l’application. Exécutez-la avec le schéma installé sur une base isolée."
         ],
         "steps": [
           {
@@ -819,10 +819,10 @@
               "Prove the response policy",
               "Prouver la règle de réponse"
             ],
-            "file": "examples/verified-delete/src/policy.rt",
+            "file": "examples/journal/specs/policy.rt",
             "detail": [
-              "The postcondition relates the status to a specification for every supplied count. It says nothing about which rows PostgreSQL actually deleted.",
-              "La postcondition relie le statut à la spécification pour tout nombre fourni. Elle ne dit rien des lignes réellement supprimées par PostgreSQL."
+              "Run <code>bash tests/policies.sh</code> to check draft length, update and deletion decisions for every input. It then changes each specification and requires verification to fail. Database effects are tested separately.",
+              "Lancez <code>bash tests/policies.sh</code> pour vérifier les décisions sur la longueur du brouillon, la mise à jour et la suppression pour toute entrée. Le test modifie ensuite chaque spécification et exige un échec. Les effets en base sont testés séparément."
             ]
           }
         ],

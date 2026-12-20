@@ -1,0 +1,67 @@
+#![dialect(Rust)]
+
+// Compile both ends of each invalidation key from one checked declaration.
+use crate::*;
+
+pub fn emit(c:&Contract, schema:&Value, out:&mut String) {
+    if schema.entries().is_empty() { return; }
+    let mut tables=Vec::new();
+    let mut sql=String::from("CREATE OR REPLACE FUNCTION rwf_changes() RETURNS trigger LANGUAGE plpgsql AS $$\nDECLARE keys text[] := '{}';\nBEGIN\n");
+    out.push_str("pub mod subscriptions { use super::*;\n");
+    for (table,rules) in schema.entries() {
+        checked(table);
+        assert!(c.attributes.values().any(|s|s.starts_with(&format!("{table}."))),"refresh.json: missing table {table}");
+        tables.push(format!("'{table}'"));
+        sql.push_str(&format!("IF TG_TABLE_NAME = '{table}' THEN\n"));
+        out.push_str(&format!("pub mod {table} {{use super::*; pub fn all(){{watch({table:?});}}\n"));
+        for (key,rule) in rules.entries() {
+            checked(key);
+            assert!(key!="all","refresh.json: reserved key {table}.{key}");
+            let column = |field:&str| {
+                checked(field);
+                let origin=format!("{table}.{field}");
+                assert!(c.attributes.values().any(|s|*s==origin),"refresh.json: unknown column {origin}");
+                origin
+            };
+            let mut params=Vec::new();
+            let argument = if rule.yes("existing") {
+                sql.push_str(&format!("IF TG_OP <> 'INSERT' THEN keys:=array_append(keys,'{key}:'); END IF;\n"));
+                "\"\"".to_string()
+            } else if rule.has("changed") {
+                let col=rule.s("changed");
+                column(col);
+                sql.push_str(&format!("IF OLD.\"{col}\" IS DISTINCT FROM NEW.\"{col}\" THEN keys:=array_append(keys,'{key}:'); END IF;\n"));
+                "\"\"".to_string()
+            } else if rule.has("each") {
+                let col=rule.s("each");
+                let origin=column(col);
+                assert!(c.db.entries().iter().any(|(_,v)|v.s("origin")==origin && v.s("type")=="array"), "refresh.json: expected text[] for {origin}");
+                params.push("item:&str".to_string());
+                sql.push_str(&format!("IF coalesce(pg_column_size(OLD.\"{col}\"),0)+coalesce(pg_column_size(NEW.\"{col}\"),0)>7800 THEN PERFORM rwf_notify(TG_TABLE_NAME); RETURN NULL; END IF;
+keys:=keys || ARRAY(SELECT DISTINCT '{key}:' || v FROM unnest(OLD.\"{col}\" || NEW.\"{col}\") AS v WHERE v IS NOT NULL);\n"));
+                "item".to_string()
+            } else {
+                let fields=if let Ok(v)=rule.text(){vec![v]} else {rule.items().iter().map(|v|v.text().expect("refresh.json: expected a column name")).collect()};
+                assert!(!fields.is_empty(),"refresh.json: invalid key {table}.{key}");
+                let mut parts=Vec::new();
+                for (i,f) in fields.iter().enumerate() {
+                    let origin=column(f);
+                    let t=c.domains.get(&origin).unwrap_or_else(||panic!("refresh.json: missing domain {origin}"));
+                    params.push(format!("v{i}:&{t}"));
+                    parts.push(format!("v{i}.to_string()"));
+                }
+                for record in ["OLD","NEW"] {
+                    let expr=fields.iter().map(|f|format!("{record}.\"{f}\"::text")).collect::<Vec<_>>().join(" || '/' || ");
+                    sql.push_str(&format!("keys:=array_append(keys,'{key}:' || {expr});\n"));
+                }
+                format!("&[{}].join(\"/\")",parts.join(","))
+            };
+            out.push_str(&format!("pub fn {key}({}) {{watch_key({table:?},{key:?},{argument});}}\n",params.join(",")));
+        }
+        sql.push_str("END IF;\n");
+        out.push_str("}\n");
+    }
+    out.push_str("}\n");
+    sql.push_str(&format!("PERFORM rwf_notify(TG_TABLE_NAME,keys); RETURN NULL;\nEND $$;\nSELECT rwf_watch('rwf_changes',{});\n",tables.join(",")));
+    write("refresh.sql",&sql);
+}

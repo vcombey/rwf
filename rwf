@@ -7,14 +7,15 @@ while [[ -L $launcher ]]; do
 done
 root=$(cd "$(dirname "$launcher")" && pwd -P)
 fail() { echo "$*" >&2; exit 1; }
-usage='rwf new|generate|build --out DIR | check | dev [--port PORT] | install-refresh | fmt [--check] [paths...]  [--app DIR]'
+usage='rwf new|generate|build --out DIR | check | sync | db check | dev [--port PORT] | install-refresh | fmt [--check] [paths...]  [--app DIR]'
 mode=${1:-help}
 case $mode in
     help|-h|--help) echo "$usage"; exit ;;
-    new|generate|build|check|dev|install-refresh|fmt|format) shift ;;
+    db) [[ ${2:-} == check ]] || fail "$usage"; mode=db-check; shift 2 ;;
+    new|generate|build|check|sync|dev|install-refresh|fmt|format) shift ;;
     *) fail "$usage" ;;
 esac
-app= out= port=8000
+app= out= port=auto
 paths=()
 while (( $# )); do
     case $1 in
@@ -42,6 +43,7 @@ if [[ $mode == fmt || $mode == format ]]; then
     exec bash "$root/tools/format.sh" "$app" ${paths[@]+"${paths[@]}"}
 fi
 (( ${#paths[@]} == 0 )) || fail "$usage"
+if [[ $mode == db-check ]]; then exec bash "$root/tools/db-check.sh" "$app"; fi
 contract=$app
 case $mode in
     new|build|generate)
@@ -75,12 +77,20 @@ export PGDATABASE=${PGDATABASE-$PGUSER}
 valid_port() { [[ $1 =~ ^[0-9]{1,5}$ ]] && (( 10#$1 >= 1 && 10#$1 <= 65535 )); }
 valid_port "$PGPORT" || fail 'Invalid database port'
 if [[ $mode == install-refresh ]]; then
-    [[ -f "$app/refresh.sql" ]] || fail "No refresh.sql in $app"
+    if [[ -f $app/refresh.json ]]; then
+        [[ ! -f $app/refresh.sql ]] || fail 'Choose refresh.json or custom refresh.sql'
+        tmp=$(mktemp -d "${TMPDIR:-/tmp}/rwf-keys-XXXXXXXX")
+        trap 'rm -r "$tmp"' EXIT
+        "$root/rwf" generate --app "$app" --out "$tmp/generated"
+        psql -X -v ON_ERROR_STOP=1 -1 -f "$root/src/refresh.sql" -f "$tmp/generated/refresh.sql"
+        exit
+    fi
+    [[ -f "$app/refresh.sql" ]] || fail "No refresh.sql or refresh.json in $app"
     exec psql -X -v ON_ERROR_STOP=1 -1 -f "$root/src/refresh.sql" -f "$app/refresh.sql"
 fi
 [[ -n ${RATTLE_ROOT:-} ]] || fail 'Set RATTLE_ROOT to the Rattle Bazel workspace on Linux x86-64'
 build() { bash "$root/tools/build.sh" "$mode" "$app" "$contract" "$1"; }
-if [[ $mode == check ]]; then build ''; exit; fi
+if [[ $mode == check || $mode == sync ]]; then build ''; exit; fi
 if [[ $mode != dev ]]; then
     tmp=$(mktemp -d "$(dirname "$out")/.rwf-XXXXXXXX")
     trap 'rm -r "$tmp"' EXIT
@@ -90,10 +100,12 @@ if [[ $mode != dev ]]; then
     exit
 fi
 
-valid_port "$port" || fail 'Invalid port'
+[[ $port == auto ]] || valid_port "$port" || fail 'Invalid port'
 snapshot() {
     (
-        find "$app" "$root"/{src,host,compiler,native} -name '*.rt' -type f -print
+        find "$app" -type d \( -name .git -o -name .rwf -o -name build -o -name vendor \) -prune -o -type f \( -name '*.rt' -o -name '*.antt' -o -name '*.sql' -o -path "$app/static/*" \) -print
+        find "$root"/{src,host,compiler,native,browser,tools} -type f -print
+        if [[ -f $contract/refresh.json ]]; then echo "$contract/refresh.json"; fi
         printf '%s\n' "$root/host/modules.txt" "$contract/openapi.yaml"
         if [[ -f $contract/messages.mf2.json ]]; then echo "$contract/messages.mf2.json"; fi
     ) | LC_ALL=C sort | while IFS= read -r path; do
@@ -122,9 +134,16 @@ while :; do
                 stop
                 if [[ -d $tmp/current ]]; then rm -r "$tmp/current"; fi
                 mv "$tmp/next" "$tmp/current"
-                (cd "$tmp/current" && exec ./app --serve "$port") &
+                (cd "$tmp/current" && exec ./app --serve "$port" .port) &
                 active=$!
-                echo "RWF http://127.0.0.1:$port"
+                for ((attempt=0; attempt<200; attempt++)); do
+                    if [[ -s $tmp/current/.port ]]; then break; fi
+                    kill -0 "$active" 2>/dev/null || fail "Cannot start verified application on $port"
+                    sleep 0.05
+                done
+                [[ -s $tmp/current/.port ]] || fail 'Timed out waiting for a listening socket'
+                port=$(cat "$tmp/current/.port")
+                valid_port "$port" || fail 'Invalid application port'
             fi
         elif [[ -z $active ]]; then exit 1
         fi

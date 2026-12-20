@@ -29,8 +29,13 @@ reject '.components.securitySchemes.Session.name="wrong_cookie"' 'invalid sessio
 reject '.components.schemas.Missing={"$ref":"#/components/schemas/Absent"}' 'unresolved JSON pointer'
 reject '.components.schemas.Loop={"$ref":"#/components/schemas/Loop"}' 'cyclic OpenAPI reference'
 reject '.components.schemas.Pattern={type:"string",pattern:"(?=unsupported)"}' 'unsupported pattern'
-reject '.["routes/article/_slug/get.rt"] |= sub("a[.]title AS";"a.missing_column AS")' 'routes/article/_slug/get.rt:' source.json
+reject '.["routes/article/_slug/get.rt"] |= sub("a[.]title AS";"a.missing_column AS")' 'routes/article/_slug/get.rt:15:13: sql!' source.json
 reject '.["routes/articles/post.rt"] |= sub("RETURNING slug";"RETURNING title AS slug")' 'wrong origin' source.json
+reject '.articles.author="missing_id"' 'refresh.json: unknown column articles.missing_id' refresh.input.json
+reject '.locales.fr.too_short |= sub("minimum";"other")' 'too_short: inconsistent arguments' messages.input.json
+reject '.locales.en.settings=".unknown"' 'settings: unsupported message' messages.input.json
+reject '.components.schemas.ArticleId={type:"object",properties:{}}' 'components/schemas/ArticleId collides with articles.id'
+reject '.paths["/"].get.operationId="Feed"' 'generated response collision between'
 echo 'PASS native OpenAPI and TypedSQL rejections'
 "$generator"
 bash "$root/tools/assets.sh" "$PWD/static" "$journal"
@@ -79,6 +84,27 @@ echo '{"paths":{}}' >"$tmp/api/openapi.json"
 bash "$root/tools/assets.sh" "$tmp/api/static" "$tmp/service"
 [[ -f $tmp/api/static/style.css && ! -f $tmp/api/static/htmx.min.js ]]
 echo 'PASS independent application and browser dependencies'
+cat >messages.input.json <<'EOF'
+{"default":"en","locales":{
+  "en":{"items":".input {$who :string}\n.input {$count :integer}\n.match $count\none {{{$who} has one}}\n* {{{$who} has {$count}}}"},
+  "fr":{"items":".input {$who :string}\n.input {$count :integer}\n.match $count\none {{{$who} a {$count} élément}}\n* {{{$who} a {$count} éléments}}"}
+}}
+EOF
+jq '.paths["/echo/{name}"]=.paths["/hello/{name}"] | .paths["/echo/{name}"].get.operationId="echoGreeting"' openapi.input.json >updated
+mv updated openapi.input.json
+"$generator" --sync
+bash "$root/tools/sync.sh" "$tmp/hello" missing.json
+stub="$tmp/hello/routes/echo/_name/get.rt"
+grep -Fq 'action<F:Format<Greeting>>' "$stub"
+echo '// preserved edit' >>"$stub"
+cp "$stub" original-stub
+bash "$root/tools/sync.sh" "$tmp/hello" missing.json
+cmp "$stub" original-stub
+jq --rawfile stub "$stub" '.["routes/echo/_name/get.rt"]=$stub' source.json >updated
+mv updated source.json
+"$generator" --sync
+jq -e '. == {}' missing.json >/dev/null
+echo 'PASS typed route synchronization and idempotence'
 source "$tests/contracts.sh"
 jq '.components.schemas.Edit = {
     type:"object", required:["id","bio"], additionalProperties:false,

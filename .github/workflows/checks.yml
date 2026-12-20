@@ -11,6 +11,8 @@ jobs:
           persist-credentials: false
       - name: Check launcher and project discovery
         run: bash tests/cli.sh
+      - name: Test migrations and fixtures on a private socket
+        run: bash tests/db.sh
       - name: Test the formatter
         env:
           CHROMIUM: /usr/bin/google-chrome
@@ -22,3 +24,18 @@ jobs:
         run: |
           bash site/build.sh
           bash site/check.sh
+  journal-policies:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify the three Journal policies and reject three false specifications
+        run: |
+          docker run --rm --platform linux/amd64 --entrypoint /bin/bash \
+            -v "$PWD:/repo:ro" -w /opt/rattle/rattle \
+            ghcr.io/ngomes82/rattle-toolchain@sha256:501c5389f850cc1356c63205587d2d76e04bedc8c134a5a1dbdc0458b72d5972 \
+            -ec 'sha256sum -c ../binaries.sha256
+                 export RATTLE_ROOT=$PWD
+                 bash /repo/tests/policies.sh --jobs=3'

@@ -10,13 +10,14 @@ Follow the [toolchain instructions](https://github.com/vcombey/rwf#start-a-proje
 
 ```sh
 export PGHOST=127.0.0.1 PGPORT=5432 PGUSER=journal PGDATABASE=journal
+rwf db check
 psql -X -v ON_ERROR_STOP=1 -1 \
   -f Migrations/000_journal_schema.sql -f Fixtures.sql
 rwf install-refresh
 rwf dev --port 8000
 ```
 
-Open http://127.0.0.1:8000 and sign in with the public fixture `camille@example.test` and its demo password `journal-demo`. Publish an article and open it in two tabs. Posting a comment in one tab refreshes the other. The [subscription keys](refresh.rt) determine which changes matter to each view.
+Open http://127.0.0.1:8000 and sign in with the public fixture `camille@example.test` and its demo password `journal-demo`. Publish an article and open it in two tabs. Posting a comment in one tab refreshes the other. The [key declarations](refresh.json) generate SQL and typed subscriptions. The [subscription rules](refresh.rt) determine which changes matter to each view.
 
 [OpenAPI](openapi.yaml) describes the HTTP surface. Explore the [article page](routes/article/_slug/get.rt), [comment action](routes/article/_slug/comments/post.rt) and [MCP tool selection](mcp.rt). The stylesheet in `static/` is precompiled.
 
@@ -24,6 +25,7 @@ Open http://127.0.0.1:8000 and sign in with the public fixture `camille@example.
 
 Run from the repository root. These tests write to the database. Use fresh disposable databases for independent runs.
 
+- `bash tests/policies.sh` verifies the [three decision functions](specs/policy.rt) against their [specification](specs/Lib.antt) and rejects a change to each law. See the [proofs](proofs/Lib.antt). This check needs the Rattle workspace only.
 - `bash tests/native.sh` checks generation, HTTP responses, notifications, JSON and the starter offline. Its fast test binaries skip proofs and never serve requests.
 - `./rwf generate --app examples/journal --out ../modules` followed by `bash tests/negative.sh ../modules` exercises invalid programs and URL encoding.
 - `./rwf build --app examples/journal --out ../journal-app` followed by `(cd ../journal-app && bash ../rwf/tests/native_host.sh ./app)` replays HTTP against the verified executable when the checkout is named `rwf`.
