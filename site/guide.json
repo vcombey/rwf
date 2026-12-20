@@ -219,8 +219,8 @@
         ],
         "file": "starter/openapi.yaml",
         "lines": [
-          13,
-          29
+          15,
+          32
         ],
         "detail": [
           "RWF resolves this operation to <code>routes/hello/_name/get.rt</code>. The path parameter becomes the second argument of the action. <code>url!(/hello/{name})</code> encodes one segment when generating the link.",
@@ -686,7 +686,7 @@
         "file": "examples/journal/routes/article/_slug/get.rt",
         "lines": [
           6,
-          26
+          27
         ],
         "detail": [
           "EXISTS answers whether the viewer follows this author or has saved the article. A separate count gives the total, independent of the viewer.",
@@ -742,7 +742,7 @@
         "file": "examples/journal/components.rt",
         "lines": [
           320,
-          334
+          333
         ],
         "detail": [
           "The eleventh result determines whether to display a next link. Each pair of URLs targets the page and its feed fragment with the same filters.",

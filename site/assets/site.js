@@ -32,7 +32,16 @@ function highlight(el, source) {
     token.className = text.startsWith('//') ? 'muted' : text.startsWith('"') ? 'str'
       : text.endsWith('!') || parts[i+1]?.startsWith('(') ? 'func'
       : /^[A-Z][a-z]/.test(text) ? 'ty' : 'kw'
-    token.textContent = text
+    if (token.className === 'str' && /^"\s*(SELECT|INSERT|DELETE|UPDATE|WITH)\b/.test(text)) {
+      const words = text.split(/(\b(?:SELECT|INSERT INTO|DELETE FROM|FROM|WHERE|UPDATE|RETURNING|LIMIT|OFFSET|AND|AS|ORDER BY|OR|EXISTS|JOIN|ON|SET|VALUES)\b|\$\d+)/g)
+      words.forEach((word, j) => {
+        if (j % 2 === 0) return token.append(word)
+        const part = document.createElement('span')
+        part.className = word.startsWith('$') ? 'ty' : 'kw'
+        part.textContent = word
+        token.append(part)
+      })
+    } else token.textContent = text
     el.append(token)
   })
 }
@@ -49,8 +58,13 @@ async function search() {
     const q = fold(input.value.trim())
     results.replaceChildren()
     if (!q && !scene && !location.pathname.includes('/recherche/')) return
-    for (const item of items) {
-      if (!fold(item.title+' '+item.intro+' '+item.slug).includes(q)) continue
+    const matches = items.map(item => {
+      const title = fold(item.title)
+      const score = item.slug.startsWith(q) || title.startsWith(q) ? 0 : title.includes(q) ? 1
+        : item.slug.includes(q) ? 2 : fold(item.intro).includes(q) ? 3 : 4
+      return {item, score}
+    }).filter(m => m.score < 4).sort((a,b) => a.score - b.score)
+    for (const {item} of matches) {
       const link = document.createElement('a')
       link.href = locale + 'chapitres/' + item.slug + '/'
       link.textContent = item.title
@@ -130,11 +144,26 @@ function explorer(files) {
     highlight($('#source'), files[path])
     $('#source').parentElement.scrollTo(0,0)
     tree.replaceChildren()
+    let directory
     for (const file of paths) {
       if (!file.toLowerCase().includes(filter.value.toLowerCase())) continue
       const item = document.createElement('a')
       item.href = '#'+file
-      item.textContent = file
+      const split = file.lastIndexOf('/')
+      const parent = file.slice(0, split)
+      if (parent !== directory) {
+        const heading = document.createElement('div')
+        heading.className = 'folder'
+        for (const segment of parent.split('/')) {
+          if (heading.childElementCount) heading.append('/', document.createElement('wbr'))
+          heading.append(Object.assign(document.createElement('span'), {textContent:segment}))
+        }
+        tree.append(heading)
+        directory = parent
+      }
+      item.textContent = file.slice(split + 1)
+      item.title = file
+      item.setAttribute('aria-label', file)
       if (file === path) item.setAttribute('aria-current','page')
       tree.append(item)
     }
