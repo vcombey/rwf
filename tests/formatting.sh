@@ -4,6 +4,7 @@ root=$(cd "$(dirname "$0")/.." && pwd -P)
 cli=$root/rwf
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/rwf-format-XXXXXXXX")
 trap 'rm -r "$tmp"' EXIT
+trap 'echo "Formatter test failed at line $LINENO" >&2; cat "$tmp/out" "$tmp/err" >&2' ERR
 cd "$tmp"
 shared=$tmp/rwf
 ln -s "$cli" "$shared"

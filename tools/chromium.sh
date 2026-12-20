@@ -3,7 +3,7 @@
 chrome_start() {
     local bin=${CHROMIUM:-} candidate
     if [[ -z $bin ]]; then
-        for candidate in chromium chromium-browser google-chrome chrome-headless-shell '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'; do
+        for candidate in google-chrome chromium chromium-browser chrome-headless-shell '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'; do
             if command -v "$candidate" >/dev/null; then bin=$candidate; break; fi
         done
     fi

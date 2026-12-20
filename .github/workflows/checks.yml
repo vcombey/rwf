@@ -12,6 +12,8 @@ jobs:
       - name: Check launcher and project discovery
         run: bash tests/cli.sh
       - name: Test the formatter
+        env:
+          CHROMIUM: /usr/bin/google-chrome
         run: |
           bash tests/formatting.sh
           ./rwf fmt --check examples/journal starter
