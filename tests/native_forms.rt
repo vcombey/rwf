@@ -10,14 +10,19 @@ pub fn test() {
     }
     headers.insert("referer".to_string(), "http://localhost:8000/team/new?tab=two".to_string());
     assert_eq!(selected(&headers, &pages).unwrap(), "/team/new");
-    for form in [
-        r#"<form class="some class" action="/register" method="POST"></form>"#,
-        r#"<form method="post" id="new" action="/register"></form>"#,
-    ] {
-        let rendered = decorate(form, "nonce");
-        assert!(rendered.contains("data-rwf-fields"));
-        assert!(rendered.contains("value=\"nonce\""));
-    }
+    let forms = html! {
+        <form class="some class" action={url!(/register)} method="POST">
+            <input name="username" />
+        </form>
+        <form method="post" id="new" action={url!(/login)}>
+            <input name="email" />
+        </form>
+    }.into_string();
+    assert_eq!(forms.matches("data-rwf-fields").count(),2);
+    assert_eq!(forms.matches(" required=").count(),2);
+    let rendered = decorate(&forms, "nonce");
+    assert_eq!(rendered.matches("value=\"nonce\"").count(),2);
+    assert_eq!(rendered.matches("data-rwf-fields").count(),2);
     for bad in [
         r#"<form data-method="post" action="/register"></form>"#,
         r#"<form action="//example.test" method="post"></form>"#,

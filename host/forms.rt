@@ -118,6 +118,28 @@ fn selected(h:&Map, candidates:&[String]) -> Option<String> {
     }
     None
 }
+// Called by html! as it closes a form. Only this node and its own fields
+// participate. Session rotation and CSRF injection require the final document.
+pub(crate) fn bind(html: &mut String, start: usize) {
+    let Some((tag,content)) = html[start..].split_once('>') else { return; };
+    let Some(url) = target(tag) else { return; };
+    if !local_post(url) { return; }
+    let Some(route) = crate::generated::routes().into_iter()
+        .find(|r| r.method == "POST" && matches(url,r.path)) else { return; };
+    if route.schema == "null" { return; }
+    let mut body = content.to_string();
+    let attrs = rule(&parse(route.schema).unwrap(), &mut body);
+    let end = start + tag.len();
+    html.truncate(end);
+    html.push_str(&attrs);
+    html.push('>');
+    html.push_str(&body);
+}
+
+fn local_post(url: &str) -> bool {
+    url.starts_with('/') && !url.starts_with("//") && !url.contains('\\') && !url.contains('&')
+}
+
 pub fn decorate(s: &str, csrf: &str) -> String {
     let mut html = String::new();
     let mut rest = s;
@@ -140,27 +162,14 @@ pub fn decorate(s: &str, csrf: &str) -> String {
             rest = next;
             continue;
         };
-        let mut body = content.to_string();
         html.push_str(tag);
-        let local = target.starts_with('/')
-            && !target.starts_with("//")
-            && !target.contains('\\')
-            && !target.contains('&');
-        if local {
-            for r in crate::generated::routes() {
-                if r.method == "POST" && matches(target, r.path) && r.schema != "null" {
-                    html.push_str(&rule(&parse(r.schema).unwrap(), &mut body));
-                    break;
-                }
-            }
-        }
         html.push('>');
-        if local && protect {
+        if local_post(target) && protect {
             html.push_str(&format!(
                 "<input type=\"hidden\" name=\"_csrf\" value=\"{csrf}\">"
             ));
         }
-        html.push_str(&body);
+        html.push_str(content);
         html.push_str("</form>");
         rest = next;
     }
