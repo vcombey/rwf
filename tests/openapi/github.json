@@ -1,0 +1,1024 @@
+{
+  "components": {
+    "headers": {
+      "x-rate-limit-limit": {
+        "schema": {
+          "type": "integer"
+        }
+      },
+      "x-rate-limit-remaining": {
+        "schema": {
+          "type": "integer"
+        }
+      },
+      "x-rate-limit-reset": {
+        "schema": {
+          "format": "timestamp",
+          "type": "integer"
+        }
+      }
+    },
+    "parameters": {
+      "asset-id": {
+        "in": "path",
+        "name": "asset_id",
+        "required": true,
+        "schema": {
+          "type": "integer"
+        }
+      },
+      "owner": {
+        "in": "path",
+        "name": "owner",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "page": {
+        "in": "query",
+        "name": "page",
+        "schema": {
+          "default": 1,
+          "type": "integer"
+        }
+      },
+      "per-page": {
+        "in": "query",
+        "name": "per_page",
+        "schema": {
+          "default": 30,
+          "type": "integer"
+        }
+      },
+      "pull-number": {
+        "in": "path",
+        "name": "pull_number",
+        "required": true,
+        "schema": {
+          "type": "integer"
+        }
+      },
+      "repo": {
+        "in": "path",
+        "name": "repo",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "since-user": {
+        "in": "query",
+        "name": "since",
+        "required": false,
+        "schema": {
+          "type": "integer"
+        }
+      }
+    },
+    "responses": {
+      "forbidden": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/basic-error"
+            }
+          }
+        },
+        "description": "Response"
+      },
+      "found": {
+        "description": "Response"
+      },
+      "not_found": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/basic-error"
+            }
+          }
+        },
+        "description": "Response"
+      },
+      "not_modified": {
+        "description": "Response"
+      },
+      "requires_authentication": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/basic-error"
+            }
+          }
+        },
+        "description": "Response"
+      }
+    },
+    "schemas": {
+      "basic-error": {
+        "properties": {
+          "documentation_url": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "copilot-code-review-request": {
+        "properties": {
+          "node_id": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "PENDING"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "node_id",
+          "state"
+        ],
+        "type": "object"
+      },
+      "copilot-code-review-request-denied": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/basic-error"
+          },
+          {
+            "properties": {
+              "failure_reason": {
+                "enum": [
+                  "ACTOR_INELIGIBLE",
+                  "REPOSITORY_INELIGIBLE",
+                  "APP_NOT_INSTALLED",
+                  "NO_QUOTA_REMAINING",
+                  "LICENSED_ORGANIZATION_UNAVAILABLE",
+                  "INVALID_REVIEW_EFFORT",
+                  "REQUEST_FAILED",
+                  "REQUEST_CONFLICT",
+                  "REVIEWER_UNAVAILABLE",
+                  "REQUEST_UNAVAILABLE",
+                  "ACTOR_FLAGGED",
+                  "RATE_LIMITED"
+                ],
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        ]
+      },
+      "empty-object": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "gitignore-template": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "source"
+        ],
+        "type": "object"
+      },
+      "license": {
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "conditions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "description": {
+            "type": "string"
+          },
+          "featured": {
+            "type": "boolean"
+          },
+          "html_url": {
+            "format": "uri",
+            "type": "string"
+          },
+          "implementation": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "limitations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "node_id": {
+            "type": "string"
+          },
+          "permissions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "spdx_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url": {
+            "format": "uri",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "url",
+          "spdx_id",
+          "node_id",
+          "html_url",
+          "description",
+          "implementation",
+          "permissions",
+          "conditions",
+          "limitations",
+          "body",
+          "featured"
+        ],
+        "type": "object"
+      },
+      "license-simple": {
+        "properties": {
+          "html_url": {
+            "format": "uri",
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "node_id": {
+            "type": "string"
+          },
+          "spdx_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url": {
+            "format": "uri",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "url",
+          "spdx_id",
+          "node_id"
+        ],
+        "type": "object"
+      },
+      "rate-limit": {
+        "properties": {
+          "limit": {
+            "type": "integer"
+          },
+          "remaining": {
+            "type": "integer"
+          },
+          "reset": {
+            "type": "integer"
+          },
+          "used": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "limit",
+          "remaining",
+          "reset",
+          "used"
+        ],
+        "type": "object"
+      },
+      "rate-limit-overview": {
+        "properties": {
+          "rate": {
+            "$ref": "#/components/schemas/rate-limit"
+          },
+          "resources": {
+            "properties": {
+              "actions_runner_registration": {
+                "$ref": "#/components/schemas/rate-limit"
+              },
+              "code_scanning_autofix": {
+                "$ref": "#/components/schemas/rate-limit"
+              },
+              "code_search": {
+                "$ref": "#/components/schemas/rate-limit"
+              },
+              "copilot_usage_records": {
+                "$ref": "#/components/schemas/rate-limit"
+              },
+              "core": {
+                "$ref": "#/components/schemas/rate-limit"
+              },
+              "dependency_sbom": {
+                "$ref": "#/components/schemas/rate-limit"
+              },
+              "dependency_snapshots": {
+                "$ref": "#/components/schemas/rate-limit"
+              },
+              "graphql": {
+                "$ref": "#/components/schemas/rate-limit"
+              },
+              "integration_manifest": {
+                "$ref": "#/components/schemas/rate-limit"
+              },
+              "scim": {
+                "$ref": "#/components/schemas/rate-limit"
+              },
+              "search": {
+                "$ref": "#/components/schemas/rate-limit"
+              },
+              "source_import": {
+                "$ref": "#/components/schemas/rate-limit"
+              }
+            },
+            "required": [
+              "core",
+              "search"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "rate",
+          "resources"
+        ],
+        "type": "object"
+      },
+      "release-asset": {
+        "properties": {
+          "browser_download_url": {
+            "format": "uri",
+            "type": "string"
+          },
+          "content_type": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "digest": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "download_count": {
+            "type": "integer"
+          },
+          "id": {
+            "type": "integer"
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "node_id": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "uploaded",
+              "open"
+            ],
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "uploader": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/simple-user"
+              }
+            ]
+          },
+          "url": {
+            "format": "uri",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "content_type",
+          "size",
+          "digest",
+          "state",
+          "url",
+          "node_id",
+          "download_count",
+          "label",
+          "uploader",
+          "browser_download_url",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "simple-user": {
+        "properties": {
+          "avatar_url": {
+            "format": "uri",
+            "type": "string"
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "events_url": {
+            "type": "string"
+          },
+          "followers_url": {
+            "format": "uri",
+            "type": "string"
+          },
+          "following_url": {
+            "type": "string"
+          },
+          "gists_url": {
+            "type": "string"
+          },
+          "gravatar_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "html_url": {
+            "format": "uri",
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "login": {
+            "type": "string"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "node_id": {
+            "type": "string"
+          },
+          "organizations_url": {
+            "format": "uri",
+            "type": "string"
+          },
+          "received_events_url": {
+            "format": "uri",
+            "type": "string"
+          },
+          "repos_url": {
+            "format": "uri",
+            "type": "string"
+          },
+          "site_admin": {
+            "type": "boolean"
+          },
+          "starred_at": {
+            "type": "string"
+          },
+          "starred_url": {
+            "type": "string"
+          },
+          "subscriptions_url": {
+            "format": "uri",
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "url": {
+            "format": "uri",
+            "type": "string"
+          },
+          "user_view_type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "avatar_url",
+          "events_url",
+          "followers_url",
+          "following_url",
+          "gists_url",
+          "gravatar_id",
+          "html_url",
+          "id",
+          "node_id",
+          "login",
+          "organizations_url",
+          "received_events_url",
+          "repos_url",
+          "site_admin",
+          "starred_url",
+          "subscriptions_url",
+          "type",
+          "url"
+        ],
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "GitHub v3 REST API",
+    "version": "1.1.4"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/emojis": {
+      "get": {
+        "operationId": "emojis/get",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Response"
+          },
+          "304": {
+            "$ref": "#/components/responses/not_modified"
+          }
+        }
+      }
+    },
+    "/gitignore/templates": {
+      "get": {
+        "operationId": "gitignore/get-all-templates",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Response"
+          },
+          "304": {
+            "$ref": "#/components/responses/not_modified"
+          }
+        }
+      }
+    },
+    "/gitignore/templates/{name}": {
+      "get": {
+        "operationId": "gitignore/get-template",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/gitignore-template"
+                }
+              }
+            },
+            "description": "Response"
+          },
+          "304": {
+            "$ref": "#/components/responses/not_modified"
+          }
+        }
+      }
+    },
+    "/licenses": {
+      "get": {
+        "operationId": "licenses/get-all-commonly-used",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "featured",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/per-page"
+          },
+          {
+            "$ref": "#/components/parameters/page"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/license-simple"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Response"
+          },
+          "304": {
+            "$ref": "#/components/responses/not_modified"
+          }
+        }
+      }
+    },
+    "/licenses/{license}": {
+      "get": {
+        "operationId": "licenses/get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "license",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/license"
+                }
+              }
+            },
+            "description": "Response"
+          },
+          "304": {
+            "$ref": "#/components/responses/not_modified"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          }
+        }
+      }
+    },
+    "/rate_limit": {
+      "get": {
+        "operationId": "rate-limit/get",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/rate-limit-overview"
+                }
+              }
+            },
+            "description": "Response",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/x-rate-limit-limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/x-rate-limit-remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/x-rate-limit-reset"
+              }
+            }
+          },
+          "304": {
+            "$ref": "#/components/responses/not_modified"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          }
+        }
+      }
+    },
+    "/repos/{owner}/{repo}/actions/variables": {
+      "post": {
+        "operationId": "actions/create-repo-variable",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/owner"
+          },
+          {
+            "$ref": "#/components/parameters/repo"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "value": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "value"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/empty-object"
+                }
+              }
+            },
+            "description": "Response"
+          }
+        }
+      }
+    },
+    "/repos/{owner}/{repo}/pulls/{pull_number}/copilot-code-review": {
+      "post": {
+        "operationId": "pulls/request-copilot-code-review",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/owner"
+          },
+          {
+            "$ref": "#/components/parameters/repo"
+          },
+          {
+            "$ref": "#/components/parameters/pull-number"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "review_effort": {
+                    "type": "string"
+                  }
+                },
+                "type": [
+                  "object",
+                  "null"
+                ]
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/copilot-code-review-request"
+                }
+              }
+            },
+            "description": "Response"
+          },
+          "401": {
+            "$ref": "#/components/responses/requires_authentication"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/copilot-code-review-request-denied"
+                }
+              }
+            },
+            "description": "Response"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/copilot-code-review-request-denied"
+                }
+              }
+            },
+            "description": "Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/copilot-code-review-request-denied"
+                }
+              }
+            },
+            "description": "Response"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/copilot-code-review-request-denied"
+                }
+              }
+            },
+            "description": "Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/copilot-code-review-request-denied"
+                }
+              }
+            },
+            "description": "Response"
+          }
+        }
+      }
+    },
+    "/repos/{owner}/{repo}/releases/assets/{asset_id}": {
+      "get": {
+        "operationId": "repos/get-release-asset",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/owner"
+          },
+          {
+            "$ref": "#/components/parameters/repo"
+          },
+          {
+            "$ref": "#/components/parameters/asset-id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/release-asset"
+                }
+              }
+            },
+            "description": "Response"
+          },
+          "302": {
+            "$ref": "#/components/responses/found"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          }
+        }
+      }
+    },
+    "/users": {
+      "get": {
+        "operationId": "users/list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/since-user"
+          },
+          {
+            "$ref": "#/components/parameters/per-page"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/simple-user"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Response",
+            "headers": {
+              "Link": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "$ref": "#/components/responses/not_modified"
+          }
+        }
+      }
+    },
+    "/zen": {
+      "get": {
+        "operationId": "meta/get-zen",
+        "responses": {
+          "200": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Response"
+          }
+        }
+      }
+    }
+  }
+}

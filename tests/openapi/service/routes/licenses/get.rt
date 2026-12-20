@@ -1,0 +1,12 @@
+#![dialect(Rust)]
+use crate::rwf::*;
+use crate::generated::*;
+
+pub async fn action(_: Config, featured: Option<bool>, per_page: Option<i32>, page: Option<i32>)
+    -> Action<LicensesGetAllCommonlyUsedResponse> {
+    assert_eq!(featured, Some(true));
+    assert_eq!(per_page, Some(10));
+    assert_eq!(page, Some(2));
+    let license = read_json_LicenseSimple(r#"{"key":"mit","name":"MIT","url":null,"spdx_id":"MIT","node_id":"1"}"#).unwrap();
+    Ok(LicensesGetAllCommonlyUsedResponse::Status200(vec![license]))
+}

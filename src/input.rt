@@ -87,6 +87,13 @@ pub async fn body<T: Decode>(
 ) -> Option<Submission<T>> {
     let bad = || { reply(400, "bad", String::new()); None };
     let Ok(spec) = parse(schema) else { return bad(); };
+    if request.form.is_none() && request.selection.is_none() && request.body.trim_matches(|c:char| matches!(c,' ' | '\r' | '\n' | '\t')) == "null" {
+        if validate(&spec, &Value::Null).is_err() { return bad(); }
+        return match T::decode(&Value::Null) {
+            Ok(value) => Some(Submission::Valid(value)),
+            Err(_) => bad(),
+        };
+    }
     let Ok(mut input) = Input::read(request, &spec, names) else { return bad(); };
     let props = spec.get("properties").unwrap();
     let mut issues = Vec::new();

@@ -1,0 +1,29 @@
+#![dialect(Rust)]
+use crate::rwf::*;
+use crate::generated::*;
+
+// Return local fixture data. No external service or review request.
+pub async fn action(
+    _: Config, _: String, _: String, _: i32,
+    input: Option<Nullable<PullsRequestCopilotCodeReviewInput>>,
+) -> Action<PullsRequestCopilotCodeReviewResponse> {
+    let label = match input {
+        None => "omitted",
+        Some(Nullable::Null) => "null",
+        Some(Nullable::Value(body)) => {
+            if body.review_effort.is_some() {
+                let error = read_json_CopilotCodeReviewRequestDenied(
+                    r#"{"failure_reason":"INVALID_REVIEW_EFFORT","message":"unknown effort"}"#
+                ).unwrap();
+                assert!(read_json_CopilotCodeReviewRequestDenied(r#"{"message":42}"#).is_err());
+                assert!(read_json_CopilotCodeReviewRequestDenied(r#"{"failure_reason":"other"}"#).is_err());
+                return Ok(PullsRequestCopilotCodeReviewResponse::Status422(error));
+            }
+            "empty"
+        }
+    };
+    Ok(PullsRequestCopilotCodeReviewResponse::Status201(CopilotCodeReviewRequest {
+        node_id: label.to_string(),
+        state: "PENDING".to_string(),
+    }))
+}

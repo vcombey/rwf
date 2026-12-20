@@ -73,6 +73,9 @@ pub fn required(schema: &Value, field: &str) -> bool {
 
 pub fn keys(schema: &Value, value: &Value) -> Parse<()> {
     let fields = value.object()?;
+    if let Some(rule @ Value::Map(_)) = schema.get("additionalProperties") {
+        for item in fields.values() { validate(rule,item)?; }
+    }
     if let Some(Value::Bool(false)) = schema.get("additionalProperties") {
         let props = schema.get("properties").ok_or(INVALID)?.object()?;
         if fields.keys().any(|k| !props.contains_key(k)) { return Err("unknown field"); }

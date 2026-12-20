@@ -1,0 +1,9 @@
+#![dialect(Rust)]
+use crate::rwf::*;
+use crate::generated::*;
+
+pub async fn action(_: Config, _key: String) -> Action<LicensesGetResponse> {
+    assert!(read_json_BasicError(r#"{"message":true}"#).is_err());
+    let error = read_json_BasicError(r#"{"message":"unknown license"}"#).unwrap();
+    Ok(LicensesGetResponse::Status404(error))
+}

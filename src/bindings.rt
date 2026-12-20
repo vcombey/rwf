@@ -69,12 +69,12 @@ macro_rules! statement {
 
 // Keep the typed decoder and writer tied to the same field list.
 macro_rules! model {
-    (pub struct $name:ident { $($key:ident: $ty:ty),* }) => {
+    (pub struct $name:ident { $($key:ident: $ty:ty => $wire:literal),* }) => {
         record! { pub struct $name { $($key: $ty),* } }
         impl $crate::json::Decode for $name {
             fn decode(value: &$crate::json::Value) -> $crate::json::Parse<Self> {
                 let obj = value.object()?;
-                Ok(Self { $($key: $crate::json::Decode::field(obj.get(stringify!($key)))?),* })
+                Ok(Self { $($key: $crate::json::Decode::field(obj.get($wire))?),* })
             }
         }
         impl $crate::rwf::Encode for $name {
@@ -83,7 +83,7 @@ macro_rules! model {
                 $(
                     if !self.$key.omitted() {
                         let encoded = self.$key.encode();
-                        fields.push(format!("{}:{}", $crate::rwf::quote(stringify!($key)), encoded));
+                        fields.push(format!("{}:{}", $crate::rwf::quote($wire), encoded));
                     }
                 )*
                 format!("{{{}}}", fields.join(","))

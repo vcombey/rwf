@@ -1,0 +1,9 @@
+#![dialect(Rust)]
+use crate::rwf::*;
+use crate::generated::*;
+
+pub async fn action(_: Config, name: String) -> Action<GitignoreGetTemplateResponse> {
+    Ok(GitignoreGetTemplateResponse::Status200(GitignoreTemplate {
+        name, source: "build/".to_string(),
+    }))
+}

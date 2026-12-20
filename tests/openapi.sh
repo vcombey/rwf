@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# Offline compatibility checks. No listener and no connection to either API.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd -P)
+fixtures=$root/tests/openapi
+prepare() {
+    bash "$root/tools/stage.sh" generator "$tmp/gen"
+    for provider in github stripe; do
+        bash "$root/tools/stage.sh" app "$tmp/$provider" "$fixtures/service" "$root/starter"
+        cp "$fixtures/$provider.json" "$tmp/$provider/openapi.input.json"
+    done
+    echo '{}' >"$tmp/stripe/source.json"
+    jq '.paths["/users"].get.operationId = "emojis-get"' "$fixtures/github.json" >"$tmp/collision"
+    jq '.paths["/users"].get.parameters += [.paths["/users"].get.parameters[0]]' "$fixtures/github.json" >"$tmp/duplicate"
+    jq '.paths["/users"].parameters = [{name:"since",in:"query",schema:{type:"boolean"}}]' "$fixtures/github.json" >"$tmp/override"
+    jq '.components.schemas["simple-user"].properties.type_ = {type:"integer"}' "$fixtures/github.json" >"$tmp/field"
+    jq '.components.schemas["rate-limit"].properties.limit = {anyOf:[{type:"integer"},{type:"string"}]}' "$fixtures/github.json" >"$tmp/union"
+    jq '.components.schemas["copilot-code-review-request-denied"].allOf[1].properties.message={type:"integer"}' "$fixtures/github.json" >"$tmp/conflict"
+    jq '.components.schemas["basic-error"].additionalProperties=false' "$fixtures/github.json" >"$tmp/closed"
+    jq '.components.schemas.country_spec.properties.supported_bank_account_currencies.properties = {country:{type:"string"}}' "$fixtures/stripe.json" >"$tmp/mixed"
+    jq '.paths["/zen"].get = {operationId:"metaGetZen", responses:{"200":{description:"ok"}}}' "$fixtures/stripe.json" >"$tmp/secured"
+}
+if [[ ${1:-} == --prepare ]]; then tmp=$2; prepare; exit; fi
+if [[ ${1:-} == --run ]]; then tmp=$2
+else
+    tmp=$(mktemp -d "${TMPDIR:-/tmp}/rwf-openapi-XXXXXXXX")
+    trap 'rm -r "$tmp"' EXIT
+    prepare
+fi
+compile() { bash "$root/tests/compile.sh" "$1"; }
+(cd "$tmp/gen"; compile generator)
+gen=$tmp/gen/generator
+reject() {
+    cp "$tmp/$1" openapi.input.json
+    if { "$gen" "${@:3}"; } >log 2>&1 || ! grep -Fq "$2" log; then
+        cat log >&2
+        echo "Expected rejection of $1" >&2
+        exit 1
+    fi
+}
+cd "$tmp/github"
+reject collision 'operationId collision'
+reject duplicate 'duplicate parameter'
+reject field 'field collision'
+reject union 'unsupported schema keyword anyOf'
+reject conflict 'conflicting allOf field message'
+reject closed 'unsupported allOf branch constraint additionalProperties'
+echo '{}' >empty
+cp source.json handlers
+cp empty source.json
+cp "$tmp/override" openapi.input.json
+"$gen" --sync
+grep -Fq '_since: Option<i32>, _per_page: Option<i32>' missing.json
+grep -Fq 'input: ActionsCreateRepoVariableInput' missing.json
+grep -Fq 'input: Option<Nullable<PullsRequestCopilotCodeReviewInput>>' missing.json
+cp handlers source.json
+cp "$fixtures/github.json" openapi.input.json
+"$gen"
+grep -q '"operationId":"rate-limit/get"' openapi.json
+grep -q 'RateLimitOverviewResources' generated.rt
+if grep -q 'RateLimitOverviewResources' openapi.json; then exit 1; fi
+compile github
+request() {
+    local method=$1 path=$2 status=$3 expected=$4 body=${5:-} media=${6:-application/json}
+    printf '%s %s HTTP/1.1\r\nHost: localhost\r\nContent-Type: %s\r\nContent-Length: %s\r\n\r\n%s' \
+       "$method" "$path" "$media" "${#body}" "$body" | ./github --request >response 2>events
+    if ! grep -q "^HTTP/1.1 $status " response || ! grep -Fq "$expected" response; then
+        head -c 500 response >&2
+        cat events >&2
+        exit 1
+    fi
+}
+request GET /emojis 200 '"wave":"https://example.org/wave.png"'
+request GET /gitignore/templates 200 '["Rattle"]'
+request GET /gitignore/templates/A%2FB 200 '"name":"A/B"'
+request GET '/licenses?featured=true&per_page=10&page=2' 200 '"url":null'
+request GET '/licenses?featured=true&per_page=invalid&page=2' 400 ''
+request GET /licenses/unknown 404 '"message":"unknown license"'
+request GET /repos/example/demo/releases/assets/17 200 '"uploader":null'
+request GET /repos/example/demo/releases/assets/abc 400 ''
+request GET /rate_limit 200 '"core":{"limit":100'
+grep -q '^X-RateLimit-Remaining: 99' response
+grep -q '"operation":"rate-limit/get"' events
+request GET /users 200 '"id":9007199254740993'
+grep -q '"type":"User"' response
+request GET /zen 200 'Keep it typed'
+path=/repos/example/demo/actions/variables
+request POST "$path" 201 '{}' '{"name":"COLOR","value":"blue"}'
+request POST "$path" 400 '' ''
+request POST "$path" 400 '' 'null'
+request POST "$path" 400 'required_field' '{"value":"blue"}'
+request POST "$path" 400 'invalid_value' '{"name":"COLOR","value":false}'
+path=/repos/example/demo/pulls/42/copilot-code-review
+printf 'POST %s HTTP/1.1\r\nHost: localhost\r\n\r\n' "$path" | ./github --request >response 2>events
+grep -q '^HTTP/1.1 201 ' response
+grep -Fq '"node_id":"omitted"' response
+request POST "$path" 415 '' '{}' text/plain
+request POST "$path" 201 '"node_id":"null"' 'null'
+request POST "$path" 201 '"node_id":"empty"' '{}'
+request POST "$path" 422 '"failure_reason":"INVALID_REVIEW_EFFORT"' '{"review_effort":"other"}'
+grep -Fq '"message":"unknown effort"' response
+request POST "$path" 422 'invalid_value' '{"review_effort":true}'
+echo 'PASS GitHub 3.1, 11 operations, 22 requests, public identifiers and typed headers'
+
+cd "$tmp/stripe"
+reject mixed 'cannot mix fixed fields'
+reject secured 'unsupported security scheme basicAuth' --sync
+cp "$fixtures/stripe.json" openapi.input.json
+"$gen"
+sed '/^fn main() { host::main(); }$/d' main.rt >entry
+cat "$fixtures/stripe.rt" >>entry
+mv entry main.rt
+compile stripe
+./stripe

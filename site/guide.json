@@ -240,8 +240,8 @@
               40
             ],
             "detail": [
-              "The JSON response references Greeting. All named schemas are checked, including those without a route.",
-              "La réponse JSON référence Greeting. Tous les schémas nommés sont contrôlés, même sans route."
+              "The JSON response references Greeting. All named schemas are checked, including those without a route. Inline records get local Rattle names. A dictionary of strings declared with <code>additionalProperties</code> becomes <code>Dictionary&lt;String&gt;</code>.",
+              "La réponse JSON référence Greeting. Tous les schémas nommés sont contrôlés, même sans route. Les objets définis en ligne reçoivent un nom local en Rattle. Un dictionnaire de chaînes déclaré avec <code>additionalProperties</code> devient <code>Dictionary&lt;String&gt;</code>."
             ]
           }
         ],

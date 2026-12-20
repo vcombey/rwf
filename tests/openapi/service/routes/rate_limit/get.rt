@@ -1,0 +1,17 @@
+#![dialect(Rust)]
+use crate::rwf::*;
+use crate::generated::*;
+
+pub async fn action(_: Config) -> Action<RateLimitGetResponse> {
+    assert!(read_json_RateLimit("{}").is_err());
+    let row = r#"{"limit":100,"remaining":99,"reset":1234,"used":1}"#;
+    let body = format!(r#"{{"resources":{{"core":{row},"search":{row}}},"rate":{row}}}"#);
+    let overview = read_json_RateLimitOverview(&body).unwrap();
+    assert!(read_json_RateLimitOverview(&body.replace("search","missing")).is_err());
+    let headers = RateLimitGetResponseStatus200Headers {
+        x_ratelimit_limit: Some(overview.resources.core.limit),
+        x_ratelimit_remaining: Some(overview.rate.remaining),
+        x_ratelimit_reset: None,
+    };
+    Ok(RateLimitGetResponse::Status200(headers, overview))
+}

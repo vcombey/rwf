@@ -1,0 +1,18 @@
+#![dialect(Rust)]
+use crate::rwf::*;
+use crate::generated::*;
+
+pub async fn action(_: Config, _: String, _: String, id: i32) -> Action<ReposGetReleaseAssetResponse> {
+    let sample = r#"{
+        "id":17,"name":"source","content_type":"text/plain","size":100,"digest":null,
+        "state":"uploaded","url":"https://example.org","node_id":"asset","download_count":2,
+        "label":null,"uploader":null,"browser_download_url":"https://example.org",
+        "created_at":"2026-06-12T14:00:00Z","updated_at":"2026-06-12T14:00:00Z"
+    }"#;
+    let asset = read_json_ReleaseAsset(sample).unwrap();
+    assert_eq!(id, asset.id);
+    assert!(matches!(&asset.uploader, Nullable::Null));
+    assert!(read_json_ReleaseAsset(&sample.replace("uploader","unknown")).is_err());
+    assert!(read_json_ReleaseAsset(&sample.replace("null,\"browser", "{},\"browser")).is_err());
+    Ok(ReposGetReleaseAssetResponse::Status200(asset))
+}
