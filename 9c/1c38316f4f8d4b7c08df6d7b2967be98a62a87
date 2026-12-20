@@ -1,0 +1,43 @@
+examples/journal/README.md
+  s_4034c5fc75f1c2::t_fa95db33b709b6 5,9,13-15
+examples/journal/refresh.sql
+  s_4034c5fc75f1c2::t_9c7efe4c2e2bb8 1-3,7,10,15,17,20-21,24,26,28-30,32,36
+rwf
+  s_4034c5fc75f1c2::t_43f4a585b29274 72-73
+site/assets/explorer.mjs
+  s_4034c5fc75f1c2::t_33bba4202ddb80 2,59,67-73,95,192,195,221
+site/assets/source-index.mjs
+  s_4034c5fc75f1c2::t_b8ef5b439a4fc8 3-4,37,71,124-132,141,159
+site/build.sh
+  s_4034c5fc75f1c2::t_910b81a2d6cf6a 29-58,62,70
+site/check.sh
+  s_4034c5fc75f1c2::t_5ec0fcd68158ec 6,26-27,45
+site/guide.json
+  s_4034c5fc75f1c2::t_d604fac67acce9 66,572-573
+site/pages.jq
+  s_4034c5fc75f1c2::t_de8eae4c3f1843 25-28
+src/refresh.sql
+  s_4034c5fc75f1c2::t_a3b9e84b56c7bb 1-39
+tests/cli.sh
+  s_4034c5fc75f1c2::t_01d39a7dbcbcaa 17-32
+tests/site.sh
+  s_4034c5fc75f1c2::t_ce01b374cc944f 56-58,62,98-100,106,122,134
+tools/assets.sh
+  s_4034c5fc75f1c2::t_34bf88a9e9fc66 7-8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9c1c38316f4f8d4b7c08df6d7b2967be98a62a87",
+  "prompts": {},
+  "sessions": {
+    "s_4034c5fc75f1c2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a293af-3261-7141-9120-7f1a3e1377c6",
+        "model": "unknown"
+      },
+      "human_author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    }
+  }
+}
