@@ -2,16 +2,17 @@
 
 A publishing app built with RWF. [Follow the tutorial](https://vcombey.github.io/rwf/chapitres/journal/) or [read it in French](https://vcombey.github.io/rwf/fr/chapitres/journal/).
 
-![Journal article feed](../../site/assets/journal.png)
+![Journal article feed](https://vcombey.github.io/rwf/assets/journal.png)
 
 ## Run locally
 
-Follow the [toolchain instructions](../../README.md#start-a-project). Use a separate empty test database with the PostgreSQL environment variables set. Open a shell in this directory.
+Follow the [toolchain instructions](https://github.com/vcombey/rwf#start-a-project). Use a separate empty test database with the PostgreSQL environment variables set. Put the RWF checkout on your PATH and open a shell in this directory. The same commands work in an extracted Journal archive.
 
 ```sh
 psql -X -v ON_ERROR_STOP=1 -1 \
-  -f Migrations/000_journal_schema.sql -f refresh.sql -f Fixtures.sql
-../../rwf dev --port 8000
+  -f Migrations/000_journal_schema.sql -f Fixtures.sql
+rwf install-refresh
+rwf dev --port 8000
 ```
 
 Open http://127.0.0.1:8000 and sign in with the public fixture `camille@example.test` and its demo password `journal-demo`. Publish an article and open it in two tabs. Posting a comment in one tab refreshes the other. The [subscription keys](refresh.rt) determine which changes matter to each view.

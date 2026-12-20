@@ -22,8 +22,10 @@ def guide:
   outline("{{Learning Path|Parcours}}";stages);
 def example:
   (if .file then ($files[0][.file] // error(.file)) as $source |
-    "<a hx-boost=\"false\" href=\"@lang/code/#"+.file+
-      (if .lines then ":"+(.lines[0]|tostring) else "" end)+"\">"+.file+" ↗</a>"+
+    (.file|ltrimstr("examples/journal/")) as $path |
+    (if $path != .file then "@lang/code/#"+$path+(if .lines then ":"+(.lines[0]|tostring) else "" end)
+     else $repo+"/"+.file+(if .lines then "#L"+(.lines[0]|tostring) else "" end) end) as $url |
+    "<a hx-boost=\"false\" href=\""+$url+"\">"+$path+" ↗</a>"+
     "<pre><code data-language=\""+(.file|split(".")|last)+"\">"+
     ((if .lines then .lines as $span | $source|split("\n")|.[$span[0]-1:$span[1]]|join("\n") else $source end)|@html)
   else "<pre><code>"+(.sample|@html) end)+"</code></pre>";

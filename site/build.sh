@@ -26,16 +26,40 @@ cp browser/rwf-{htmx,layout}.mjs "$out/assets/"
     cp "$tmp/package/dist/morphdom-esm.js" "$out/assets/morphdom.mjs"
     cp "$tmp/package/LICENSE" "$out/assets/morphdom.LICENSE.txt"
 )
-list="$out/sources.list"
-find src host compiler native examples starter -type f \( -name '*.rt' -o -name '*.yaml' -o -name '*.sql' -o -name '*.antt' -o -name '*.mjs' -o -name 'README.md' -o -name 'messages.mf2.json' \) | LC_ALL=C sort > "$list"
-COPYFILE_DISABLE=1 tar -czf "$out/assets/journal.tar.gz" -T "$list"
-while IFS= read -r file; do jq -Rsc --arg file "$file" '{($file):.}' <"$file"; done < "$list" |
-jq -sc 'add' > "$out/assets/source.json"
-unlink "$list"
+# Only tracked app files belong in the explorer and its downloadable project.
+out=$(cd "$out" && pwd -P)
+read_sources() {
+    while IFS= read -r file; do
+        jq -Rsc --arg file "$file" '{($file):.}' <"$file"
+    done | jq -sc 'add'
+}
+(
+    cd examples
+    git ls-files -- journal > "$out/journal.list"
+    COPYFILE_DISABLE=1 tar -czf "$out/assets/journal.tar.gz" -T "$out/journal.list"
+    cd journal
+    sed 's,^journal/,,' "$out/journal.list" | read_sources > "$out/assets/source.json"
+)
+unlink "$out/journal.list"
+
+# Keep source excerpts for other guide chapters out of the public Journal index.
+jq -r '.. | objects | .file // empty' site/guide.json | LC_ALL=C sort -u | read_sources > "$out/guide-sources.json"
+repo="https://github.com/vcombey/rwf/blob/$(git rev-parse HEAD)"
+# Link calls to the framework API on GitHub without bundling the runtime.
+{
+    printf 'export const framework = "%s/src/rwf.rt"\n' "$repo"
+    printf 'export const api = new Map('
+    awk '/^pub (fn|struct|enum|type|const|trait) / || /^macro_rules! / {
+        name = $1 == "pub" ? $3 : $2
+        sub(/[^a-zA-Z0-9_].*/, "", name)
+        print name, NR
+    }' src/rwf.rt | jq -Rsc 'split("\n") | map(select(length > 0) | split(" ") | [.[0], (.[1]|tonumber)])'
+    echo ')'
+} > "$out/assets/framework.mjs"
 for locale in en fr; do
     jq -c --arg lang "$locale" '[.[].pages[] | {slug, title:.title[if $lang=="fr" then 1 else 0 end], intro:.intro[if $lang=="fr" then 1 else 0 end]}]' site/guide.json >"$out/assets/$locale.json"
     jq -cn --rawfile shell site/templates/document.html --rawfile landing site/templates/index.html \
-        --rawfile explorer site/templates/code.html --slurpfile files "$out/assets/source.json" \
+        --rawfile explorer site/templates/code.html --arg repo "$repo" --slurpfile files "$out/guide-sources.json" \
         --arg locale "$locale" --arg base "$base" --argjson groups "$(cat site/guide.json)" -f site/pages.jq |
     while IFS= read -r page; do
         path=$(jq -r .path <<<"$page")
@@ -43,3 +67,4 @@ for locale in en fr; do
         jq -r .body <<<"$page" >"$out/$path"
     done
 done
+unlink "$out/guide-sources.json"

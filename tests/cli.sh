@@ -14,6 +14,22 @@ export PATH="$dir:$PATH" RATTLE_ROOT=$dir TMPDIR=$dir EVENTS=$dir/events FAIL=no
 unset DATABASE_URL
 "$cli" new --out hello
 if "$cli" new --out hello 2>log; then exit 1; fi
+# A downloaded project has the same installation path as any local app.
+cat >psql <<'PSQL'
+#!/bin/sh
+set -eu
+test "$1 $2 $3 $4 $5" = "-X -v ON_ERROR_STOP=1 -1 -f"
+grep -q 'FUNCTION rwf_watch' "$6"
+test "$7" = -f
+cmp "$8" hello/refresh.sql
+echo installed >refresh-log
+PSQL
+chmod +x psql
+if "$cli" install-refresh --app hello 2>log; then exit 1; fi
+grep -q 'No refresh.sql' log
+echo 'SELECT 1;' >hello/refresh.sql
+"$cli" install-refresh --app hello
+grep -q installed refresh-log
 cat >bazel <<'BAZEL'
 #!/bin/sh
 set -eu

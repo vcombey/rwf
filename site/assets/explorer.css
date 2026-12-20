@@ -74,7 +74,6 @@ a[data-path]::before {
   vertical-align: -.14rem;
 }
 a[data-path$=".rt"]::before { background: #e7af88; }
-a[data-path^="src/"]::before { background: #b6a4df; }
 .source-results a { white-space: normal; overflow-wrap: anywhere; padding-block: .6rem; }
 .source-results small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #aaaab2; }
 .archive { margin: .5rem .5rem 0; color: #b2b4be; font-size: .92rem; }

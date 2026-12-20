@@ -63,7 +63,7 @@
           "Load the demo data",
           "Charger les données de démonstration"
         ],
-        "sample": "cd examples/journal\npsql -X -v ON_ERROR_STOP=1 -1 \\\n  -f Migrations/000_journal_schema.sql \\\n  -f refresh.sql -f Fixtures.sql\nrwf dev --port 8000",
+        "sample": "cd examples/journal\npsql -X -v ON_ERROR_STOP=1 -1 \\\n  -f Migrations/000_journal_schema.sql \\\n  -f Fixtures.sql\nrwf install-refresh\nrwf dev --port 8000",
         "detail": [
           "Start at the repository root after installation with a fresh database. Open <code>http://127.0.0.1:8000</code>. Sign in with the public fixture <code>camille@example.test</code> and its demonstration password <code>journal-demo</code>.",
           "Depuis la racine du dépôt, après installation, utilisez une base vierge. Ouvrez <code>http://127.0.0.1:8000</code>. Connectez-vous avec le compte public <code>camille@example.test</code> et son mot de passe de démonstration <code>journal-demo</code>."
@@ -569,8 +569,8 @@
         ],
         "tips": [
           [
-            "Load refresh.sql or run <code>rwf install-refresh</code> on the Journal database.",
-            "Chargez refresh.sql ou lancez <code>rwf install-refresh</code> sur la base de Journal."
+            "Run <code>rwf install-refresh</code> to install the framework functions and the application's subscription keys in one transaction.",
+            "Lancez <code>rwf install-refresh</code> pour installer les fonctions du framework et les clés d’abonnement de l’application dans une même transaction."
           ],
           [
             "Commit the transaction before checking the other tab. PostgreSQL delivers notifications on commit.",

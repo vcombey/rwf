@@ -69,8 +69,8 @@ export PGHOST=127.0.0.1 PGPORT=${PGPORT-5432} PGUSER=${PGUSER-journal} PGDATABAS
 valid_port() { [[ $1 =~ ^[0-9]{1,5}$ ]] && (( 10#$1 >= 1 && 10#$1 <= 65535 )); }
 valid_port "$PGPORT" || fail 'Invalid database port'
 if [[ $mode == install-refresh ]]; then
-    [[ $app == "$journal" ]] || fail 'Only Journal defines refresh triggers'
-    exec psql -X -v ON_ERROR_STOP=1 -1 -f "$app/refresh.sql"
+    [[ -f "$app/refresh.sql" ]] || fail "No refresh.sql in $app"
+    exec psql -X -v ON_ERROR_STOP=1 -1 -f "$root/src/refresh.sql" -f "$app/refresh.sql"
 fi
 [[ -n ${RATTLE_ROOT:-} ]] || fail 'Set RATTLE_ROOT to the Rattle Bazel workspace on Linux x86-64'
 build() { bash "$root/tools/build.sh" "$mode" "$app" "$contract" "$1"; }

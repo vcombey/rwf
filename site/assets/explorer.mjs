@@ -1,5 +1,5 @@
 import { tokenize } from './guide-syntax.mjs'
-import { sourceIndex, journal } from './source-index.mjs'
+import { sourceIndex } from './source-index.mjs'
 
 const fr = document.documentElement.lang === 'fr'
 const references = (n, name) => n + (fr ? ' références à ' : ' references to ') + name
@@ -56,12 +56,19 @@ function renderSource(index, path, menu) {
       const { start, name, symbol, target } = part
       if (start < end) continue
       const uses = symbol?.uses
-      if (!target && !uses?.length && part.sql === undefined) continue
+      if (!part.href && !target && !uses?.length && part.sql === undefined) continue
       tokenize(line.slice(end, start), sql ? 'sql' : language, content)
       end = start + name.length
       if (part.sql !== undefined) {
         sql = part.sql
         tokenize(name, 'rt', content)
+        continue
+      }
+      if (part.href) {
+        const api = element('a', name, /^[A-Z]/.test(name) ? 'syntax-type' : 'syntax-function')
+        api.href = part.href
+        api.title = fr ? 'Voir dans RWF sur GitHub' : 'View in RWF on GitHub'
+        content.append(api)
         continue
       }
       const dest = target || uses[0]
@@ -85,7 +92,7 @@ function fileTree(index) {
   const root = element('div')
   const folders = new Map([['', root]])
   for (const path of index.keys()) {
-    const parts = (path.startsWith(journal) ? path.slice(journal.length) : path).split('/')
+    const parts = path.split('/')
     const name = parts.pop()
     let parent = root, prefix = ''
     for (const part of parts) {
@@ -182,10 +189,10 @@ function explore(files) {
     const match = location.hash.match(/^#(.+?)(?::(\d+))?$/)
     let file
     try { if (match) file = decodeURI(match[1]) } catch { /* Invalid fragment. */ }
-    if (index.has(journal + file)) file = journal + file
+    file = file?.replace(/^examples\/journal\//, '')
     const showFile = index.has(file)
     document.body.classList.toggle('view-file', showFile)
-    if (!showFile) file = file === 'files' && path ? path : journal + 'routes/get.rt'
+    if (!showFile) file = file === 'files' && path ? path : 'routes/get.rt'
     if (path !== file) {
       path = file
       document.title = path + ' · Journal · RWF'
@@ -211,7 +218,7 @@ function explore(files) {
   }
   tree.onclick = code.onclick = event => {
     const link = event.target.closest('a')
-    if (link && link.hash === location.hash) navigate()
+    if (link && link.getAttribute('href').startsWith('#') && link.hash === location.hash) navigate()
   }
   document.querySelector('.source-toggle').onclick = () => { location.hash = 'files' }
   window.addEventListener('hashchange', navigate)

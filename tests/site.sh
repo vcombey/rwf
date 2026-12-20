@@ -53,10 +53,13 @@ evaluate "$(cat <<'JS'
     const files = await (await fetch(new URL('source.json', find('script[type=module]').src))).json()
     const {sourceIndex} = await import(new URL('source-index.mjs', find('script[type=module]').src))
     const index = sourceIndex(files)
+    assert(files['static/app.css'] && files['openapi.yaml'], 'Missing application files')
+    assert(!Object.keys(files).some(path => /^(src|host|compiler|starter|native|examples)\//.test(path)), 'Non-Journal source')
+    assert(token('sql')?.href.startsWith('https://github.com/vcombey/rwf/blob/'), 'Framework source should open on GitHub')
     let links = 0
     for (const [path, file] of index) {
         assert(find('[data-path="' + path + '"]'), 'Missing file ' + path)
-        if (file.defs.has('action') && path.includes('/routes/')) {
+        if (file.defs.has('action') && path.startsWith('routes/')) {
             assert(file.defs.get('action').uses.length, 'Missing operation ' + path)
         }
         file.tokens.forEach((row, i) => {
@@ -92,12 +95,15 @@ evaluate "$(cat <<'JS'
     await next(() => history.back())
     assert(text().includes('fn feed('), 'Broken browser history')
     const input = find('input')
+    input.value = 'src/bindings.rt'
+    input.dispatchEvent(new Event('input'))
+    assert(!find('.source-results a'), 'Framework result in Journal search')
     input.value = 'routes/register/post.rt'
     input.dispatchEvent(new Event('input'))
     await next(() => input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'})))
     await next(() => token('Registration').click())
     assert(text().trim() === 'Registration:', 'Wrong schema')
-    await next(() => { location.hash = 'routes/login/get.rt:15' })
+    await next(() => { location.hash = 'examples/journal/routes/login/get.rt:15' })
     assert(text().includes('form.email'), 'Journal alias')
     assert(token('msg_email_label')?.hash.includes('messages.mf2.json:'), 'Missing translation')
     await next(() => token('account_field').click())
@@ -113,7 +119,7 @@ wait_for "document.querySelector('.selected')?.textContent.includes('fn account_
 width 320
 evaluate "document.querySelector('.source-toggle').click()"
 wait_for "document.querySelector('aside').offsetWidth"
-evaluate "document.querySelector('[data-path=\"examples/journal/routes/articles/post.rt\"]').click()"
+evaluate "document.querySelector('[data-path=\"routes/articles/post.rt\"]').click()"
 wait_for "document.querySelector('pre .syntax-parameter') && !document.querySelector('aside').offsetWidth && document.querySelector('pre').scrollWidth <= innerWidth+1"
 
 visit /fr/chapitres/journal/
@@ -125,7 +131,7 @@ wait_for "document.querySelector('.library details[open]') && window.htmx"
 evaluate "document.querySelector('.library a[href$=\"/journal/\"]').click()"
 wait_for "document.querySelector('#write') && document.querySelector('.guide-language').pathname.endsWith('/chapitres/journal/')"
 evaluate "document.querySelector('#write a').click()"
-wait_for "document.querySelector('[aria-current]')?.dataset.path==='examples/journal/routes/articles/post.rt'"
+wait_for "document.querySelector('[aria-current]')?.dataset.path==='routes/articles/post.rt'"
 if grep -q 'Runtime.exceptionThrown' "$tmp/events"; then
     jq -r 'select(.method=="Runtime.exceptionThrown") | .params.exceptionDetails.exception.description' "$tmp/events" >&2
     exit 1

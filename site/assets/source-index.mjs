@@ -1,7 +1,7 @@
 // Resolve source spans against the exact snapshot shipped with the explorer.
 // This is a static index. Don't guess a target from a globally unique spelling.
-export const journal = 'examples/journal/'
-const proof = 'examples/verified-delete/'
+import { api, framework } from './framework.mjs'
+
 const declaration = /^(?:pub(?:\(crate\))? )?(?:fn|struct|enum|type|trait|const|mod|macro_rules!)\s+(\w+)/
 const sqlStart = /\b(?:sql|one)!\([^"]*?"/
 
@@ -20,27 +20,9 @@ function reference(file, i, start, name, symbol, owner, direct = false) {
   else symbol.uses.push({ path: file.path, line, owner, direct })
 }
 
-function project(path) {
-  if (path.startsWith('starter/')) return 'starter/'
-  if (path.startsWith(proof)) return proof
-  return journal
-}
-
-function modulePath(path, name) {
-  const root = project(path)
-  if (root === proof) return root + 'src/' + name + '.rt'
-  if (['components','mcp','validation','refresh'].includes(name)) return root + name + '.rt'
-  if (name === 'generated') return root + 'openapi.yaml'
-  if (path.startsWith('compiler/')) return 'compiler/' + name + '.rt'
-  if (['host','http','forms','channel','live','crypto'].includes(name)) return 'host/' + name + '.rt'
-  if (name === 'postgres') return 'native/postgres.rt'
-  return 'src/' + name + '.rt'
-}
-
 // Index the OpenAPI source of generated types and match each HTTP operation
 // to its own action. Route modules all declare a function called action.
 function contract(file, index) {
-  const root = project(file.path)
   let route, operation, section
   const components = new Map()
   file.lines.forEach((line, i) => {
@@ -52,7 +34,7 @@ function contract(file, index) {
     }
     const verb = line.match(/^    (get|post|query|delete|put|patch):$/)
     if (verb) {
-      const path = root + 'routes' + (route === '/' ? '' : route) + '/' + verb[1] + '.rt'
+      const path = 'routes' + (route === '/' ? '' : route) + '/' + verb[1] + '.rt'
       operation = define(file, i, 4, verb[1])
       operation.action = index.get(path)?.defs.get('action')
     }
@@ -86,7 +68,7 @@ function database(file, i, line, tables, owner, offset = 0) {
 
 function rattle(file, index, tables) {
   const {path, lines, tokens, defs} = file
-  const module = name => index.get(modulePath(path, name))
+  const module = name => index.get(name === 'generated' ? 'openapi.yaml' : name + '.rt')
   const imports = new Map()
   for (const line of lines) {
     const use = line.match(/^(?:pub )?use crate::(\w+)::(.+);/)
@@ -139,10 +121,16 @@ function rattle(file, index, tables) {
         }
       } else if (!before.endsWith('.') && (direct || /^[A-Z]/.test(name) || /^(?:pub )?use /.test(source))) {
         symbol = defs.get(name) || imports.get(name)
-        if (after.startsWith('!')) symbol ??= module('rwf')?.defs.get(name)
-        if (name.startsWith('msg_')) symbol ??= index.get(project(path) + 'messages.mf2.json')?.defs.get(name)
+        if (name.startsWith('msg_')) symbol ??= index.get('messages.mf2.json')?.defs.get(name)
       }
-      reference(file, i, at, name, symbol, owner, direct)
+      if (!symbol && qualified?.[1] === 'crate' && name === 'rwf') {
+        tokens[i].push({ start: at, name, href: framework })
+      } else if (!symbol && (!qualified || qualified[1] === 'rwf') && !before.endsWith('.') && api.has(name) &&
+                 (direct || /^[A-Z]/.test(name) || source.startsWith('use crate::rwf'))) {
+        tokens[i].push({ start: at, name, href: framework + '#L' + api.get(name) })
+      } else {
+        reference(file, i, at, name, symbol, owner, direct)
+      }
     }
   })
 }
@@ -150,7 +138,7 @@ function rattle(file, index, tables) {
 export function sourceIndex(files) {
   const index = new Map()
   const tables = new Map()
-  const rank = p => p === journal + 'routes/get.rt' ? 0 : p.startsWith(journal) ? 1 : 2
+  const rank = p => p === 'routes/get.rt' ? 0 : p.includes('/') ? 2 : 1
   for (const path of Object.keys(files).sort((a,b) => rank(a) - rank(b))) {
     const lines = files[path].replace(/\n$/, '').split('\n')
     const file = {path, lines, tokens: lines.map(() => []), defs: new Map()}
@@ -168,19 +156,7 @@ export function sourceIndex(files) {
       }
     })
   }
-  for (const file of index.values()) {
-    if (file.path.endsWith('openapi.yaml')) contract(file, index)
-    // Re-exported helpers keep the same declaration and reference list.
-    for (const line of file.lines) {
-      const use = line.match(/^pub use crate::(\w+)::(.+);/)
-      if (!use) continue
-      const source = index.get(modulePath(file.path, use[1]))
-      for (const name of use[2].match(/\w+/g) || []) {
-        const def = source?.defs.get(name)
-        if (def) file.defs.set(name, def)
-      }
-    }
-  }
+  contract(index.get('openapi.yaml'), index)
   for (const file of index.values()) {
     if (file.path.endsWith('.rt')) rattle(file, index, tables)
     if (file.path.endsWith('.sql')) file.lines.forEach((line,i) => database(file, i, line, tables, file.path))

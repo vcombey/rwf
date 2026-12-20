@@ -2,11 +2,10 @@
 # Fetch only the browser distributions. Do not run package install hooks.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd -P)
-journal=$root/examples/journal
 dest=$1
 mkdir -p "$dest"
-if [[ -d $2/static ]]; then cp -R "$2/static/." "$dest/"; fi
-[[ $2 == "$journal" ]] || exit 0
+[[ -d $2/static ]] || exit 0
+cp -R "$2/static/." "$dest/"
 cache=${RWF_ASSET_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/rwf/browser}
 mkdir -p "$cache" "$dest/swagger-ui" "$dest/ui-sdk"
 tmp=$(mktemp -d "$cache/.install-XXXXXXXX")

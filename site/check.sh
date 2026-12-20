@@ -3,6 +3,7 @@
 set -euo pipefail
 root=${1:-dist}
 base=${PAGES_BASE_PATH-/rwf}
+repo=$(cd "$(dirname "$0")/.." && pwd -P)
 cd "$root"
 fail() { echo "Broken link $link in $page" >&2; exit 1; }
 jq -e -s 'map(map(.slug)) | .[0]==.[1] and (.[0]|unique|length)==(.[0]|length)' assets/{en,fr}.json >/dev/null
@@ -22,7 +23,8 @@ for page in code/index.html fr/code/index.html; do
     grep -q 'class="source-tree"' "$page"
     grep -q 'assets/explorer.mjs' "$page"
 done
-diff -u <(jq -r 'keys[]' assets/source.json) <(tar -tzf assets/journal.tar.gz)
+diff -u <(git -C "$repo/examples/journal" ls-files) <(jq -r 'keys[]' assets/source.json)
+diff -u <(jq -r '"journal/" + keys[]' assets/source.json) <(tar -tzf assets/journal.tar.gz)
 find . -name index.html | while read -r page; do
     if grep -Eq '@(lang|root|other|locale|body|library|title|chapters|count)|\{\{[^{}]*\|[^{}]*\}\}' "$page"; then
         echo "Unexpanded marker in $page" >&2
@@ -40,7 +42,7 @@ find . -name index.html | while read -r page; do
         [[ -f $target ]] || fail
         if [[ $link == *'#'* ]]; then
             id=${link#*#}
-            if [[ $target == */code/index.html && $id == */* ]]; then
+            if [[ $target == */code/index.html && -n $id ]]; then
                 jq -e --arg file "${id%:*}" 'has($file)' assets/source.json >/dev/null || fail
             else
                 grep -Fq "id=\"$id\"" "$target" || fail
