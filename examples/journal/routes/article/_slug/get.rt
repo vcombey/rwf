@@ -20,7 +20,7 @@ pub fn action<F: Format<ArticleDetails>>(ctx: Context, slug: ArticleSlug) -> Act
         a.title AS "article.title",
         a.description AS "article.description",
         a.body AS "article.body",
-        a.tags AS "article.tagList",
+        array_remove(a.tags, NULL::text) AS "article.tagList",
         u.username AS "article.author.username",
         EXISTS (
           SELECT 1 FROM follows WHERE follower = {ctx.user} AND followed = u.id

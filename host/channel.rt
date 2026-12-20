@@ -3,7 +3,8 @@
 use crate::host::{Map, Response};
 use crate::rwf::{Failure, Task};
 use crate::{crypto, generated, postgres};
-use std::cell::RefCell;
+use std::sync::Mutex;
+use std::thread::{current as thread, ThreadId};
 
 pub struct Incoming {
     pub name: String,
@@ -54,18 +55,34 @@ pub struct Action {
     aborted: bool,
 }
 
-// Only output and the transaction are scoped. A nested tool dispatch gets its own frame.
-std::thread_local! { static STACK: RefCell<Vec<Action>> = RefCell::new(Vec::new()); }
+// Dropping a TCP connection is partial in Rattle. Do it inside the action,
+// never in a thread-local destructor. Hold the lock only for ownership transfers.
+// An inner MCP invocation pushes a new action for the same thread.
+static ACTIVE: Mutex<Vec<(ThreadId,Action)>> = Mutex::new(Vec::new());
+fn push(action:Action) {
+    ACTIVE.lock().unwrap().push((thread().id(),action));
+}
+fn take() -> Action {
+    let id = thread().id();
+    let mut active = ACTIVE.lock().unwrap();
+    let pos = active.iter().rposition(|(owner,_)| *owner==id).expect("outside an action");
+    active.remove(pos).1
+}
 pub fn scope<T>(run: impl FnOnce() -> T) -> (T, Action) {
-    STACK.with(|s| s.borrow_mut().push(Action {
+    push(Action {
         fields: Map::new(), issues: Vec::new(), response: Response::new(500),
         kind: String::new(), extra: String::new(), db: None, depth: 0, aborted: false,
-    }));
+    });
     let value = run();
-    (value, STACK.with(|s| s.borrow_mut().pop().unwrap()))
+    let mut result = take();
+    result.db = None;
+    (value,result)
 }
 pub fn current<T>(f: impl FnOnce(&mut Action) -> T) -> T {
-    STACK.with(|s| f(s.borrow_mut().last_mut().expect("outside an action")))
+    let mut action = take();
+    let result = f(&mut action);
+    push(action);
+    result
 }
 pub fn finish(status: u32, kind: &str, body: String, extra: String) {
     current(|a| {
@@ -123,3 +140,9 @@ pub fn transaction<T>(run: impl FnOnce() -> Task<T>) -> Task<T> {
 }
 
 pub(crate) fn reply(code:u32, kind:&str, body:String) { finish(code,kind,body,String::new()); }
+
+pub fn header(key: &str, value:&str) -> bool {
+    if value.bytes().any(|b| b<32 || b==127) { return false; }
+    current(|a| a.response.header(key,value));
+    true
+}

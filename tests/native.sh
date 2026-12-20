@@ -79,7 +79,11 @@ echo '{"paths":{}}' >"$tmp/api/openapi.json"
 bash "$root/tools/assets.sh" "$tmp/api/static" "$tmp/service"
 [[ -f $tmp/api/static/style.css && ! -f $tmp/api/static/htmx.min.js ]]
 echo 'PASS independent application and browser dependencies'
-jq '.components.schemas.Directory = {
+source "$tests/contracts.sh"
+jq '.components.schemas.Edit = {
+    type:"object", required:["id","bio"], additionalProperties:false,
+    properties:{id:{type:"integer",format:"int64"}, bio:{type:["null","string"]}, title:{type:["string","null"]}}
+} | .components.schemas.Directory = {
     type:"object", required:["people"], additionalProperties:false,
     properties:{
         people:{type:"array",items:{"$ref":"#/components/schemas/Greeting"}},

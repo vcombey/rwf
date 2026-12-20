@@ -34,9 +34,10 @@ fn pairs(raw: &str) -> Parse<Vec<(String,String)>> {
 }
 
 type Params = BTreeMap<String,String>;
+type Query = BTreeMap<String,Vec<String>>;
 pub struct Request {
     pub path: Params,
-    pub query: Params,
+    pub query: Query,
     pub form: Option<Vec<(String,String)>>,
     pub body: String,
     pub selection: Option<String>,
@@ -84,7 +85,7 @@ impl Request {
     }
 }
 
-fn params(template: &str, path: &str, raw: &str) -> Option<(Params,Params)> {
+fn params(template: &str, path: &str, raw: &str) -> Option<(Params,Query)> {
     let mut segments = path.split('/');
     let mut fields = Params::new();
     for slot in template.split('/') {
@@ -94,9 +95,9 @@ fn params(template: &str, path: &str, raw: &str) -> Option<(Params,Params)> {
         } else if part != slot { return None; }
     }
     if segments.next().is_some() { return None; }
-    let mut query = Params::new();
+    let mut query = Query::new();
     for (key,value) in pairs(raw).ok()? {
-        if query.insert(key,value).is_some() { return None; }
+        query.entry(key).or_default().push(value);
     }
     Some((fields,query))
 }

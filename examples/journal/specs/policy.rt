@@ -4,3 +4,17 @@ pub fn status(rows: u32) -> u16
 {
     if rows < 1 { 404 } else if rows < 2 { 204 } else { 500 }
 }
+
+#[total]
+pub fn update(rows: u32) -> u16
+    ensures { result ≡ specs.update rows }
+{
+    if rows < 1 { 404 } else if rows < 2 { 303 } else { 500 }
+}
+
+#[total]
+pub fn draft(size: u32) -> u16
+    ensures { result ≡ specs.draft size }
+{
+    if size < 1 { 422 } else { 200 }
+}

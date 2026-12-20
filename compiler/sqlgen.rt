@@ -224,6 +224,9 @@ pub fn scan(
                 .get(&origin)
                 .cloned()
                 .unwrap_or_else(|| sql_type(f.oid).to_string());
+            if f.oid==1009 && analysis.dense.get(index)!=Some(&true) {
+                ty="Vec<Option<String>>".to_string();
+            }
             if nullable || analysis.nullable.get(index) == Some(&true) {
                 ty = format!("Option<{ty}>");
             }

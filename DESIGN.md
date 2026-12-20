@@ -22,7 +22,7 @@ A test path names the regression check. An open item is a work item, not a guara
 ## Contract identity
 
 - **10–12, 14.** Constrained named scalars are private tuple types with checked constructors. Decoders and SQL column readers validate the domain. A direct database reference supplies common constraints. A stricter form can refine another schema without tightening stored values. Typed links require those same values. A plain string cannot construct a password. A checked constructor is a runtime check, not a machine-checked proof of the length predicate. Check `tests/urls.rt` and `tests/negative.tsv`.
-- **11, 20.** Infer the identity of a direct SQL comparison or assignment from the analyzed PostgreSQL tree. Validated compatible foreign keys reuse the referenced type, including the session user. For expressions with no reliable origin, use the protocol type. Keep nulls from outer joins, literal NULL and NULLIF visible. Arbitrary expressions, arrays and 64-bit columns still need broader inference. Check `tests/native.sh` and `tests/native_cardinality.rt`.
+- **11, 20.** Infer the identity of a direct SQL comparison or assignment from the analyzed PostgreSQL tree. Validated compatible foreign keys reuse the referenced type, including the session user. For expressions with no reliable origin, use the protocol type. Keep nulls from outer joins, literal NULL and NULLIF visible. PostgreSQL int8 maps to i64. A text array permits nullable elements unless an analyzed call to the built-in array_remove removes NULL. COALESCE keeps nullability when all its alternatives may be null. Arbitrary SQL function postconditions are outside this analysis. Check `tests/native.sh` and `tests/native_cardinality.rt`.
 
 ## Form processing
 
@@ -35,11 +35,11 @@ A test path names the regression check. An open item is a work item, not a guara
 
 ## Verification
 
-- **42.** The delete-comment action consumes the checked policy library in Journal. It proves how zero, one and multiple rows map to 404, 204 and 500. PostgreSQL and the runtime check the query bound before commit. Ownership, identity and path matching are covered by integration tests. See the application’s specs/policy.rt, specs/Lib.antt and proofs/Lib.antt. Incomplete proof sources fail staging.
+- **42.** Journal calls a verified policy library. Zero, one and multiple deleted rows map to 404, 204 and 500. For updates they map to 404, 303 and 500. A zero-length trimmed draft field selects 422. The specification covers these decision functions. It assumes that the caller supplies the actual count or length. Run `tests/policies.sh` to verify all three and deliberately falsify each one. PostgreSQL and the runtime check the query bound before commit. Ownership, identity and path matching are covered by integration tests. See the application’s specs/policy.rt, specs/Lib.antt and proofs/Lib.antt. Incomplete proof sources fail staging.
 
 ## Runtime
 
-- **21, 39.** One connection per database-using action. `transaction(|| { ... })` commits on success and rolls back on failure. Nested calls use savepoints. Errors in checked SQL invalidate the scope even when handled locally. Outside a group, each statement keeps its own cardinality check and commit. The native transaction test observes state after commit, rollback and a nested rollback. Input, rows, hashes, validation issues and tool calls travel as typed values. Only the response and database connection are scoped to the current thread. Reentrant tool calls push a distinct scope. See `host/channel.rt`, `tests/native_cardinality.rt` and `tests/native_host.sh`.
+- **21, 39.** One connection per database-using action. `transaction(|| { ... })` commits on success and rolls back on failure. Nested calls use savepoints. Errors in checked SQL invalidate the scope even when handled locally. Outside a group, each statement keeps its own cardinality check and commit. The native transaction test observes state after commit, rollback and a nested rollback. Input, rows, hashes, validation issues and tool calls travel as typed values. Responses and connections are associated with an action. The verifier rejected holding a TCP stream in thread-local storage because its destructor may block. Transfer ownership under a short lock keyed by thread and release the connection at the end of the action. No lock is held during database I/O. Reentrant tool calls push a distinct scope. See `host/channel.rt`, `tests/native_cardinality.rt` and `tests/native_host.sh`.
 
 ## Pages, forms and browser code
 
@@ -48,10 +48,18 @@ A test path names the regression check. An open item is a work item, not a guara
 - **32–33.** Track top-level insertion points while expanding `html!`. Layout boundaries come from the route directories. An explicit document bypasses the normal page layout. The framework consumes a leading head fragment and the root layout chooses the default title. Journal has no routing markers in its views. See the header and nav cases in `tests/native_forms.rt`.
 - **35.** HTML applications get the browser runtime even without an asset directory. Swagger UI, the component library and Markdown dependencies are selected from source references. Computed asset URLs must be supplied by the project. JSON-only applications keep their own static files. Check `tests/native.sh`.
 
+## HTTP compatibility
+
+| Review | Contract | Runtime and regression test |
+| --- | --- | --- |
+| 28 | A folder can define `not_found.rt` and `error.rt`. | Resolve the deepest matching path, including parameter segments. A declared JSON error returned by the action retains its payload. An unhandled missing resource uses the generic problem or the local HTML handler. See `tests/contracts.sh`. |
+| 29 | Required and optional path/query inputs, repeated scalar query items, scalar headers. | A path parameter is always required. Query arrays preserve order and empty elements. Scalar duplicates are errors. Header names are case insensitive and fields use underscores. The request header record follows URL arguments. A response header record precedes the body. Only registered tools without header parameters are eligible for MCP. Unsupported parameter locations and styles fail generation. |
+| 29 | Exact statuses, classes and default. | An operation-specific status constructor checks the range and excludes more specific responses. Dynamic statuses support a single representation. The redirect Location belongs to Redirect. Reserved transport headers cannot be overridden. See `tests/contracts.sh`. |
+| 30 | Nullable values in JSON objects. | A required nullable value is `Nullable<T>`. `Option<Nullable<T>>` distinguishes omission, null and a concrete value. Omission is decided before encoding. Both scalar/null type orders and integer ranges are covered in `tests/native_json.rt`. |
+
 ## Open implementation work
 
-- **20.** Remaining nullability cases.
-- **28–30, 36.** Error resolution, HTTP parameters and status types, nullable fields and localization.
+- **36.** Localization.
 - **38, 40.** Typed subscriptions, concurrency and diagnostics.
 - **45–46, 50–51.** Disposable database checks, reload, route synchronization and port selection.
 

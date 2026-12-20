@@ -19,5 +19,15 @@ pub fn test() {
     ] {
         assert!(read_json_Directory(invalid).is_err());
     }
+    for input in [
+        r#"{"bio":null,"id":4000000000}"#,
+        r#"{"bio":"ok","id":1,"title":null}"#,
+        r#"{"bio":null,"id":2,"title":"set"}"#,
+    ] {
+        assert_eq!(crate::generated::read_json_Edit(input).unwrap().encode(),input);
+    }
+    assert!(crate::generated::read_json_Edit(r#"{"id":1}"#).is_err());
+    assert!(crate::generated::read_json_Edit(r#"{"bio":null,"id":null}"#).is_err());
+    println!("PASS omitted, explicit null, concrete value and int64");
     println!("PASS standalone nested JSON models and optional fields");
 }

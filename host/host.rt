@@ -99,6 +99,16 @@ fn rotate(old: &str, user: &str, logout: bool) -> postgres::Result<(String, Stri
         format!("rwf_session={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={age}"),
     ))
 }
+pub fn under(path:&str, dir:&str) -> bool {
+    let mut segments = path.split('/');
+    for slot in dir.split('/') {
+        let Some(value)=segments.next() else { return false; };
+        if slot.starts_with('_') {
+            if value.is_empty() { return false; }
+        } else if slot!=value { return false; }
+    }
+    true
+}
 pub fn matches(path: &str, template: &str) -> bool {
     let mut parts = path.split('/');
     for slot in template.split('/') {
@@ -286,7 +296,9 @@ pub fn dispatch(
                 format!("{{\"statusCode\":{status},\"message\":{}}}", quote(msg)),
             )
         } else if html.0 > 0 {
-            let error = Action::new(&format!("@{status}"), "", hx, false, &locale, h).run();
+            let mut error = Action::new(&format!("@{status}"), "", hx, false, &locale, h);
+            error.path = path.to_string();
+            let error = error.run();
             let text = if error.response.body.is_empty() {
                 format!("<h1>{msg}</h1>")
             } else {

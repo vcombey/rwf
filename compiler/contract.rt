@@ -137,16 +137,17 @@ impl Contract {
             }
             let mut spec = Value::map();
             spec.put("type", Value::Text(kind.to_string()));
+            if row[2].as_deref()==Some("20") { spec.put("format",Value::Text("int64".to_string())); }
             spec.put("origin", Value::Text(format!("{table}.{field}")));
             if kind == "array" {
                 spec.put("items", parse(r#"{"type":"string"}"#).unwrap());
             }
-            assert!(!columns.has(&k), "duplicate database model {k} at {table}.{field}");
+            assert!(!columns.has(&k), "database model {k} shared by {} and {table}.{field}",columns.at(&k).s("origin"));
             let origin = format!("{table}.{field}");
             let rel = row[3].as_ref().unwrap();
             let att = row[4].as_ref().unwrap();
             attributes.insert(format!("{rel}/{att}"), origin.clone());
-            if kind != "array" && row[2].as_deref() != Some("20") {
+            if kind != "array" {
                 domains.insert(origin, k.clone());
             }
             columns.put(&k, spec);
@@ -218,12 +219,26 @@ impl Contract {
     pub fn resolve(&self, v: &Value) -> Value {
         self.resolve_at(v, 0)
     }
+    fn normalized_type(&self, raw: &Value) -> Value {
+        let mut spec = self.resolve(raw);
+        if let Value::List(types) = spec.at("type") {
+            assert!(types.len()==2 && types.iter().any(|v| v.text()==Ok("null")),
+                "unsupported union {}",raw.encode());
+            let kind = types.iter().find(|v| v.text()!=Ok("null")).expect("missing non-null type").copy();
+            spec.put("type",kind);
+            spec.put("nullable",Value::Bool(true));
+        }
+        spec
+    }
     pub fn schema(&self, v: &Value) -> Value {
         self.expand(v, 0)
     }
     fn expand(&self, v: &Value, depth: u32) -> Value {
         assert!(depth < 32, "recursive JSON schema");
-        let mut spec = self.resolve(v);
+        let mut spec = self.normalized_type(v);
+        for feature in ["oneOf","anyOf","allOf","discriminator","if","then","else","patternProperties"] {
+            assert!(!spec.has(feature), "unsupported schema keyword {feature} in {}",v.encode());
+        }
         if spec.has("pattern") {
             assert_eq!(
                 spec.s("pattern"),
@@ -250,20 +265,24 @@ impl Contract {
     }
     fn refined(&self, key: &str, raw: &Value) -> bool {
         let s = self.resolve(raw);
-        matches!(s.s("type"), "integer" | "string" | "boolean")
+        !s.yes("nullable") && matches!(s.s("type"), "integer" | "string" | "boolean")
             && !raw.s("$ref").starts_with("./Gen/Db.openapi.yaml#")
             && !self.domains.values().any(|n| n == key)
             && ["minimum","maximum","minLength","maxLength","enum","not","pattern","format"]
                 .iter().any(|k| raw.has(k))
     }
     pub fn ty(&self, raw: &Value) -> String {
+        let v = self.normalized_type(raw);
+        let ty = self.nonnull(raw, &v);
+        if v.yes("nullable") { format!("Nullable<{ty}>") } else { ty }
+    }
+    fn nonnull(&self, raw: &Value, v:&Value) -> String {
         if let Some(key) = raw.s("$ref").strip_prefix("#/components/schemas/") {
             let k = pointer(key);
             if self.refined(&k, self.schemas().at(&k)) {
                 return model(&k);
             }
         }
-        let v = self.resolve(raw);
         if let Some(name) = self.domains.get(v.s("origin")) {
             return name.clone();
         }
@@ -378,6 +397,7 @@ impl Contract {
 fn base(spec: &Value) -> &'static str {
     match spec.s("type") {
         "string" => "String",
+        "integer" if spec.s("format") == "int64" => "i64",
         "integer" if spec.s("format") == "uint32" => "u32",
         "integer" => "i32",
         "boolean" => "bool",

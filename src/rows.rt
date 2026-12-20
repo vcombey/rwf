@@ -42,12 +42,17 @@ impl<T: Column> Column for Option<T> {
 impl Column for Vec<String> {
     fn column(raw: Option<String>) -> Task<Self> {
         let value = raw.ok_or(Failure::Database)?;
-        text_array(&value).ok_or(Failure::Database)
+        text_array(&value).and_then(|v| v.into_iter().collect()).ok_or(Failure::Database)
+    }
+}
+impl Column for Vec<Option<String>> {
+    fn column(raw: Option<String>) -> Task<Self> {
+        text_array(&raw.ok_or(Failure::Database)?).ok_or(Failure::Database)
     }
 }
 
 // One-dimensional text[] output. An unquoted NULL cannot inhabit String.
-pub fn text_array(raw: &str) -> Option<Vec<String>> {
+pub fn text_array(raw: &str) -> Option<Vec<Option<String>>> {
     let source = if raw.starts_with('[') {
         let (bounds, tail) = raw.split_once('=')?;
         if bounds.matches('[').count() != 1 { return None; }
@@ -59,7 +64,8 @@ pub fn text_array(raw: &str) -> Option<Vec<String>> {
     let mut chars = inner.chars().peekable();
     loop {
         let mut item = String::new();
-        if chars.peek() == Some(&'"') {
+        let quoted = chars.peek() == Some(&'"');
+        if quoted {
             chars.next();
             loop {
                 match chars.next()? {
@@ -75,9 +81,9 @@ pub fn text_array(raw: &str) -> Option<Vec<String>> {
                 if matches!(c, '{' | '}' | '"' | '\\') { return None; }
                 item.push(c);
             }
-            if item.is_empty() || item == "NULL" { return None; }
+            if item.is_empty() { return None; }
         }
-        result.push(item);
+        result.push(if !quoted && item=="NULL" { None } else { Some(item) });
         match chars.next() {
             None => return Some(result),
             Some(',') => {},

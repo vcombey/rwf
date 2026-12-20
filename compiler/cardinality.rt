@@ -11,6 +11,7 @@ pub struct Analysis {
     pub count: Cardinality,
     pub inputs: Vec<Option<String>>,
     pub nullable: Vec<bool>,
+    pub dense: Vec<bool>,
 }
 fn relation(q: &Node, n: &str) -> String {
     let i = n.parse::<usize>().unwrap_or(0);
@@ -89,6 +90,9 @@ fn possibly_null(q: &Node, expr: &Node) -> bool {
         "RELABELTYPE" => possibly_null(q,expr.field(":arg")),
         "CASEEXPR" => possibly_null(q,expr.field(":defresult"))
             || expr.field(":args").children.iter().any(|arm| possibly_null(q,arm.field(":result"))),
+        "COALESCEEXPR" => expr.field(":args").children.iter().all(|arg| {
+            !matches!(arg.tag.as_str(),"CONST"|"COALESCEEXPR"|"RELABELTYPE") || possibly_null(q,arg)
+        }),
         "NULLIFEXPR" => true,
         _ => false,
     }
@@ -118,11 +122,20 @@ fn analyze(db: &mut Database, sql: &str, desc: &Description, c: &crate::Contract
     let query = root.only().only();
     if !input.trim().is_empty() || query.tag != "QUERY" { return Err("unexpected PostgreSQL query tree"); }
     let count = if desc.fields.is_empty() { Many } else { cardinality(db, query)? };
-    let mut info = Analysis { count, inputs: vec![None; desc.params.len()], nullable: Vec::new() };
+    let mut info = Analysis { count, inputs: vec![None; desc.params.len()], nullable: Vec::new(), dense: Vec::new() };
     inspect(query, query, &mut info, c)?;
     let outputs = if query.get(":commandType") == "1" { ":targetList" } else { ":returningList" };
+    let remove = if desc.fields.iter().any(|f|f.oid==1009) {
+        let rows=db.query("SELECT 'pg_catalog.array_remove(anycompatiblearray,anycompatible)'::regprocedure::oid", &[])?;
+        rows[0][0].clone().ok_or("missing array_remove")?
+    } else { String::new() };
     for entry in &query.field(outputs).children {
-        if entry.get(":resjunk") != "true" { info.nullable.push(possibly_null(query, entry.field(":expr"))); }
+        if entry.get(":resjunk") == "true" { continue; }
+        let expr = entry.field(":expr");
+        info.nullable.push(possibly_null(query, expr));
+        let args=&expr.field(":args").children;
+        info.dense.push(expr.tag=="FUNCEXPR" && expr.get(":funcid")==remove &&
+            args.len()==2 && args[1].tag=="CONST" && args[1].get(":constisnull")=="true");
     }
     Ok(info)
 }

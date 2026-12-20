@@ -23,7 +23,7 @@ pub fn issue(field: UpdateArticleField, code: &str) -> Option<Message> {
 }
 
 pub fn action(user: SignedIn, slug: ArticleSlug, input: ArticleForm) -> Action<UpdateArticleResponse> {
-    sql!("
+    let updated = sql!("
       UPDATE articles
       SET
         title = {input.title},
@@ -33,6 +33,10 @@ pub fn action(user: SignedIn, slug: ArticleSlug, input: ArticleForm) -> Action<U
         updated_at = now()
       WHERE slug = {slug} AND author_id = {user.id}
       RETURNING slug
-    ")?;
-    Ok(UpdateArticleResponse::Status303(Redirect::To(url!(/article/{slug}))))
+    ").optional()?;
+    match policy::update(if updated.is_some() { 1 } else { 0 }) {
+        303 => Ok(UpdateArticleResponse::Status303(Redirect::To(url!(/article/{slug})))),
+        404 => Err(Failure::Missing),
+        _ => Err(Failure::Database),
+    }
 }

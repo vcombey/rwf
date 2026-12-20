@@ -27,6 +27,12 @@ fn setting() -> Task<String> {
 }
 
 fn transactions() -> Task<()> {
+    let probe = sql!("SELECT ARRAY[NULL::text,'NULL','x'] AS labels, COALESCE(NULL::int,42) AS n, COALESCE(NULL::int,NULL::int) AS none")?;
+    let values:Vec<Option<String>> = probe.labels;
+    assert_eq!(values, vec![None,Some("NULL".to_string()),Some("x".to_string())]);
+    let n:i32 = probe.n;
+    assert_eq!(n,42);
+    assert_eq!(probe.none,None);
     sql!("SELECT set_config('rwf.probe', 'initial', false) AS value")?;
     let cancelled: Task<()> = transaction(|| {
         sql!("SELECT set_config('rwf.probe', 'first', false) AS value")?;

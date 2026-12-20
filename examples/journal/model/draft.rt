@@ -2,7 +2,7 @@
 use crate::generated::Message;
 
 pub fn required(text: &mut String, error: Message, trim: bool) -> Option<Message> {
-    if text.trim().is_empty() { return Some(error); }
+    if policy::draft(text.trim().len() as u32) == 422 { return Some(error); }
     if trim { *text = text.trim().to_string(); }
     None
 }

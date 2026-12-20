@@ -26,6 +26,18 @@ pub fn parameter<T: Decode>(schema: &str, raw: Option<&String>) -> Parse<T> {
     T::decode(&v)
 }
 
+pub fn query<T: Decode>(schema:&str, raw:Option<&Vec<String>>) -> Parse<T> {
+    let Some(values) = raw else { return T::field(None); };
+    let spec = parse(schema)?;
+    if let Some(items) = spec.get("items") {
+        let value = Value::List(values.iter().map(|s|scalar(items,s.clone(),false)).collect());
+        validate(&spec,&value)?;
+        T::decode(&value)
+    } else if values.len() == 1 {
+        parameter(schema,values.first())
+    } else { Err("duplicate_field") }
+}
+
 struct Input {
     raw: Value,
     repeated: Vec<String>,

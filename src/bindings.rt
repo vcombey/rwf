@@ -67,7 +67,7 @@ macro_rules! statement {
     }
 }
 
-// Keep the wire reader, typed decoder and writer tied to the same field list.
+// Keep the typed decoder and writer tied to the same field list.
 macro_rules! model {
     (pub struct $name:ident { $($key:ident: $ty:ty),* }) => {
         record! { pub struct $name { $($key: $ty),* } }
@@ -81,8 +81,8 @@ macro_rules! model {
             fn encode(&self) -> String {
                 let mut fields: Vec<String> = Vec::new();
                 $(
-                    let encoded = self.$key.encode();
-                    if encoded != "null" {
+                    if !self.$key.omitted() {
+                        let encoded = self.$key.encode();
                         fields.push(format!("{}:{}", $crate::rwf::quote(stringify!($key)), encoded));
                     }
                 )*
