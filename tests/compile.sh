@@ -16,14 +16,14 @@ for dep in core os,core access,core,os heap,core,access,os global,core alloc,cor
     fi
     args+=("$lib=$file")
 done
+deps=core,std
 if [[ -f coil_dep/src/lib.rs ]]; then
     args+=("coil=coil_dep/src/lib.rs,core,std" "rwf_rules=rwf_host/rules.rt,core")
+    deps+=,coil,rwf_rules
 fi
 if [[ -f policy.rt ]]; then
-    args+=(policy=policy.rt "$name=$main,core,std,coil,rwf_rules,policy")
-elif [[ -f coil_dep/src/lib.rs ]]; then
-    args+=("$name=$main,core,std,coil,rwf_rules")
-else
-    args+=("$name=$main,core,std")
+    args+=(policy=policy.rt)
+    deps+=,policy
 fi
+args+=("$name=$main,$deps")
 exec "$tool" "${args[@]}"

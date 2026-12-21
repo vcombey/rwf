@@ -15,6 +15,9 @@ fn main() {
     assert!(MixedRule::new(4).is_ok());
     assert!(PartialRange::new(0).is_err());
     assert!(PartialRange::new(1).is_ok());
+    assert_eq!(Level::ok().as_str(),"ok");
+    assert!(Level::new("long".to_string()).is_err());
+    assert!(Level::new("no".to_string()).is_err());
     assert!(Initials::new("é".to_string()).is_err());
     assert_eq!(Initials::new("é🐈".to_string()).unwrap().clone().into_inner(), "é🐈");
     assert!(Initials::new("a\0b".to_string()).is_err());

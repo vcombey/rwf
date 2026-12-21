@@ -36,6 +36,7 @@ prepare() {
             MixedRule:{type:"integer",minimum:1,maximum:9,enum:[2,4]},
             PartialRange:{type:"integer",minimum:0.5,maximum:3},
             Initials:{type:"string",minLength:2,maxLength:3},
+            Level:{type:"string",minLength:2,maxLength:3,enum:["ok","long"]},
             Latin:{type:"string",minLength:1,maxLength:3,pattern:"^[a-z]+$"}
         }' "$fixtures/requests.json" >"$tmp/more/openapi.input.json"
 }

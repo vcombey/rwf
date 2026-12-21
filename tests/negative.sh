@@ -17,7 +17,8 @@ diff -u - actual <<'EXPECTED'
 /
 /?feed=following
 EXPECTED
-echo 'PASS typed URL segments, percent encoding and optional query parameters'
+echo 'PASS Journal decisions, scalar domains, URL segments and optional query parameters'
+if [[ ${2:-} == --smoke ]]; then exit 0; fi
 mv original main.rt
 bash "$tests/compile.sh" offline
 while IFS=$'\t' read -r route before after diagnostic; do

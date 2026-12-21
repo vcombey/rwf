@@ -1,5 +1,6 @@
 #![dialect(Rust)]
 // Oracle for the small experiment's line protocol. Only synthetic single-line values.
+mod pg;
 mod postgres;
 use postgres::{Database, origin};
 

@@ -768,14 +768,15 @@ impl Contract {
                         if let Ok(value) = item.text() {
                             let method = model(value);
                             let literal = format!("String::from({value:?})");
-                            let constructor = if schema.has("minLength") || schema.has("maxLength") {
+                            // An enum can include literals ruled out by the other constraints.
+                            if value.contains('\0') { continue; }
+                            let (mark, constructor) = if schema.has("minLength") || schema.has("maxLength") {
                                 let len = value.chars().count() as i64;
-                                assert!(len >= schema.at("minLength").integer().unwrap_or(0)
-                                    && len <= schema.at("maxLength").integer().unwrap_or(i64::MAX),
-                                    "{name}: enum literal violates string length");
-                                format!("Self::from_validated({literal}).expect(\"checked enum length\")")
-                            } else { format!("Self {{ value: {literal} }}") };
-                            out.push_str(&format!("impl {name} {{ pub fn {method}() -> Self {{ {constructor} }} }}\n"));
+                                if len < schema.at("minLength").integer().unwrap_or(0)
+                                    || len > schema.at("maxLength").integer().unwrap_or(i64::MAX) { continue; }
+                                ("", format!("Self::from_validated({literal}).expect(\"checked enum length\")"))
+                            } else { ("#[total] ", format!("Self {{ value: {literal} }}")) };
+                            out.push_str(&format!("impl {name} {{ {mark}pub fn {method}() -> Self {{ {constructor} }} }}\n"));
                         }
                     }
                 }
@@ -858,6 +859,7 @@ fn text_domain(out: &mut String, name: &str, schema: &Value) {
     let mut fields = String::new();
     let mut checks = String::new();
     let mut clauses = String::new();
+    let mut borrowed = String::new();
     let encoding = "(chars : List ℕ) → AreScalars chars →";
     for (key, lower, error) in [("minLength",true,"too_short"),("maxLength",false,"too_long")] {
         let Some(raw) = schema.get(key) else { continue; };
@@ -868,6 +870,7 @@ fn text_domain(out: &mut String, name: &str, schema: &Value) {
         fields.push_str(&format!("    ghost {key}: {{ {encoding} value ≡ encode_all chars → {fact} }},\n"));
         checks.push_str(&format!("        if count {op} {n} {{ return Err({error:?}); }}\n"));
         clauses.push_str(&format!("        ensures {key} {{ {encoding} result ≡ encode_all chars → {fact} }}\n"));
+        borrowed.push_str(&format!("        ensures {key} {{ {encoding} result.now ≡ encode_all chars → {fact} }}\n"));
     }
     let validator = domain_validation(schema,true);
     out.push_str(&format!("pub struct {name} {{
@@ -880,6 +883,9 @@ impl {name} {{
         let count = value.as_str().chars().count();
 {checks}        Ok(Self {{ value }})
     }}
+    #[total]
+    pub fn as_str(&self) -> &str
+{borrowed}    {{ self.value.as_str() }}
     #[total]
     pub fn into_inner(self) -> String
 {clauses}    {{ self.value }}

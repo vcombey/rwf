@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Verify Journal, then change only the OpenAPI bound in the staged copy.
+# Verify Journal, then independently weaken a constructor and widen an OpenAPI bound.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 if [[ ${1:-} == --prepare ]]; then
@@ -22,6 +22,7 @@ generator=$PWD/bazel-bin/$pkg/gen/app
 generate() { (cd "$tmp/app" && "$generator"); }
 generate
 bazel build "//$pkg/app:app" "$@"
+bash "$root/tests/negative.sh" "$tmp/app" --smoke
 # Corrupt only the title constructor. The field invariant must still prevent
 # construction of a value that the original schema would reject.
 file="$tmp/app/generated.rt"
