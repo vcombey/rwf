@@ -12,9 +12,14 @@ pub async fn action(ctx: Context, form: LoginView) -> Action<AccountResponse> {
         <p><a href={url!(/register)}>{msg_create_account(locale)}</a></p>
         <form method="post" action={url!(/login)} data-rwf-form-error="journal-form-error">
           <section class="grid gap-4">
-            @{account_field("login",form.email,&msg_email_label(locale),url!(/login))}
-            @{password("login",form.secret_password,locale)}
-            @{submit(&msg_sign_in(locale))}
+            <AccountField
+              prefix="login"
+              field={form.email}
+              label={&msg_email_label(locale)}
+              action={url!(/login)}
+            />
+            <Password prefix="login" field={form.secret_password} {locale} />
+            <Submit label={&msg_sign_in(locale)} />
           </section>
         </form>
       </section>

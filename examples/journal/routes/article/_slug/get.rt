@@ -92,9 +92,9 @@ pub async fn action<F: Format<ArticleDetails>>(ctx: Context, slug: ArticleSlug) 
         } else {
             html! {
               <p>
-                <a href={url!(/login)}>{"Sign in"}</a>
+                <a href={url!(/login)}>Sign in</a>
                 {" or "}
-                <a href={url!(/register)}>{"create an account"}</a>
+                <a href={url!(/register)}>create an account</a>
                 {" to leave a comment."}
               </p>
             }
@@ -110,7 +110,7 @@ pub async fn action<F: Format<ArticleDetails>>(ctx: Context, slug: ArticleSlug) 
                   <a href={url!(/profile/{c.username})}>{c.username}</a>
                   <small class="ms-2">{c.published}</small>
                 </div>
-                @{if c.owner {
+                {if c.owner {
                   html! {
                     <ui-button>
                       <button
@@ -145,9 +145,14 @@ pub async fn action<F: Format<ArticleDetails>>(ctx: Context, slug: ArticleSlug) 
                 <a href={url!(/profile/{post.author.username})}>{post.author.username}</a>
                 <small class="ms-2">{a.published}</small>
               </div>
-              @{edit}
-              @{follow(&post.author.username,post.author.following,a.owner,signed)}
-              @{favorite(&slug,post.favoritesCount,post.favorited,signed)}
+              {edit}
+              <Follow
+                name={&post.author.username}
+                following={post.author.following}
+                owner={a.owner}
+                {signed}
+              />
+              <Favorite slug={&slug} count={post.favoritesCount} mine={post.favorited} {signed} />
             </div>
           </header>
           <div class="grid max-w-2xl gap-6">
@@ -158,11 +163,11 @@ pub async fn action<F: Format<ArticleDetails>>(ctx: Context, slug: ArticleSlug) 
             >
               {post.body}
             </div>
-            <div class="flex flex-wrap gap-2 empty:hidden">@{tags(post.tagList)}</div>
+            <div class="flex flex-wrap gap-2 empty:hidden">{tags(post.tagList)}</div>
             <section class="grid gap-4">
-              <h2 class="text-lg font-semibold">{"Comments"}</h2>
-              @{add}
-              @{discussion}
+              <h2 class="text-lg font-semibold">Comments</h2>
+              {add}
+              {discussion}
             </section>
           </div>
         })

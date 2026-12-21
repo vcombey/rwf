@@ -11,7 +11,6 @@ pub async fn action(ctx: Visitor, tag: Option<String>, filter: Option<FeedFilter
         Some(t) if !t.is_empty() => format!("#{t}"),
         _ => String::new(),
     };
-    let posts = feed(ctx.user, Source::Home(tag, following), page).await?;
     let popular = sql!("
       SELECT coalesce(tag, '') AS label
       FROM articles
@@ -34,21 +33,21 @@ pub async fn action(ctx: Visitor, tag: Option<String>, filter: Option<FeedFilter
     } else { html! {} };
     Ok(HomeResponse::Status200(html! {
       <header class="grid gap-2">
-        <h1 class="text-3xl font-semibold">{"Journal"}</h1>
+        <h1 class="text-3xl font-semibold">Journal</h1>
         <p>{"Read, write, and follow the people whose stories you want to keep up with."}</p>
       </header>
       <div class="grid items-start gap-6 md:grid-cols-[minmax(0,1fr)_12rem]">
         <section>
           <nav class="flex flex-wrap items-center gap-2" aria-label="Article feeds">
             <ui-button><a data-slot="button" href={url!(/)}>{"Global feed"}</a></ui-button>
-            @{subscriptions}
+            {subscriptions}
             <strong class="empty:hidden">{active}</strong>
           </nav>
-          @{posts}
+          <Feed user_id={ctx.user} source={Source::Home(tag, following)} {page} />
         </section>
         <aside class="grid gap-2">
-          <header><h2 class="text-lg font-semibold">{"Popular tags"}</h2></header>
-          <div class="flex flex-wrap gap-2">@{crate::components::social::tags(labels)}</div>
+          <header><h2 class="text-lg font-semibold">Popular tags</h2></header>
+          <div class="flex flex-wrap gap-2">{crate::components::social::tags(labels)}</div>
         </aside>
       </div>
     }))

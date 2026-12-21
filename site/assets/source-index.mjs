@@ -111,6 +111,15 @@ function rattle(file, index, tables) {
       const direct = /^\s*(?:!|(?:::<[^>]+>)?\()/.test(after)
       const qualified = before.match(/(\w+)::$/)
       let symbol
+      if (before.endsWith('<') && /^[A-Z]/.test(name) && /^(?:\s|\/?>|$)/.test(after)) {
+        const fn = name.replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+          .replace(/([A-Z])([A-Z][a-z])/g, '$1_$2').toLowerCase()
+        const component = defs.get(fn) || imports.get(fn)
+        if (component) {
+          reference(file, i, at, name, component, owner, true)
+          continue
+        }
+      }
       if (name === 'url' && after.startsWith('!(')) {
         const route = after.slice(2).split(/[?)]/, 1)[0].replace(/\{[^}]+\}/g, '{}')
         symbol = module('generated')?.defs.get(route)

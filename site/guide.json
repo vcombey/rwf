@@ -314,8 +314,20 @@
             ],
             "file": "starter/routes/layout.rt",
             "detail": [
-              "The layout inserts the rendered Html fragment with <code>@{page}</code>. Keep user text in escaped expressions.",
-              "Le document insère le fragment Html avec <code>@{page}</code>. Conservez les textes saisis dans des expressions échappées."
+              "Use <code>{page}</code> to insert the rendered Html fragment. The same braces escape text values.",
+              "Insérez le fragment Html avec <code>{page}</code>. Les mêmes accolades échappent les valeurs textuelles."
+            ]
+          },
+          {
+            "id": "view-components",
+            "title": [
+              "Call a view component",
+              "Appeler un composant de vue"
+            ],
+            "file": "examples/journal/components/editor.rt",
+            "detail": [
+              "The tag <code>&lt;EditorField /&gt;</code> calls <code>editor_field</code>. Attributes match the function parameters by name. Inside <code>&lt;Labeled&gt;</code>, the nested markup supplies the <code>children</code> argument. The shorthand <code>{label}</code> means <code>label={label}</code>.",
+              "La balise <code>&lt;EditorField /&gt;</code> appelle <code>editor_field</code>. Les attributs portent les noms des paramètres de la fonction. Le contenu de <code>&lt;Labeled&gt;</code> fournit le paramètre <code>children</code>. Le raccourci <code>{label}</code> équivaut à <code>label={label}</code>."
             ]
           }
         ],

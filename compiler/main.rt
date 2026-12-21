@@ -10,6 +10,7 @@ mod postgres;
 mod routes;
 mod sqlgen;
 mod source;
+mod views;
 
 use contract::*;
 use encoding::{quote, Encode};
@@ -80,6 +81,7 @@ fn main() {
     contract.models(&mut code);
     refresh::emit(&contract,&subscriptions,&mut code);
     let mut index = 0;
+    let components = views::index(source.object().unwrap());
     for (path, text) in source.object().unwrap() {
         let src = text.text().unwrap();
         assert!(
@@ -103,7 +105,7 @@ fn main() {
         }
         let filename = format!("{name}.rt");
         let expanded = sqlgen::scan(&mut db, &contract, src, path, &name, &mut statements, &mut code);
-        write(&filename, &expanded);
+        write(&filename, &views::expand(&components,path,&expanded));
         files.insert(path.clone(), name);
         index += 1;
     }

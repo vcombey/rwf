@@ -45,7 +45,7 @@ cat >profile-layout <<'END'
 #![dialect(Rust)]
 use crate::rwf::*;
 pub fn layout(child: Html, _: &str, _: bool) -> Html {
-    html!{<section><h2>{"Profile"}</h2>@{child}</section>}
+    html!{<section><h2>{"Profile"}</h2>{child}</section>}
 }
 END
 jq --rawfile action filters --rawfile error missing --rawfile profile profile-layout '
