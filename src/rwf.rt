@@ -201,7 +201,6 @@ pub fn required<T>(rows: Task<Vec<T>>) -> Task<T> {
     }
 }
 pub trait Optional<T> {
-    #[total]
     fn optional(self) -> Task<Option<T>>;
 }
 impl<T> Optional<T> for Task<T> {
@@ -238,7 +237,6 @@ pub fn failure(error: Failure, missing: u32) {
 }
 
 pub trait Format<T> {
-    #[total]
     fn json() -> bool;
     type Body;
     fn respond(data: T, view: impl FnOnce(T) -> Task<Html>) -> Task<Self::Body>;
