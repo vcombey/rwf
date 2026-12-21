@@ -1,0 +1,49 @@
+GLOSSARY.md
+  s_643b644ff93018::t_f0cfae9e379ded 18-21
+README.md
+  s_643b644ff93018::t_b3de9717d709fd 106-113
+browser/rwf-auto-refresh.mjs
+  s_643b644ff93018::t_06c2cba685851b 1,24,34-38,52
+browser/rwf-htmx.mjs
+  s_643b644ff93018::t_7ac2ca82c4fed2 1,160-170,232-241,275-284,337-347,363-368
+browser/rwf-layout.mjs
+  s_643b644ff93018::t_5602311874ce2c 1-12
+compiler/routes.rt
+  s_643b644ff93018::t_de79832f4f51c1 249-251,254-255,259-268,718-719
+docs/adr/0004-shared-layout-navigation.md
+  s_643b644ff93018::t_53e58d27de0723 1-17
+host/channel.rt
+  s_643b644ff93018::t_4e2ae46e683243 13,32
+host/host.rt
+  s_643b644ff93018::t_a8ac892edb3c57 3,188-220,246-248,292-294,310,402,425,469,483-485
+host/live.rt
+  s_643b644ff93018::t_fb47cfef306179 38-42,56
+src/rwf.rt
+  s_643b644ff93018::t_8e74f5381a494a 36-40,42-50,58-69,71-88
+src/transport.rt
+  s_643b644ff93018::t_d7d24b27816464 12
+tests/contracts.sh
+  s_643b644ff93018::t_4ae3971ef1593d 44-53,76-85
+tests/native_browser.sh
+  s_643b644ff93018::t_ffe44a6e49dbb9 35-45
+tests/native_forms.rt
+  s_643b644ff93018::t_1aaddd66675210 32,35,38-41
+tests/native_host.sh
+  s_643b644ff93018::t_90465c138000f0 75-95,174-176,287-291
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "75908697552a25b77fe79ca5bb58117aaab4e951",
+  "prompts": {},
+  "sessions": {
+    "s_643b644ff93018": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a294e8-881b-71a1-b108-62a9eb63f032",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    }
+  }
+}
