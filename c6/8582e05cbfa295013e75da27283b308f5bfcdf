@@ -1,0 +1,81 @@
+.github/workflows/checks.yml
+  s_643b644ff93018::t_7cfa01a582b03b 34,39-40,46-47
+GLOSSARY.md
+  s_643b644ff93018::t_80e89f254451ec 14-17
+README.md
+  s_643b644ff93018::t_f7ad25bfce1368 19,32-58
+compiler/main.rt
+  s_643b644ff93018::t_879edef4ba3983 13,84,108
+compiler/source.rt
+  s_643b644ff93018::t_09634d93c50caa 5,18-31,36-37,39-68,103-111,132-143,146-151,153-155,159,162,164-169,174-192
+compiler/views.rt
+  s_643b644ff93018::t_0207952d23d5e8 1-237
+docs/adr/0001-view-component-calls.md
+  s_643b644ff93018::t_7df4b168952b9a 1-53
+examples/journal/components/editor.rt
+  s_643b644ff93018::t_d2c527bdcaf5c3 13,17-22,32-36
+examples/journal/components/feed.rt
+  s_643b644ff93018::t_5b43ce4a4692a3 33-34,114-119,127,135-136
+examples/journal/components/fields.rt
+  s_643b644ff93018::t_8d95b01b8da905 15,36,42-43,122
+examples/journal/components/profile.rt
+  s_643b644ff93018::t_e64f9f9ff12747 33,35,38,50
+examples/journal/routes/article/_slug/comments/get.rt
+  s_643b644ff93018::t_66691350bacaa0 20-21
+examples/journal/routes/article/_slug/get.rt
+  s_643b644ff93018::t_3fe16dd9daa3a7 95,97,113,148-155,166,168-170
+examples/journal/routes/get.rt
+  s_643b644ff93018::t_6bf0b7d6f594e3 36,43,46,49-50
+examples/journal/routes/layout.rt
+  s_643b644ff93018::t_113aa903f3f077 12,44
+examples/journal/routes/login/get.rt
+  s_643b644ff93018::t_f9bf9fe9a9ae7a 15-22
+examples/journal/routes/register/get.rt
+  s_643b644ff93018::t_417f251df04d28 11-14
+examples/journal/routes/register/layout.rt
+  s_643b644ff93018::t_11b39c699efceb 11
+examples/journal/routes/settings/get.rt
+  s_643b644ff93018::t_7c0e067c6556c8 17-22
+site/assets/source-index.mjs
+  s_643b644ff93018::t_855ceb04cbcc97 114-122
+site/guide.json
+  s_643b644ff93018::t_cbd031c2d66082 317-330
+src/rwf.rt
+  s_643b644ff93018::t_952e4e20f80c9d 29,32,245-268,273,311
+starter/routes/get.rt
+  s_643b644ff93018::t_7211bae30eee23 8-9
+starter/routes/hello/_name/get.rt
+  s_643b644ff93018::t_308e9eeb250a17 8
+starter/routes/layout.rt
+  s_643b644ff93018::t_9898d8369f214e 8
+tests/formatting.sh
+  s_643b644ff93018::t_65ecaeba6ef6b8 26,28-32,88-92
+tests/native.sh
+  s_643b644ff93018::t_aaf9858c78e035 127-130
+tests/native_forms.rt
+  s_643b644ff93018::t_440cabf128a396 32
+tests/site.sh
+  s_643b644ff93018::t_a3c20f56bca72d 132,139,151-154,157
+tests/views.rt
+  s_643b644ff93018::t_8773eb5ce7f922 1-41
+tests/views.sh
+  s_643b644ff93018::t_d445b863ac023a 1-50
+tools/formatter.js
+  s_643b644ff93018::t_ad301a08a6399d 13-14,38,41,53,57,118-142,162-167,282-285,312-317,330-341,347,358-362,364
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c68582e05cbfa295013e75da27283b308f5bfcdf",
+  "prompts": {},
+  "sessions": {
+    "s_643b644ff93018": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a294e8-881b-71a1-b108-62a9eb63f032",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    }
+  }
+}
