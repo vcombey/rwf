@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Verify Journal, then independently weaken a constructor and widen an OpenAPI bound.
+# Verify Journal and the full OpenAPI refinement suite, then independently
+# weaken constructors and widen bounds to confirm each proof is active.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 if [[ ${1:-} == --prepare ]]; then
@@ -8,6 +9,9 @@ if [[ ${1:-} == --prepare ]]; then
     bash "$root/tools/stage.sh" app "$2/app" "$app" "$app"
     jq '.components.schemas.PageNumber.maximum = 214748365' \
         "$2/app/openapi.input.json" >"$2/wide.json"
+    fixtures=$root/tests/openapi
+    bash "$root/tools/stage.sh" app "$2/refinements" "$fixtures/requests" "$root/starter"
+    jq -f "$fixtures/refinements.jq" "$fixtures/requests.json" >"$2/refinements/openapi.input.json"
     exit
 fi
 inputs=$1
@@ -15,7 +19,7 @@ shift
 cd "${RATTLE_ROOT:?Set RATTLE_ROOT to a prepared Rattle workspace}"
 tmp=$(mktemp -d "$PWD/rwf_pagination_XXXXXXXX")
 trap 'rm -r "$tmp"' EXIT
-cp -R "$inputs/gen" "$inputs/app" "$tmp/"
+cp -R "$inputs/gen" "$inputs/app" "$inputs/refinements" "$tmp/"
 pkg=${tmp##*/}
 bazel build "//$pkg/gen:app" "$@"
 generator=$PWD/bazel-bin/$pkg/gen/app
@@ -43,3 +47,37 @@ if bazel build "//$pkg/app:app" "$@" >"$tmp/log" 2>&1 || ! grep -q 'page_offset'
     exit 1
 fi
 echo 'PASS widening PageNumber.maximum invalidates the offset proof'
+
+# Formally prove all 60+ generated refinement domains and downstream #[total]
+# consumers (safe_div, total_cents, first_tag, uuid_hyphen, date_sep, etc.).
+(cd "$tmp/refinements" && "$generator")
+sed '/^fn main() { host::main(); }$/d' "$tmp/refinements/main.rt" >"$tmp/refinements/entry"
+cat "$root/tests/openapi/refinements.rt" >>"$tmp/refinements/entry"
+mv "$tmp/refinements/entry" "$tmp/refinements/main.rt"
+bazel build "//$pkg/refinements:app" "$@"
+"$PWD/bazel-bin/$pkg/refinements/app"
+echo 'PASS Rattle formally proved all refinement domains and downstream total consumers'
+
+# Falsify individual domain checks to confirm each ghost invariant is enforced.
+cp "$tmp/refinements/generated.rt" "$tmp/refinements/generated.good.rt"
+falsify() {
+    local domain=$1 pattern=$2 replace=$3
+    cp "$tmp/refinements/generated.good.rt" "$tmp/refinements/generated.rt"
+    sed "/^impl $domain {\$/,/^}\$/s|$pattern|$replace|" "$tmp/refinements/generated.rt" >"$tmp/bad"
+    if cmp -s "$tmp/bad" "$tmp/refinements/generated.rt"; then
+        echo "Falsification rewrite did not match for $domain" >&2
+        exit 1
+    fi
+    mv "$tmp/bad" "$tmp/refinements/generated.rt"
+    if bazel build "//$pkg/refinements:app" "$@" >"$tmp/log" 2>&1 || ! grep -q "$domain.*from_validated" "$tmp/log"; then
+        tail -100 "$tmp/log" >&2
+        echo "Expected proof rejection after weakening $domain" >&2
+        exit 1
+    fi
+    echo "PASS ghost invariant rejects weakened $domain check"
+}
+falsify NonZeroDivisor 'if value == 0 ' 'if false '
+falsify NonEmptyTags 'if value.len() < 1 ' 'if false '
+falsify Price 'if scaled > 99999999 ' 'if scaled > 100000000 '
+falsify EmailField 'if !rwf_rules::is_email' 'if false && !rwf_rules::is_email'
+falsify Latin 'if !rwf_rules::bytes_in_ranges' 'if false && !rwf_rules::bytes_in_ranges'

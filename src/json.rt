@@ -287,7 +287,10 @@ impl Encode for Decimal { fn encode(&self) -> String { self.0.clone() } }
 impl std::fmt::Display for Decimal {
     fn fmt(&self, f:&mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str(&self.0) }
 }
-impl Clone for Decimal { fn clone(&self) -> Self { Self(self.0.clone()) } }
+impl Clone for Decimal {
+    #[total]
+    fn clone(&self) -> Self { Self(self.0.clone()) }
+}
 
 // Open objects must retain unknown fields across a read/write cycle.
 pub struct JsonValue(String);
@@ -323,3 +326,125 @@ pub enum Never {}
 impl Clone for Never {fn clone(&self) -> Self {match *self {}}}
 impl Decode for Never {fn decode(_: &Value) -> Parse<Self> {Err(INVALID)}}
 impl Encode for Never {fn encode(&self) -> String {match *self {}}}
+
+// Exact decimal comparison, integer rounding and multipleOf without floats.
+// Normalized form: (sign: -1|0|1, exp: i64 of leading digit, digits: significant trimmed).
+pub fn decimal_magnitude(raw: &str) -> Parse<(i64, String)> {
+    let (mantissa, exponent) = match raw.split_once(|c: char| c == 'e' || c == 'E') {
+        Some((m, e)) => (m, e.parse::<i64>().map_err(|_| INVALID)?),
+        None => (raw, 0),
+    };
+    let (whole, frac) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let digits = format!("{whole}{frac}");
+    let significant = digits.trim_start_matches('0');
+    let scale = significant.len() as i64 - frac.len() as i64;
+    Ok((exponent.checked_add(scale).ok_or(INVALID)?, significant.trim_end_matches('0').to_string()))
+}
+
+pub fn decimal_compare(x: &str, y: &str) -> Parse<i32> {
+    let (i, u) = decimal_magnitude(x.trim_start_matches('-'))?;
+    let (j, v) = decimal_magnitude(y.trim_start_matches('-'))?;
+    let left = if u.is_empty() { 0 } else if x.starts_with('-') { -1 } else { 1 };
+    let right = if v.is_empty() { 0 } else if y.starts_with('-') { -1 } else { 1 };
+    if left != right { return Ok(if left < right { -1 } else { 1 }); }
+    if left == 0 || (i == j && u == v) { return Ok(0); }
+    Ok(if i < j || (i == j && u < v) { -left } else { left })
+}
+
+// Return (sign, sig_digits_trimmed_no_trailing_zeros, unit_exponent) so value = sign * sig * 10^unit_exp.
+pub fn decimal_canonical(raw: &str) -> Parse<(i8, String, i64)> {
+    let negative = raw.starts_with('-');
+    let body = raw.trim_start_matches('-');
+    let (mantissa, exponent) = match body.split_once(|c: char| c == 'e' || c == 'E') {
+        Some((m, e)) => (m, e.parse::<i64>().map_err(|_| INVALID)?),
+        None => (body, 0),
+    };
+    let (whole, frac) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let digits = format!("{whole}{frac}");
+    let stripped = digits.trim_start_matches('0');
+    let sig = stripped.trim_end_matches('0');
+    if sig.is_empty() { return Ok((0, String::new(), 0)); }
+    let trailing = (stripped.len() - sig.len()) as i64;
+    let unit_exp = exponent.checked_sub(frac.len() as i64).ok_or(INVALID)?
+        .checked_add(trailing).ok_or(INVALID)?;
+    Ok((if negative { -1 } else { 1 }, sig.to_string(), unit_exp))
+}
+
+fn mod_pow10(mut exp: u64, m: u128) -> u128 {
+    let mut res = 1u128 % m;
+    let mut base = 10u128 % m;
+    while exp > 0 {
+        if exp & 1 == 1 { res = (res * base) % m; }
+        base = (base * base) % m;
+        exp >>= 1;
+    }
+    res
+}
+
+// Exact check for `value` being an integer multiple of `step` (step > 0).
+// No floating point and O(len(value) + log(exp_diff)) time.
+pub fn decimal_multiple_of(value: &str, step: &str) -> Parse<bool> {
+    let (s_sign, s_sig, s_exp) = decimal_canonical(step)?;
+    if s_sign <= 0 { return Err(INVALID); }
+    let (v_sign, v_sig, v_exp) = decimal_canonical(value)?;
+    if v_sign == 0 { return Ok(true); }
+    // Both s_sig and v_sig have no trailing zeros, so if v_exp < s_exp,
+    // v / s has a factor of 10 in the denominator that cannot cancel.
+    if v_exp < s_exp { return Ok(false); }
+    let d: u128 = s_sig.parse().map_err(|_| INVALID)?;
+    if d == 0 { return Err(INVALID); }
+    let mut rem = 0u128;
+    for b in v_sig.bytes() {
+        rem = (rem * 10 + (b - b'0') as u128) % d;
+    }
+    let diff = (v_exp - s_exp) as u64;
+    let pow = mod_pow10(diff, d);
+    Ok(((rem * pow) % d) == 0)
+}
+
+// Exact floor and ceiling of a JSON decimal string into i64 (when representable).
+// Returns (floor, is_exact_integer).
+pub fn decimal_floor_exact(raw: &str) -> Option<(i64, bool)> {
+    let (sign, sig, unit_exp) = decimal_canonical(raw).ok()?;
+    if sign == 0 { return Some((0, true)); }
+    if unit_exp >= 0 {
+        if unit_exp > 19 { return None; }
+        let mut acc: i64 = 0;
+        for b in sig.bytes() {
+            let d = (b - b'0') as i64;
+            acc = acc.checked_mul(10)?;
+            acc = if sign < 0 { acc.checked_sub(d)? } else { acc.checked_add(d)? };
+        }
+        for _ in 0..unit_exp { acc = acc.checked_mul(10)?; }
+        return Some((acc, true));
+    }
+    // Fractional number: split sig into integer prefix and non-zero fractional tail
+    let frac_len = (-unit_exp) as usize;
+    let int_part = if sig.len() > frac_len { &sig[..sig.len() - frac_len] } else { "" };
+    let mut acc: i64 = 0;
+    for b in int_part.bytes() {
+        let d = (b - b'0') as i64;
+        acc = acc.checked_mul(10)?;
+        acc = if sign < 0 { acc.checked_sub(d)? } else { acc.checked_add(d)? };
+    }
+    // Truncated toward zero; for negative numbers with non-zero fraction, floor is acc - 1
+    let floor = if sign < 0 { acc.checked_sub(1)? } else { acc };
+    Some((floor, false))
+}
+
+// Extract (scale <= 9, step: i64 >= 1) from a positive decimal `multipleOf` string,
+// e.g. "0.01" -> Some((2, 1)), "0.05" -> Some((2, 5)), "2" -> Some((0, 2)).
+pub fn decimal_step_scale(step: &str) -> Option<(u8, i64)> {
+    let (sign, sig, unit_exp) = decimal_canonical(step).ok()?;
+    if sign <= 0 { return None; }
+    if unit_exp >= 0 {
+        if unit_exp > 18 { return None; }
+        let mut k: i64 = sig.parse().ok()?;
+        for _ in 0..unit_exp { k = k.checked_mul(10)?; }
+        return Some((0, k));
+    }
+    let scale = (-unit_exp) as u64;
+    if scale > 9 { return None; }
+    let k: i64 = sig.parse().ok()?;
+    Some((scale as u8, k))
+}

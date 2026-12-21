@@ -73,6 +73,108 @@ macro_rules! domain_impl {
     }
 }
 
+macro_rules! scaled_domain_impl {
+    ($name:ident, direct) => {
+        impl $name {
+            #[total]
+            pub fn new(value: $crate::json::Decimal) -> $crate::json::Parse<Self> {
+                Self::from_validated(value)
+            }
+        }
+        impl $crate::json::Decode for $name {
+            fn decode(value: &$crate::json::Value) -> $crate::json::Parse<Self> {
+                Self::new($crate::json::Decode::decode(value)?)
+            }
+        }
+        scaled_domain_impl!($name);
+    };
+    ($name:ident, $spec:literal) => {
+        impl $name {
+            pub fn new(value: $crate::json::Decimal) -> $crate::json::Parse<Self> {
+                let raw = $crate::json::parse(&value.encode())?;
+                $crate::schema::validate(&$crate::json::parse($spec)?, &raw)?;
+                Self::from_validated(value)
+            }
+        }
+        impl $crate::json::Decode for $name {
+            fn decode(value: &$crate::json::Value) -> $crate::json::Parse<Self> {
+                $crate::schema::validate(&$crate::json::parse($spec)?, value)?;
+                Self::from_validated($crate::json::Decode::decode(value)?)
+            }
+        }
+        scaled_domain_impl!($name);
+    };
+    ($name:ident) => {
+        impl Clone for $name {
+            #[total]
+            fn clone(&self) -> Self { Self { value: self.value.clone(), scaled: self.scaled } }
+        }
+        impl $crate::rwf::Encode for $name {
+            fn encode(&self) -> String { self.value.encode() }
+        }
+        impl $crate::rows::Column for $name {
+            fn column(raw: Option<String>) -> $crate::rwf::Task<Self> {
+                Self::new($crate::rows::Column::column(raw)?).map_err(|_| $crate::rwf::Failure::Database)
+            }
+        }
+        impl $crate::wire::Parameter for $name {
+            fn parameter(&self) -> Option<String> { Some(self.value.to_string()) }
+        }
+        impl $crate::rwf::Bind<$crate::json::Decimal> for $name {}
+        impl $crate::rwf::Bind<$crate::json::Decimal> for Option<$name> {}
+        impl $crate::rwf::Bind<Vec<$crate::json::Decimal>> for Vec<$name> {}
+        impl std::ops::Deref for $name {
+            type Target = $crate::json::Decimal;
+            fn deref(&self) -> &$crate::json::Decimal { &self.value }
+        }
+    }
+}
+
+macro_rules! array_domain_impl {
+    ($name:ident, $item:ty, direct) => {
+        impl $name {
+            #[total]
+            pub fn new(value: Vec<$item>) -> $crate::json::Parse<Self> {
+                Self::from_validated(value)
+            }
+        }
+        impl $crate::json::Decode for $name {
+            fn decode(value: &$crate::json::Value) -> $crate::json::Parse<Self> {
+                Self::new($crate::json::Decode::decode(value)?)
+            }
+        }
+        array_domain_impl!($name, $item);
+    };
+    ($name:ident, $item:ty, $spec:literal) => {
+        impl $name {
+            pub fn new(value: Vec<$item>) -> $crate::json::Parse<Self> {
+                let raw = $crate::json::parse(&value.encode())?;
+                $crate::schema::validate(&$crate::json::parse($spec)?, &raw)?;
+                Self::from_validated(value)
+            }
+        }
+        impl $crate::json::Decode for $name {
+            fn decode(value: &$crate::json::Value) -> $crate::json::Parse<Self> {
+                $crate::schema::validate(&$crate::json::parse($spec)?, value)?;
+                Self::from_validated($crate::json::Decode::decode(value)?)
+            }
+        }
+        array_domain_impl!($name, $item);
+    };
+    ($name:ident, $item:ty) => {
+        impl Clone for $name {
+            fn clone(&self) -> Self { Self { value: self.value.clone() } }
+        }
+        impl $crate::rwf::Encode for $name {
+            fn encode(&self) -> String { self.value.encode() }
+        }
+        impl std::ops::Deref for $name {
+            type Target = [$item];
+            fn deref(&self) -> &[$item] { self.value.as_slice() }
+        }
+    }
+}
+
 macro_rules! record {
     (pub struct $name:ident { $($key:ident: $ty:ty),* }) => {
         pub struct $name { $(pub $key: $ty),* }
