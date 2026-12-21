@@ -73,6 +73,10 @@ pub fn required(schema: &Value, field: &str) -> bool {
 
 pub fn keys(schema: &Value, value: &Value) -> Parse<()> {
     let fields = value.object()?;
+    let count=fields.len() as i64;
+    if count<bound(schema,"minProperties",0)? || count>bound(schema,"maxProperties",count)? {
+        return Err(INVALID);
+    }
     if let Some(rule @ Value::Map(_)) = schema.get("additionalProperties") {
         for item in fields.values() { validate(rule,item)?; }
     }
@@ -83,7 +87,50 @@ pub fn keys(schema: &Value, value: &Value) -> Parse<()> {
     Ok(())
 }
 
+// Return the unique matching branch, or None for an overlapping anyOf.
+// In the latter case the generated codec preserves the complete JSON value.
+pub fn choice(schema:&Value, value:&Value) -> Parse<Option<usize>> {
+    let exclusive=schema.get("oneOf").is_some();
+    let branches=schema.get(if exclusive {"oneOf"} else {"anyOf"}).ok_or(INVALID)?.list()?;
+    let mut matched=None;
+    for (i,branch) in branches.iter().enumerate() {
+        if validate(branch,value).is_ok() {
+            if matched.is_some() {
+                return if exclusive { Err(INVALID) } else { Ok(None) };
+            }
+            matched=Some(i);
+        }
+    }
+    if matched.is_none() { return Err(INVALID); }
+    Ok(matched)
+}
+
+fn same(a:&Value,b:&Value) -> bool {
+    if matches!((a,b),(Value::Number(_),Value::Number(_))) {
+        return compare(a,b)==Ok(0);
+    }
+    a.encode()==b.encode()
+}
+
 pub fn validate(schema: &Value, value: &Value) -> Parse<()> {
+    if let Some(Value::List(types))=schema.get("type") {
+        if !types.iter().any(|kind|match kind.text() {
+            Ok("object") => matches!(value,Value::Map(_)),
+            Ok("array") => matches!(value,Value::List(_)),
+            Ok("number") => matches!(value,Value::Number(_)),
+            Ok("integer") => value.integer().is_ok(),
+            Ok("string") => matches!(value,Value::Text(_)),
+            Ok("boolean") => matches!(value,Value::Bool(_)),
+            Ok("null") => matches!(value,Value::Null),
+            _ => false,
+        }) {return Err(INVALID);}
+    }
+    if let Some(literal)=schema.get("const") {
+        if !same(value,literal) { return Err(INVALID); }
+    }
+    if schema.get("oneOf").is_some() || schema.get("anyOf").is_some() {
+        choice(schema,value)?;
+    }
     if matches!(value,Value::Null) && matches!(schema.get("nullable"),Some(Value::Bool(true))) {
         if let Some(Value::List(values)) = schema.get("enum") {
             if !values.iter().any(|v| matches!(v,Value::Null)) { return Err(INVALID); }
@@ -91,7 +138,13 @@ pub fn validate(schema: &Value, value: &Value) -> Parse<()> {
         return Ok(());
     }
     let fmt = schema.get("format").and_then(|v| v.text().ok()).unwrap_or("");
-    match schema.get("type").ok_or(INVALID)?.text()? {
+    match schema.get("type").and_then(|v|v.text().ok()).unwrap_or("") {
+        "" => {}
+        "null" => if !matches!(value,Value::Null) {return Err(INVALID);},
+        "number" => {
+            if !matches!(value,Value::Number(_)) { return Err(INVALID); }
+            numeric(schema,value)?;
+        }
         "string" => {
             let s = value.text()?;
             if s.contains('\0') { return Err(INVALID); }
@@ -110,7 +163,8 @@ pub fn validate(schema: &Value, value: &Value) -> Parse<()> {
         "integer" => {
             let n = value.integer()?;
             let (lo, hi) = if fmt == "uint32" { (0,4294967295i64) } else if fmt=="int64" { (i64::MIN,i64::MAX) } else { (-2147483648,2147483647i64) };
-            if n < lo || n > hi || n < bound(schema,"minimum",lo)? || n > bound(schema,"maximum",hi)? {
+            numeric(schema,value)?;
+            if n < lo || n > hi {
                 return Err(INVALID);
             }
         }
@@ -133,7 +187,7 @@ pub fn validate(schema: &Value, value: &Value) -> Parse<()> {
     }
     for (spec, allowed) in [(Some(schema),true),(schema.get("not"),false)] {
         if let Some(Value::List(items)) = spec.and_then(|s| s.get("enum")) {
-            if items.iter().any(|item| item.encode() == value.encode()) != allowed { return Err(INVALID); }
+            if items.iter().any(|item| same(item,value)) != allowed { return Err(INVALID); }
         }
     }
     Ok(())
@@ -141,6 +195,44 @@ pub fn validate(schema: &Value, value: &Value) -> Parse<()> {
 
 pub fn read<T: Decode>(schema: &str, text: &str) -> Result<T,String> {
     let value = parse(text).map_err(|e| e.to_string())?;
-    validate(&parse(schema).map_err(|e| e.to_string())?, &value).map_err(|e| e.to_string())?;
+    validate(&crate::json::contract(schema).map_err(|e| e.to_string())?, &value).map_err(|e| e.to_string())?;
     T::decode(&value).map_err(|e| e.to_string())
+}
+
+// Order by sign, position of the leading significant digit, then digits.
+// No conversion to floating point or allocation proportional to an exponent.
+fn magnitude(raw:&str) -> Parse<(i64,String)> {
+    let (mantissa, exponent) = match raw.split_once(|c:char| c=='e' || c=='E') {
+        Some((m,e)) => (m,e.parse::<i64>().map_err(|_|INVALID)?),
+        None => (raw,0),
+    };
+    let (whole,frac)=mantissa.split_once('.').unwrap_or((mantissa,""));
+    let digits=format!("{whole}{frac}");
+    let significant=digits.trim_start_matches('0');
+    let scale=significant.len() as i64 - frac.len() as i64;
+    Ok((exponent.checked_add(scale).ok_or(INVALID)?,significant.trim_end_matches('0').to_string()))
+}
+fn compare(a:&Value,b:&Value) -> Parse<i32> {
+    let (Value::Number(x),Value::Number(y))=(a,b) else { return Err(INVALID); };
+    let (i,u)=magnitude(x.trim_start_matches('-'))?;
+    let (j,v)=magnitude(y.trim_start_matches('-'))?;
+    let left=if u.is_empty() {0} else if x.starts_with('-') {-1} else {1};
+    let right=if v.is_empty() {0} else if y.starts_with('-') {-1} else {1};
+    if left!=right {return Ok(if left<right {-1} else {1});}
+    if left==0 || (i==j && u==v) {return Ok(0);}
+    Ok(if i<j || (i==j && u<v) {-left} else {left})
+}
+fn numeric(schema:&Value,value:&Value) -> Parse<()> {
+    for (key,exclusive,fail) in [("minimum","exclusiveMinimum",-1),("maximum","exclusiveMaximum",1)] {
+        if let Some(limit)=schema.get(key) {
+            let order=compare(value,limit)?;
+            if order==fail || (order==0 && matches!(schema.get(exclusive), Some(Value::Bool(true)))) {
+                return Err(INVALID);
+            }
+        }
+        if let Some(limit @ Value::Number(_))=schema.get(exclusive) {
+            if compare(value,limit)? != -fail {return Err(INVALID);}
+        }
+    }
+    Ok(())
 }

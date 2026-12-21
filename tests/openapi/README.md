@@ -5,9 +5,10 @@ These fixtures exercise the RWF generator and runtime against small projections 
 | Source | Projection | What runs |
 | --- | --- | --- |
 | [GitHub REST 3.1.0](https://github.com/github/rest-api-description/blob/d560905bbf50d79e40d6a006ce2e5834cfd86a31/descriptions-next/api.github.com/api.github.com.json) | 11 operations, 11 named schemas and the referenced parameters, headers and responses | Generate and compile [the fixture application](service/routes), then replay 22 requests and inspect the results |
-| [Stripe 3.0.0](https://github.com/stripe/openapi/blob/a8f2a259ab96578fa3475562e91614d420283530/openapi/spec3.json) | 6 named schemas including addresses, billing and country details | Compile and run [codec assertions](stripe.rt), then check that an operation inheriting the real authentication requirements fails generation |
+| [Stripe 3.0.0](https://github.com/stripe/openapi/blob/a8f2a259ab96578fa3475562e91614d420283530/openapi/spec3.json) | 6 named schemas including addresses, billing and country details | Compile and run [codec assertions](stripe.rt), then check rejection of an unsupported security scheme |
+| [Three local routes](requests/routes) | GitHub reaction keys, issue title and milestone, Stripe account filters and HTTP authentication | [Replay](replay.sh) accepted and rejected requests, including exact decimal bounds and an oversized HTTP body |
 
-The counts refer only to these projections. Full provider contracts, remote authentication and production interoperability are outside the test. The Stripe fixture has no routes. A negative test adds a synthetic operation to exercise its inherited security policy.
+The [third fixture](requests.jq) combines selected input shapes with synthetic operations. The compact suite exercises local codecs and request handling. Running it does not require either provider's credentials. The separate full inventory measures source generation for each isolated operation and each named schema as both JSON input and output.
 
 ## What changes in an application
 
@@ -24,10 +25,18 @@ The counts refer only to these projections. Full provider contracts, remote auth
 
 - An operation may replace a path-level parameter with the same name and location. It retains the inherited argument position. Duplicate entries in one list fail. Header names compare without regard to case. [OpenAPI 3.1 Path Item](https://spec.openapis.org/oas/v3.1.1.html#path-item-object)
 - Single-branch compositions retain the branch type. In OpenAPI 3.0, `nullable` requires an explicit type on the same schema. The outer `nullable` on Stripe's `billing_details.address` cannot turn its referenced object into a nullable address. [OpenAPI 3.0 Schema Object](https://spec.openapis.org/oas/v3.0.4.html#schema-object)
-- For OpenAPI 3.1, supported unions include a concrete type plus null and a two-branch `anyOf` or unambiguous `oneOf` with an explicit null branch. General unions and discriminators fail generation.
+- An unambiguous nullable wrapper uses `Nullable<T>`. Other alternatives generate `Case0`, `Case1`, etc. in declaration order. JSON readers check every branch of `oneOf` and reject multiple matches. When several `anyOf` branches match, `Overlap(JsonValue)` preserves the value. Branch constraints determine membership. Discriminator metadata does not choose a branch.
 - Multi-branch `allOf` combines open records with declared properties. Required fields accumulate. Repeated properties must have identical definitions. Closed branches, incompatible constraints, recursive types and mixed fixed fields with a typed dictionary are rejected.
-- RWF still requires object request bodies, supported media types and its session scheme for authenticated routes. Optional body support here applies to JSON-only operations. A form retains its existing submission and CSRF rules.
+- JSON-only operations accept primitive and array bodies. A free object uses `Dictionary<JsonValue>`. A JSON `number` uses `Decimal`, which retains the original spelling, including exponents. Numeric minimum and maximum checks include exclusive bounds. The generator rejects `multipleOf`. Forms still use object bodies and their existing submission rules.
+- The compiler accepts JSON files up to 32 MiB. HTTP body and request JSON limits stay at 1 MiB. Recursive references, expansion reaching depth 32 or exceeding 16,384 nodes per root, and arbitrary regular expressions remain unsupported.
+- `style: deepObject` with `explode: true` reads and writes fields such as `created[gte]=10`. The Stripe convention supports scalar alternatives, repeated entries such as `expand[]=a&expand[]=b` and nested arrays of objects such as `filter[prices][0][id]`. [OpenAPI leaves the nested representation undefined](https://spec.openapis.org/oas/v3.1.1.html#style-values). Indices must start at zero without gaps. Scalar and bracket forms cannot be mixed. For GitHub query unions, use `cwes=79` for one scalar and `cwes[]=79` for a single-element array.
 - Only the selected schema features have regression coverage. Unknown formats can be annotations. Successful generation alone does not certify that every possible OpenAPI constraint is enforced.
+
+## HTTP credentials
+
+For each declared HTTP scheme named `K`, supply one secret to the running server in `RWF_AUTH_K`, preserving case. [Basic](https://www.rfc-editor.org/rfc/rfc7617.html) expects the UTF-8 `username:password` pair before Base64 encoding. [Bearer](https://www.rfc-editor.org/rfc/rfc6750.html#section-2.1) expects the opaque token without the scheme prefix. Keep these out of the contract, generated sources and logs. Use TLS for credentials. The local tests use dummy values.
+
+Separate entries in `security` are alternatives. A route with no configured matching credential returns 401 with a challenge. An operation may override the root policy with `security: []`. The HTTP check grants access to a configured service credential. It does not derive a user identity, verify JWT claims or initiate a cookie session. Mixed cookie and HTTP requirements, optional HTTP authentication, and multi-scheme conjunctions fail generation. Routes using HTTP credentials or deep query parameters are excluded from MCP tools.
 
 ## Reproduce and extend
 

@@ -1,0 +1,11 @@
+#![dialect(Rust)]
+use crate::rwf::*;
+use crate::generated::*;
+
+pub async fn action(
+    _: Config, created: Option<FilterQueryCreated>, expand: Option<Vec<String>>,
+    filter: Option<FilterQueryFilter>, cwes: Option<FilterQueryCwes>,
+) -> Action<FilterResponse> {
+    let path=url!(/filters?{created}&{expand}&{filter}&{cwes});
+    Ok(FilterResponse::Status200(path.as_str().to_string()))
+}

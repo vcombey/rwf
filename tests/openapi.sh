@@ -14,11 +14,14 @@ prepare() {
     jq '.paths["/users"].get.parameters += [.paths["/users"].get.parameters[0]]' "$fixtures/github.json" >"$tmp/duplicate"
     jq '.paths["/users"].parameters = [{name:"since",in:"query",schema:{type:"boolean"}}]' "$fixtures/github.json" >"$tmp/override"
     jq '.components.schemas["simple-user"].properties.type_ = {type:"integer"}' "$fixtures/github.json" >"$tmp/field"
-    jq '.components.schemas["rate-limit"].properties.limit = {anyOf:[{type:"integer"},{type:"string"}]}' "$fixtures/github.json" >"$tmp/union"
+    jq '.components.schemas["rate-limit"].properties.limit = {anyOf:[]}' "$fixtures/github.json" >"$tmp/union"
     jq '.components.schemas["copilot-code-review-request-denied"].allOf[1].properties.message={type:"integer"}' "$fixtures/github.json" >"$tmp/conflict"
     jq '.components.schemas["basic-error"].additionalProperties=false' "$fixtures/github.json" >"$tmp/closed"
     jq '.components.schemas.country_spec.properties.supported_bank_account_currencies.properties = {country:{type:"string"}}' "$fixtures/stripe.json" >"$tmp/mixed"
-    jq '.paths["/zen"].get = {operationId:"metaGetZen", responses:{"200":{description:"ok"}}}' "$fixtures/stripe.json" >"$tmp/secured"
+    jq '.components.securitySchemes.basicAuth.scheme="digest" |
+        .paths["/zen"].get = {operationId:"metaGetZen", responses:{"200":{description:"ok"}}}' "$fixtures/stripe.json" >"$tmp/secured"
+    bash "$root/tools/stage.sh" app "$tmp/more" "$fixtures/requests" "$root/starter"
+    jq '.info.description=("x"*1048577)' "$fixtures/requests.json" >"$tmp/more/openapi.input.json"
 }
 if [[ ${1:-} == --prepare ]]; then tmp=$2; prepare; exit; fi
 if [[ ${1:-} == --run ]]; then tmp=$2
@@ -42,7 +45,7 @@ cd "$tmp/github"
 reject collision 'operationId collision'
 reject duplicate 'duplicate parameter'
 reject field 'field collision'
-reject union 'unsupported schema keyword anyOf'
+reject union 'empty anyOf'
 reject conflict 'conflicting allOf field message'
 reject closed 'unsupported allOf branch constraint additionalProperties'
 echo '{}' >empty
@@ -112,3 +115,8 @@ cat "$fixtures/stripe.rt" >>entry
 mv entry main.rt
 compile stripe
 ./stripe
+
+cd "$tmp/more"
+"$gen"
+compile more
+bash "$fixtures/replay.sh" ./more

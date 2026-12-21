@@ -1,0 +1,339 @@
+{
+  "components": {
+    "schemas": {
+      "Amount": {
+        "exclusiveMaximum": 9007199254740992,
+        "minimum": -5.5,
+        "type": "number"
+      },
+      "Any": {
+        "anyOf": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "integer"
+          }
+        ]
+      },
+      "Choice": {
+        "description": "The title of the issue.",
+        "oneOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "integer"
+          }
+        ]
+      },
+      "Item": {
+        "properties": {
+          "+1": {
+            "type": "integer"
+          },
+          "-1": {
+            "type": "integer"
+          },
+          "details": {
+            "allOf": [
+              {
+                "properties": {
+                  "count": {
+                    "type": "integer"
+                  },
+                  "label": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            ],
+            "maxProperties": 1,
+            "required": [
+              "label"
+            ]
+          },
+          "free": {
+            "type": "object"
+          },
+          "limit": {
+            "$ref": "#/components/schemas/One"
+          },
+          "milestone": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "description": "The `number` of the milestone to associate this issue with. _NOTE: Only users with push access can set the milestone for new issues. The milestone is silently dropped otherwise._",
+                "type": "integer"
+              }
+            ],
+            "type": [
+              "null",
+              "string",
+              "integer"
+            ]
+          },
+          "type": {
+            "type": "string"
+          },
+          "union": {
+            "$ref": "#/components/schemas/Any"
+          },
+          "value": {
+            "$ref": "#/components/schemas/Choice"
+          },
+          "x-y": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "free"
+        ],
+        "type": "object"
+      },
+      "One": {
+        "oneOf": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "integer"
+          }
+        ]
+      }
+    },
+    "securitySchemes": {
+      "basicAuth": {
+        "description": "Basic HTTP authentication. Allowed headers-- Authorization: Basic <api_key> | Authorization: Basic <base64 hash of `api_key:`>",
+        "scheme": "basic",
+        "type": "http"
+      },
+      "bearerAuth": {
+        "bearerFormat": "auth-scheme",
+        "description": "Bearer HTTP authentication. Allowed headers-- Authorization: Bearer <api_key>",
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "title": "Corpus",
+    "version": "1"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/amounts": {
+      "post": {
+        "operationId": "amounts",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "items": {
+                  "$ref": "#/components/schemas/Amount"
+                },
+                "type": "array"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Amount"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Round trip"
+          }
+        }
+      }
+    },
+    "/filters": {
+      "get": {
+        "operationId": "filter",
+        "parameters": [
+          {
+            "description": "Only return connected accounts that were created during the given date interval.",
+            "explode": true,
+            "in": "query",
+            "name": "created",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "properties": {
+                    "gt": {
+                      "type": "integer"
+                    },
+                    "gte": {
+                      "type": "integer"
+                    },
+                    "lt": {
+                      "type": "integer"
+                    },
+                    "lte": {
+                      "type": "integer"
+                    }
+                  },
+                  "title": "range_query_specs",
+                  "type": "object"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "style": "deepObject"
+          },
+          {
+            "description": "Specifies which fields in the response should be expanded.",
+            "explode": true,
+            "in": "query",
+            "name": "expand",
+            "required": false,
+            "schema": {
+              "items": {
+                "maxLength": 5000,
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "deepObject"
+          },
+          {
+            "description": "The filter criteria for the credit balance summary.",
+            "explode": true,
+            "in": "query",
+            "name": "filter",
+            "required": false,
+            "schema": {
+              "properties": {
+                "applicability_scope": {
+                  "properties": {
+                    "price_type": {
+                      "enum": [
+                        "metered"
+                      ],
+                      "type": "string"
+                    },
+                    "prices": {
+                      "items": {
+                        "properties": {
+                          "id": {
+                            "maxLength": 5000,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id"
+                        ],
+                        "title": "applicable_price_param",
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "title": "scope_param",
+                  "type": "object"
+                },
+                "credit_grant": {
+                  "maxLength": 5000,
+                  "type": "string"
+                },
+                "type": {
+                  "enum": [
+                    "applicability_scope",
+                    "credit_grant"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "title": "balance_summary_filter_param",
+              "type": "object"
+            },
+            "style": "deepObject"
+          },
+          {
+            "description": "If specified, only advisories with these Common Weakness Enumerations (CWEs) will be returned.\n\nExample: `cwes=79,284,22` or `cwes[]=79&cwes[]=284&cwes[]=22`",
+            "in": "query",
+            "name": "cwes",
+            "schema": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "URL"
+          }
+        }
+      }
+    },
+    "/values": {
+      "post": {
+        "operationId": "echo",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Item"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Item"
+                }
+              }
+            },
+            "description": "Round trip"
+          }
+        }
+      }
+    }
+  },
+  "security": [
+    {
+      "basicAuth": []
+    },
+    {
+      "bearerAuth": []
+    }
+  ]
+}

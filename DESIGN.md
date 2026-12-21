@@ -72,7 +72,10 @@ The [versioned corpus](tests/openapi/README.md) projects GitHub 3.1 and Stripe 3
 
 - Keep wire identifiers separate from Rattle symbols. `rate-limit/get` survives in logs and the public document. `type_` in a generated record still encodes as `type`. Reject collisions instead of silently replacing a route or field.
 - Keep anonymous objects local to generated code. Inline inputs and nested response records get names derived from the operation or containing model. Typed dictionaries use an ordered map with recursively validated values. A mixed record and dictionary would require an extra field to preserve unknown keys, so generation rejects that combination.
-- Represent an optional JSON body independently of its nullability. Combine open `allOf` records only where the resulting record preserves every branch constraint. Reject conflicting fields, closed branches, ambiguous unions and unsupported authentication. The Stripe fixture exercises data types without granting public access to protected operations.
+- JSON request bodies can be scalars, arrays, dictionaries, records or unions. Forms retain field-level validation. An optional body and a nullable body have distinct types.
+- Compile alternatives to Rattle enums. Validate the JSON before selecting a branch. Multiple matches invalidate `oneOf`. Overlapping `anyOf` matches retain the whole value in `Overlap(JsonValue)`. Merge compatible open `allOf` records and reject conflicting fields or closed branches. Reject recursive expansion and cap its size.
+- Preserve decimal spelling and compare bounds without binary floating point. Free objects use `Dictionary<JsonValue>`. Keys such as `+1` are escaped only on the Rattle side. The compiler reads inputs up to 32 MiB while HTTP and runtime JSON inputs stay capped at 1 MiB.
+- Use the same bracket convention for reading and writing `deepObject` parameters. HTTP Basic and Bearer checks use per-scheme server configuration. They do not create database sessions or grant access to MCP. Missing credentials fail closed.
 - `tests/openapi.sh` checks both accepted and rejected contracts. The [corpus notes](tests/openapi/README.md#boundaries) list unsupported cases and how to add an operation.
 
 ## Generation and development

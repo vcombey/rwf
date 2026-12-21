@@ -244,17 +244,18 @@ pub fn accept(key: &str) -> String {
             h[j] = h[j].wrapping_add(s[j]);
         }
     }
+    base64(&pack(&h))
+}
+
+pub fn base64(bytes:&[u8]) -> String {
     let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::new();
-    let mut bytes = pack(&h);
-    bytes.push(0);
-    for b in bytes.chunks_exact(3) {
-        let bits = ((b[0] as usize) << 16) | ((b[1] as usize) << 8) | b[2] as usize;
-        for shift in [18, 12, 6, 0] {
-            out.push(alphabet[(bits >> shift) & 63] as char);
+    for b in bytes.chunks(3) {
+        let bits = ((b[0] as usize) << 16) | ((b.get(1).copied().unwrap_or(0) as usize) << 8)
+            | b.get(2).copied().unwrap_or(0) as usize;
+        for i in 0..4 {
+            out.push(if i>b.len() { '=' } else { alphabet[(bits >> (18-6*i)) & 63] as char });
         }
     }
-    out.pop();
-    out.push('=');
     out
 }

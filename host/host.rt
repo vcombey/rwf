@@ -4,6 +4,7 @@ pub struct Route {
     pub method: &'static str,
     pub path: &'static str,
     pub access: &'static str,
+    pub credentials: &'static [(&'static str,&'static str)],
     pub session: bool,
     pub html: bool,
     pub api: bool,
@@ -191,6 +192,32 @@ pub fn nested<'a>(method:&'a str,url:&'a str,h:&'a Map,body:&'a str,fields:&'a M
     -> std::pin::Pin<Box<dyn std::future::Future<Output=Response> + 'a>> {
     Box::pin(dispatch(method,url,h,body,fields,expected))
 }
+// HTTP credentials are alternatives. A missing secret never grants access.
+fn challenge(route:&Route, headers:&Map) -> Option<Response> {
+    if route.credentials.is_empty() { return None; }
+    let (scheme,raw)=get(headers,"authorization").split_once(' ').unwrap_or(("",""));
+    let token=raw.trim_start_matches(' ');
+    let mut challenges=Vec::new();
+    for (kind,key) in route.credentials {
+        let basic=*kind=="basic";
+        let challenge=if basic { "Basic realm=\"rwf\", charset=\"UTF-8\"" } else { "Bearer" };
+        if !challenges.contains(&challenge) { challenges.push(challenge); }
+        if !scheme.eq_ignore_ascii_case(kind) || token.is_empty() { continue; }
+        let Ok(secret)=std::env::var(key) else { continue; };
+        if secret.is_empty() || secret.chars().any(|c|c.is_control()) {continue;}
+        if basic {
+            if secret.contains(':') && crypto::equal(token,&crypto::base64(secret.as_bytes())) {return None;}
+        } else {
+            let core=token.trim_end_matches('=');
+            if !core.is_empty() && core.bytes().all(|b|b.is_ascii_alphanumeric() || b"-._~+/".contains(&b))
+                && crypto::equal(token,&secret) {return None;}
+        }
+    }
+    let mut response=Response::new(401);
+    response.header("WWW-Authenticate",&challenges.join(", "));
+    Some(response)
+}
+
 pub async fn dispatch(
     method: &str,
     url: &str,
@@ -235,6 +262,7 @@ pub async fn dispatch(
         .iter()
         .find(|r| r.method == method && matches(path, r.path));
     let mut result = if let Some(r) = matched {
+        if let Some(response)=challenge(r,h) {return response;}
         if !expected.is_empty() && (expected != r.name || !r.api) {
             return Response::new(400);
         }

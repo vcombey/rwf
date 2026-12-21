@@ -34,7 +34,7 @@ fn pair(k: &str, v: &Value) -> Option<String> {
 }
 
 fn request(tool: &Tool, args: &Object) -> Option<(String,String)> {
-    let descriptor = parse(tool.descriptor).ok()?;
+    let descriptor = crate::json::contract(tool.descriptor).ok()?;
     let schema = descriptor.get("inputSchema")?;
     let props = schema.get("properties")?;
     for k in schema.get("required")?.list().ok()? {
@@ -47,12 +47,12 @@ fn request(tool: &Tool, args: &Object) -> Option<(String,String)> {
         props.get(key)?;
         let slot = format!("{{{key}}}");
         if key == "body" && !tool.media.is_empty() {
-            let fields = value.object().ok()?;
-            if fields.contains_key("_csrf") { return None; }
+            if value.get("_csrf").is_some() { return None; }
             if tool.media == "application/json" {
                 body = value.encode();
             } else {
                 let mut form = Vec::new();
+                let fields = value.object().ok()?;
                 for (k,v) in fields {
                     if let Value::List(items) = v {
                         for item in items { form.push(pair(k,item)?); }

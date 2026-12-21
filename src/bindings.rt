@@ -49,6 +49,41 @@ macro_rules! record {
     }
 }
 
+macro_rules! choice {
+    ($name:ident, $spec:literal, $($index:literal => $variant:ident($ty:ty)),+) => {
+        pub enum $name {
+            $($variant($ty),)+
+            Overlap($crate::json::JsonValue),
+        }
+        impl Clone for $name {
+            fn clone(&self) -> Self {
+                match self {
+                    $(Self::$variant(v) => Self::$variant(v.clone()),)+
+                    Self::Overlap(v) => Self::Overlap(v.clone()),
+                }
+            }
+        }
+        impl $crate::json::Decode for $name {
+            fn decode(value:&$crate::json::Value) -> $crate::json::Parse<Self> {
+                let spec=$crate::json::contract($spec)?;
+                match $crate::schema::choice(&spec,value)? {
+                    $(Some($index) => Ok(Self::$variant($crate::json::Decode::decode(value)?)),)+
+                    None => Ok(Self::Overlap($crate::json::Decode::decode(value)?)),
+                    _ => Err($crate::json::INVALID),
+                }
+            }
+        }
+        impl $crate::rwf::Encode for $name {
+            fn encode(&self) -> String {
+                match self {
+                    $(Self::$variant(v) => v.encode(),)+
+                    Self::Overlap(v) => v.encode(),
+                }
+            }
+        }
+    }
+}
+
 macro_rules! reader {
     (pub fn $reader:ident -> $ty:ty, $spec:ident = $schema:literal) => {
         const $spec: &str = $schema;
@@ -71,6 +106,9 @@ macro_rules! statement {
 macro_rules! model {
     (pub struct $name:ident { $($key:ident: $ty:ty => $wire:literal),* }) => {
         record! { pub struct $name { $($key: $ty),* } }
+        impl Clone for $name {
+            fn clone(&self) -> Self { Self { $($key: self.$key.clone()),* } }
+        }
         impl $crate::json::Decode for $name {
             fn decode(value: &$crate::json::Value) -> $crate::json::Parse<Self> {
                 let obj = value.object()?;

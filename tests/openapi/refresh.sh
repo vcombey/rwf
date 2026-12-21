@@ -19,3 +19,7 @@ project github 815458acec192fa555b3d2ae66c7e413c165ce28819a551da831fffcd937b62f 
     https://raw.githubusercontent.com/github/rest-api-description/d560905bbf50d79e40d6a006ce2e5834cfd86a31/descriptions-next/api.github.com/api.github.com.json
 project stripe 7cff4cc46d0654101a36a3302f7544640f5f73e4f3cad6f264f0e23c19fa1776 \
     https://raw.githubusercontent.com/stripe/openapi/a8f2a259ab96578fa3475562e91614d420283530/openapi/spec3.json
+inputs=${CORPUS_DIR:-$tmp}
+jq -esS -f requests.jq "$inputs/github.json" "$inputs/stripe.json" >"$tmp/requests.out"
+if [[ $mode == --write ]]; then cp "$tmp/requests.out" requests.json
+else cmp requests.json "$tmp/requests.out"; fi
