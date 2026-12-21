@@ -1,0 +1,21 @@
+examples/journal/README.md
+  s_09d1b446cf3592::t_0ab9bda5e88fc7 24-38,43
+tests/native.sh
+  s_09d1b446cf3592::t_c4346c6a8072bf 40-44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4c0af458849c43bdecda54f450f8dfdbbd7bccbc",
+  "prompts": {},
+  "sessions": {
+    "s_09d1b446cf3592": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29a4d-7759-7d13-bad9-dd074ae98244",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    }
+  }
+}
