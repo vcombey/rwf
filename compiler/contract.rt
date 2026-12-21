@@ -22,7 +22,13 @@ pub fn title(s: &str) -> String {
     out
 }
 // Preserve the JSON key in both codecs. Only the Rattle field needs escaping.
-fn field_name(key: &str) -> String {
+pub fn field_name(key: &str) -> String {
+    if key == "+1" { return "plus_one".to_string(); }
+    if key == "-1" { return "minus_one".to_string(); }
+    if key.is_empty() || key == "_" || !key.bytes().enumerate().all(|(i,b)|
+        b == b'_' || b.is_ascii_alphabetic() || (i > 0 && b.is_ascii_digit())) {
+        return format!("field_{}", model(key));
+    }
     match checked(key) {
         "as" | "async" | "await" | "break" | "const" | "continue" | "crate" | "dyn" |
         "else" | "enum" | "extern" | "false" | "fn" | "for" | "if" | "impl" | "in" |
@@ -54,7 +60,18 @@ pub fn model(s: &str) -> String {
 
 impl Value {
     pub fn copy(&self) -> Value {
-        parse(&self.encode()).unwrap()
+        match self {
+            Value::Null => Value::Null,
+            Value::Text(s) => Value::Text(s.clone()),
+            Value::Number(s) => Value::Number(s.clone()),
+            Value::Bool(v) => Value::Bool(*v),
+            Value::List(items) => Value::List(items.iter().map(|v|v.copy()).collect()),
+            Value::Map(fields) => {
+                let mut result = Value::map();
+                for (key,value) in fields { result.put(key,value.copy()); }
+                result
+            }
+        }
     }
     pub fn at(&self, k: &str) -> &Value {
         self.get(k).unwrap_or(&Value::Null)
@@ -101,7 +118,7 @@ impl Value {
     }
 }
 
-fn pointer(s: &str) -> String {
+pub fn pointer(s: &str) -> String {
     let mut bytes = Vec::new();
     let mut input = s.bytes();
     while let Some(c) = input.next() {
@@ -119,6 +136,8 @@ fn pointer(s: &str) -> String {
         .replace("~0", "~")
 }
 pub struct Contract {
+    links: Strings,
+    named: Strings,
     pub document: Value,
     pub db: Value,
     pub domains: Strings,
@@ -126,9 +145,17 @@ pub struct Contract {
 }
 impl Contract {
     pub fn new(document: Value, db: Option<&mut Database>) -> Self {
+        let links=graph::links(&document);
+        let mut named=Strings::new();
+        for (key,_) in document.at("components").at("schemas").entries() {
+            let name=model(key);
+            if let Some(previous)=named.insert(name.clone(),key.clone()) {
+                panic!("generated model {name} shared by {previous} and {key}");
+            }
+        }
         let mut columns = Value::map();
         let Some(db) = db else {
-            return Self { document, db: columns, domains: Strings::new(), attributes: Strings::new() };
+            return Self { links, named, document, db: columns, domains: Strings::new(), attributes: Strings::new() };
         };
         let mut attributes = Strings::new();
         let mut domains = Strings::new();
@@ -169,13 +196,13 @@ impl Contract {
             columns.put(&k, spec);
         }
         // Only a validated single-column FK of the same type conveys identity.
-        let links = db.query("SELECT f.conrelid, f.conkey[1], f.confrelid, f.confkey[1]
+        let relations = db.query("SELECT f.conrelid, f.conkey[1], f.confrelid, f.confkey[1]
             FROM pg_constraint f JOIN pg_attribute a ON a.attrelid=f.conrelid AND a.attnum=f.conkey[1]
             JOIN pg_attribute b ON b.attrelid=f.confrelid AND b.attnum=f.confkey[1]
             WHERE f.contype='f' AND f.convalidated AND cardinality(f.conkey)=1
               AND a.atttypid=b.atttypid AND a.atttypmod=b.atttypmod AND a.attcollation=b.attcollation", &[]).unwrap();
         let mut parents = Strings::new();
-        for row in links {
+        for row in relations {
             let key = |i:usize| format!("{}/{}",row[i].as_ref().unwrap(),row[i+1].as_ref().unwrap());
             if let (Some(from), Some(to)) = (attributes.get(&key(0)), attributes.get(&key(2))) {
                 if let Some(old) = parents.insert(from.clone(), to.clone()) {
@@ -195,7 +222,7 @@ impl Contract {
                 }
             }
         }
-        Self { document, db: columns, domains, attributes }
+        Self { links, named, document, db: columns, domains, attributes }
     }
     pub fn schemas(&self) -> &Value {
         self.document.at("components").at("schemas")
@@ -235,6 +262,66 @@ impl Contract {
     pub fn resolve(&self, v: &Value) -> Value {
         self.resolve_at(v, 0)
     }
+    // A repeated property has to satisfy both declarations. Keep constraints
+    // from either side, narrow numeric types and recurse into nested records.
+    fn intersect(&self,key:&str,left:&Value,right:&Value,depth:usize)->Value {
+        assert!(depth<32,"recursive allOf field {key}");
+        if left.encode()==right.encode() {return left.copy();}
+        let a=self.normalized_type(left);
+        let b=self.normalized_type(right);
+        if impossible(&a) || impossible(&b) {return parse(r#"{"type":"null","enum":[]}"#).unwrap();}
+        let x=a.s("type");
+        let y=b.s("type");
+        if x=="null" || y=="null" {
+            let other=if x=="null" {&b} else {&a};
+            if other.s("type")=="null" || (other.yes("nullable") && (!other.has("enum") ||
+                other.at("enum").items().iter().any(|v|matches!(v,Value::Null)))) {
+                return parse(r#"{"type":"null"}"#).unwrap();
+            }
+            return parse(r#"{"type":"null","enum":[]}"#).unwrap();
+        }
+        let kind=match (x,y) {
+            ("integer","number")|("number","integer")=>"integer",
+            ("",_)=>y, (_,"")=>x,
+            _ if x==y => x,
+            _=>panic!("conflicting allOf field {key}"),
+        };
+        let mut result=Value::map();
+        if !kind.is_empty() {result.put("type",Value::Text(kind.to_string()));}
+        if a.yes("nullable") && b.yes("nullable") {result.put("nullable",Value::Bool(true));}
+        for source in [&a,&b] {
+            for (k,v) in source.entries() {
+                if k=="type" || k=="nullable" {continue;}
+                let Some(prev)=result.get(k) else {result.put(k,v.copy());continue;};
+                if prev.encode()==v.encode() {continue;}
+                let value=match k.as_str() {
+                    "title"|"description"|"example"|"examples"|"default"=>continue,
+                    "enum"=>Value::List(prev.items().iter().filter(|item|v.items().iter().any(|i|i.encode()==item.encode())).map(Value::copy).collect()),
+                    "required"=>{
+                        let mut names:Vec<_>=prev.items().iter().map(Value::copy).collect();
+                        for name in v.items() {
+                            if !names.iter().any(|i|i.text()==name.text()) {names.push(name.copy());}
+                        }
+                        Value::List(names)
+                    }
+                    "items"=>self.intersect(key,prev,v,depth+1),
+                    "properties"=>{
+                        let mut fields=prev.copy();
+                        for (name,field) in v.entries() {
+                            let merged=if let Some(old)=prev.get(name) {
+                                self.intersect(name,old,field,depth+1)
+                            } else {field.copy()};
+                            fields.put(name,merged);
+                        }
+                        fields
+                    }
+                    _=>panic!("conflicting allOf field {key}: {k}"),
+                };
+                result.put(k,value);
+            }
+        }
+        result
+    }
     // A union of fields represents the intersection of open records only.
     // A closed branch would forbid fields contributed by another branch.
     fn compose_records(&self, raw: &Value) -> Value {
@@ -252,7 +339,14 @@ impl Contract {
             object.put(k, v.copy());
         }
         for item in raw.at("allOf").items() {
-            let part = self.resolve(item);
+            let mut part = self.resolve(item);
+            // The other record branches require an object, so null is not
+            // in the intersection of an object and a nullable object.
+            if part.at("type").items().len()==2 && part.at("type").items().iter().any(|v|v.text()==Ok("object"))
+                && part.at("type").items().iter().any(|v|v.text()==Ok("null")) {
+                part.put("type",Value::Text("object".to_string()));
+            }
+            if !part.has("type") && part.has("properties") {part.put("type",Value::Text("object".to_string()));}
             assert!(part.s("type") == "object", "allOf requires open object branches");
             for (key, _) in part.entries() {
                 match key.as_str() {
@@ -263,10 +357,10 @@ impl Contract {
                 }
             }
             for (key, field) in part.at("properties").object().expect("allOf requires declared properties") {
-                if let Some(previous) = fields.get(key) {
-                    assert_eq!(previous.encode(), field.encode(), "conflicting allOf field {key}");
-                }
-                fields.put(key, field.copy());
+                let value=if let Some(previous)=fields.get(key) {
+                    self.intersect(key,previous,field,0)
+                } else {field.copy()};
+                fields.put(key,value);
             }
             for key in part.at("required").items() {
                 let key = key.text().expect("required field name").to_string();
@@ -285,19 +379,31 @@ impl Contract {
         if raw.at("allOf").items().len() > 1 { return (raw, false); }
         for keyword in ["anyOf", "oneOf", "allOf"] {
             if !raw.has(keyword) { continue; }
-            for (key, _) in raw.entries() {
-                let annotation = matches!(key.as_str(), "title" | "description" | "deprecated" |
-                    "nullable" | "readOnly" | "writeOnly" | "example" | "examples");
-                assert!(key == keyword || annotation || key.starts_with("x-"),
-                    "unsupported sibling {key} of {keyword}");
-            }
             let branches = raw.at(keyword).items();
+            assert!(!branches.is_empty(),"empty {keyword}");
             let nulls = branches.iter().filter(|v| v.s("type") == "null" && v.entries().len() == 1).count();
             let nullable = branches.len() == 2 && nulls == 1 && keyword != "allOf"
-                && !self.document.s("openapi").starts_with("3.0");
-            assert!(branches.len() == 1 || nullable, "unsupported schema keyword {keyword} in {}",raw.encode());
-            let branch = branches.iter().find(|v| v.s("type") != "null").expect("null-only schema");
-            return (branch, nullable);
+                && !self.document.s("openapi").starts_with("3.0") && !raw.has("type");
+            if keyword=="allOf" && !raw.at("type").items().is_empty() {return (raw,false);}
+            if nullable {
+                let item=branches.iter().find(|v|v.s("type")!="null").unwrap();
+                let inner=self.resolve(item);
+                if inner.has("oneOf") || inner.has("anyOf") || inner.has("allOf") ||
+                    (keyword=="oneOf" && (inner.yes("nullable") || !inner.at("type").items().is_empty())) {
+                    return (raw,false);
+                }
+            }
+            if branches.len()>1 && !nullable { return (raw,false); }
+            if keyword=="allOf" && (raw.has("required") || raw.has("properties") ||
+                raw.has("minProperties") || raw.has("maxProperties")) {return (raw,false);}
+            for (key, _) in raw.entries() {
+                if key==keyword || key.starts_with("x-") || matches!(key.as_str(),"title" |
+                    "description" | "deprecated" | "nullable" | "readOnly" | "writeOnly" | "example" | "examples") { continue; }
+                if key=="type" && branches.len()==1 && self.resolve(&branches[0]).s("type")==raw.s("type") {continue;}
+                assert!(keyword!="allOf","unsupported sibling {key} of {keyword}");
+                return (raw,false);
+            }
+            return (branches.iter().find(|v| !nullable || v.s("type")!="null").unwrap(),nullable);
         }
         (raw, false)
     }
@@ -306,11 +412,48 @@ impl Contract {
         for depth in 0..32 {
             if !spec.has("anyOf") && !spec.has("oneOf") && !spec.has("allOf") { break; }
             assert!(depth<31,"recursive JSON schema");
+            if spec.at("allOf").items().len()==1 && !spec.at("type").items().is_empty() {
+                let target=self.resolve(&spec.at("allOf").items()[0]);
+                let kinds=spec.at("type").items();
+                if target.s("type")=="object" && !target.yes("nullable") &&
+                    kinds.len()==1 && kinds[0].text()==Ok("null") {
+                    // A null-only type intersected with an object has no values.
+                    // Keep the property uninhabited, even when it is required.
+                    return parse(r#"{"type":"null","enum":[]}"#).unwrap();
+                }
+                assert!(target.s("type")=="object" && kinds.iter().any(|v|v.text()==Ok("object")),
+                    "unsupported sibling type of allOf");
+                spec.put("type",Value::Text("object".to_string()));
+            }
+            if spec.has("allOf") && (spec.has("required") || spec.has("properties") ||
+                spec.has("minProperties") || spec.has("maxProperties")) {
+                let mut record=Value::map();
+                let mut wrapper=Value::map();
+                for (key,value) in spec.entries() {
+                    if key=="required" || key=="properties" { record.put(key,value.copy()); }
+                    else if !matches!(key.as_str(),"allOf"|"minProperties"|"maxProperties") {
+                        wrapper.put(key,value.copy());
+                    }
+                }
+                record.put("type",Value::Text("object".to_string()));
+                if !record.has("properties") {record.put("properties",Value::map());}
+                let mut parts:Vec<_>=spec.at("allOf").items().iter().map(|v|v.copy()).collect();
+                assert!(!parts.is_empty(),"empty allOf");
+                parts.push(record);
+                wrapper.put("allOf",Value::List(parts));
+                let mut merged=self.compose_records(&wrapper);
+                for key in ["minProperties","maxProperties"] {
+                    if let Some(value)=spec.get(key) {merged.put(key,value.copy());}
+                }
+                spec=merged;
+                break;
+            }
             if spec.at("allOf").items().len() > 1 {
                 spec = self.compose_records(&spec);
                 break;
             }
             let (branch,nullable)=self.branch(&spec);
+            if std::ptr::eq(branch,&spec) {break;}
             let mut inner = self.resolve(branch);
             for (key, value) in spec.entries() {
                 if !matches!(key.as_str(),"anyOf" | "oneOf" | "allOf" | "nullable") {
@@ -331,29 +474,89 @@ impl Contract {
             spec=inner;
         }
         if let Value::List(types) = spec.at("type") {
-            assert!(types.len()==2 && types.iter().any(|v| v.text()==Ok("null")),
-                "unsupported union {}",raw.encode());
-            let kind = types.iter().find(|v| v.text()!=Ok("null")).expect("missing non-null type").copy();
-            spec.put("type",kind);
-            spec.put("nullable",Value::Bool(true));
+            // A sibling type list constrains the union independently. In
+            // particular, listing null here does not add a matching branch.
+            if spec.has("oneOf") || spec.has("anyOf") {
+                assert!(!types.is_empty() && types.iter().all(|v|matches!(v.text(),
+                    Ok("object"|"array"|"integer"|"number"|"string"|"boolean"|"null"))), "invalid type list");
+                return spec;
+            }
+            if types.len()==1 {
+                let kind=types[0].copy();
+                spec.put("type",kind);
+            } else if types.len()==2 && types.iter().any(|v|v.text()==Ok("null")) {
+                let kind=types.iter().find(|v|v.text()!=Ok("null")).expect("missing non-null type").copy();
+                spec.put("type",kind);
+                spec.put("nullable",Value::Bool(true));
+            } else {
+                assert!(!types.is_empty(), "unsupported type list");
+                let mut variants=Vec::new();
+                for kind in types {
+                    let mut variant=spec.copy();
+                    variant.put("type",kind.copy());
+                    variants.push(variant);
+                }
+                spec=Value::map();
+                spec.put("anyOf",Value::List(variants));
+            }
+        }
+        if !spec.has("type") && (spec.has("properties") || spec.has("additionalProperties")) {
+            spec.put("type",Value::Text("object".to_string()));
+        }
+        if spec.s("type")=="object" && !spec.at("required").items().is_empty() {
+            let mut fields=if spec.has("properties") {spec.at("properties").copy()} else {Value::map()};
+            for key in spec.at("required").items() {
+                let key=key.text().expect("required field name");
+                if fields.has(key) { continue; }
+                let implicit=match spec.at("additionalProperties") {
+                    Value::Bool(false) => panic!("required field {key} has no declared property"),
+                    item @ Value::Map(_) => item.copy(),
+                    _ => Value::map(),
+                };
+                fields.put(key,implicit);
+            }
+            spec.put("properties",fields);
         }
         spec
     }
     pub fn schema(&self, v: &Value) -> Value {
-        self.expand(v, 0)
+        self.expand(v, &mut Vec::new(), &mut 0)
     }
-    fn expand(&self, v: &Value, depth: u32) -> Value {
-        assert!(depth < 32, "recursive JSON schema");
+    fn expand(&self, v: &Value, path:&mut Vec<String>, nodes:&mut u32) -> Value {
+        // Keep a finite graph for recursive documents. A link is resolved
+        // against a generated schema constant, never against a client URL.
+        if !self.links.is_empty() && !path.is_empty() {
+            let (branch,nullable)=self.branch(v);
+            if let Some(part)=branch.s("$ref").strip_prefix("#/components/schemas/").filter(|_|branch.entries().len()==1) {
+                let key=pointer(part);
+                let node=self.schemas().get(&key).expect("unresolved JSON pointer");
+                if node.s("type")=="object" || node.s("type")=="array" ||
+                    node.has("oneOf") || node.has("anyOf") || self.links.contains_key(&key) {
+                    let mut link=Value::map();
+                    link.put("$ref",Value::Text(key));
+                    if nullable {link.put("nullable",Value::Bool(true));}
+                    return link;
+                }
+            }
+        }
+        let key=v.s("$ref").to_string();
+        assert!(path.len()<32 && (key.is_empty() || !path.contains(&key)), "recursive JSON schema");
+        path.push(key);
+        *nodes+=1;
+        assert!(*nodes<=16384, "expanded schema too large");
         let mut spec = self.normalized_type(v);
-        for feature in ["oneOf","anyOf","allOf","discriminator","if","then","else","patternProperties"] {
+        assert!(!(spec.has("oneOf") && spec.has("anyOf")), "combined oneOf and anyOf");
+        for keyword in ["oneOf","anyOf"] {
+            if !spec.has(keyword) { continue; }
+            let mut cases=Vec::new();
+            for item in spec.at(keyword).items() { cases.push(self.expand(item,path,nodes)); }
+            spec.put(keyword,Value::List(cases));
+        }
+        for feature in ["allOf","if","then","else","patternProperties","multipleOf"] {
             assert!(!spec.has(feature), "unsupported schema keyword {feature} in {}",v.encode());
         }
         if spec.has("pattern") {
-            assert_eq!(
-                spec.s("pattern"),
-                "^[a-z0-9]+(-[a-z0-9]+)*$",
-                "unsupported pattern"
-            );
+            assert!(pattern::compile(spec.s("pattern")).is_some(),"unsupported pattern {}",spec.s("pattern"));
         }
         match spec.s("type") {
             "object" => {
@@ -366,16 +569,11 @@ impl Contract {
                         "invalid additionalProperties");
                 }
                 if let Value::Map(_) = spec.at("additionalProperties") {
-                    assert!(spec.at("properties").entries().is_empty() && spec.at("required").items().is_empty(),
-                        "cannot mix fixed fields with typed additionalProperties");
-                    let item=self.expand(spec.at("additionalProperties"),depth+1);
+                    let item=self.expand(spec.at("additionalProperties"),path,nodes);
                     spec.put("additionalProperties",item);
-                } else {
-                    assert!(spec.has("properties") || matches!(spec.at("additionalProperties"),Value::Bool(false)),
-                        "untyped object requires properties or typed additionalProperties");
                 }
                 for (key, field) in spec.at("properties").entries() {
-                    fields.put(checked(key), self.expand(field, depth + 1));
+                    fields.put(key, self.expand(field,path,nodes));
                 }
                 for key in spec.at("required").items() {
                     let key = key.text().expect("required field name");
@@ -384,17 +582,20 @@ impl Contract {
                 spec.put("properties", fields);
             }
             "array" => {
-                let items = self.expand(spec.at("items"), depth + 1);
+                let items = self.expand(spec.at("items"),path,nodes);
                 spec.put("items", items);
             }
-            "integer" | "string" | "boolean" => {}
+            "integer" | "string" | "boolean" | "number" | "null" => {}
+            "" if spec.object().is_ok() && (!spec.has("type") || matches!(spec.at("type"),Value::List(_))) => {}
             _ => panic!("unsupported schema {}", v.encode()),
         }
+        path.pop();
         spec
     }
     fn refined(&self, key: &str, raw: &Value) -> bool {
         let s = self.resolve(raw);
-        !s.yes("nullable") && matches!(s.s("type"), "integer" | "string" | "boolean")
+        !s.has("oneOf") && !s.has("anyOf") && !s.has("allOf") &&
+            !s.yes("nullable") && matches!(s.s("type"), "integer" | "string" | "boolean")
             && !raw.s("$ref").starts_with("./Gen/Db.openapi.yaml#")
             && !self.domains.values().any(|n| n == key)
             && ["minimum","maximum","minLength","maxLength","enum","not","pattern","format"]
@@ -436,16 +637,40 @@ impl Contract {
     }
     // Inline objects get a stable local name. They never enter the public contract.
     pub fn emit_type(&self, raw: &Value, name: &str, out: &mut String) -> String {
-        let spec = self.normalized_type(raw);
+        self.emit(raw,name,out,false)
+    }
+    // Public component names take precedence over a derived inline name.
+    fn local_name(&self,mut name:String)->String {
+        while self.named.contains_key(&name) {name.push_str("Inline");}
+        name
+    }
+    fn emit(&self,raw:&Value,name:&str,out:&mut String,nested:bool) -> String {
+        let local;
+        let name=if nested && self.named.contains_key(name) {
+            local=self.local_name(name.to_string());
+            local.as_str()
+        } else {name};
         let (branch, _) = self.branch(raw);
+        if let Some(part)=raw.s("$ref").strip_prefix("#/components/schemas/") {
+            if raw.entries().len()==1 {
+                let key=pointer(part);
+                let target=self.schemas().get(&key).expect("unresolved JSON pointer");
+                if matches!(target.s("type"),"object"|"array") || target.has("oneOf") || target.has("anyOf") {
+                    let alias=model(&key);
+                    return if nested && self.links.contains_key(&key) {format!("Box<{alias}>")} else {alias};
+                }
+            }
+        }
+        let spec = self.normalized_type(raw);
         let ty = if branch.has("$ref") {
             // An alias can already contain Nullable or a named array of inline records.
             if let Some(part) = branch.s("$ref").strip_prefix("#/components/schemas/") {
                 let key = pointer(part);
                 if let Some(target) = self.schemas().get(&key) {
                     let shape = self.normalized_type(target);
-                    if matches!(shape.s("type"), "object" | "array") {
-                        let alias = model(&key);
+                    if shape.has("anyOf") || shape.has("oneOf") || matches!(shape.s("type"), "object" | "array") {
+                        let mut alias = model(&key);
+                        if nested && self.links.contains_key(&key) {alias=format!("Box<{alias}>");}
                         return if spec.yes("nullable") && !shape.yes("nullable") {
                             format!("Nullable<{alias}>")
                         } else { alias };
@@ -453,37 +678,54 @@ impl Contract {
                 }
             }
             self.nonnull(branch, &spec)
+        } else if spec.has("oneOf") || spec.has("anyOf") {
+            let keyword=if spec.has("oneOf") {"oneOf"} else {"anyOf"};
+            let mut cases=Vec::new();
+            for (i,item) in spec.at(keyword).items().iter().enumerate() {
+                let t=self.emit(item,&format!("{name}Case{i}"),out,true);
+                cases.push(format!("{i} => Case{i}({t})"));
+            }
+            out.push_str(&format!("choice!({name}, {:?}, {});\n",self.schema(raw).encode(),cases.join(",")));
+            name.to_string()
         } else if spec.s("type") == "array" {
-            let item = self.emit_type(spec.at("items"), &format!("{name}Item"), out);
+            let item = self.emit(spec.at("items"), &format!("{name}Item"),out,true);
             format!("Vec<{item}>")
         } else if spec.s("type") == "object" {
-            if let Value::Map(_) = spec.at("additionalProperties") {
-                let item = self.emit_type(spec.at("additionalProperties"), &format!("{name}Value"), out);
+            if matches!(spec.at("additionalProperties"),Value::Map(_)) && spec.at("properties").entries().is_empty() {
+                let item = self.emit(spec.at("additionalProperties"), &format!("{name}Value"),out,true);
                 format!("Dictionary<{item}>")
+            } else if spec.at("properties").entries().is_empty() && !matches!(spec.at("additionalProperties"),Value::Bool(false)) {
+                "Dictionary<JsonValue>".to_string()
             } else {
                 let mut fields = Vec::new();
                 let mut seen = Strings::new();
                 for (key, field) in spec.at("properties").entries() {
                     let member = field_name(key);
                     assert!(seen.insert(member.clone(), key.clone()).is_none(), "field collision in {name}: {key}");
-                    let ty = self.emit_type(field, &format!("{name}{}", title(key)), out);
+                    let ty = self.emit(field, &format!("{name}{}", title(&member)),out,true);
                     let ty = if spec.required(key) { ty } else { format!("Option<{ty}>") };
                     fields.push(format!("{member}: {ty} => {key:?}"));
                 }
-                out.push_str(&format!("model! {{ pub struct {name} {{ {} }} }}\n", fields.join(",")));
+                let extras=if let Value::Map(_) = spec.at("additionalProperties") {
+                    assert!(!seen.contains_key("additional"),"field collision in {name}: additional");
+                    let item=self.emit(spec.at("additionalProperties"),&format!("{name}Extra"),out,true);
+                    format!(" extras({item})")
+                } else {String::new()};
+                out.push_str(&format!("model! {{ pub struct {name} {{ {} }}{extras} }}\n", fields.join(",")));
                 name.to_string()
             }
         } else { self.nonnull(branch, &spec) };
         if spec.yes("nullable") { format!("Nullable<{ty}>") } else { ty }
     }
     pub fn models(&self, out: &mut String) {
-        let mut defined=Strings::new();
-        for (key,_) in self.schemas().entries() {
-            let t=model(key);
-            if let Some(previous)=defined.insert(t.clone(),key.clone()) {
-                panic!("generated model {t} shared by {previous} and {key}");
+        out.push_str("pub fn schema_ref(key:&str)->Option<&'static str>{match key{\n");
+        if !self.links.is_empty() {
+            for (key,_) in self.schemas().entries() {
+                let name=model(key);
+                out.push_str(&format!("{key:?}=>Some(SCHEMA_{name}),\n"));
             }
         }
+        out.push_str("_=>None}}\n");
         let session = self.domains.get("rwf_sessions.user_id").map(|v| v.as_str()).unwrap_or("String");
         out.push_str(&format!("pub type SessionUser = {session};\n"));
         for (origin, domain) in &self.domains {
@@ -528,11 +770,13 @@ impl Contract {
                     }
                 }
             } else if !self.domains.values().any(|n| *n == name) {
-                let local=if schema.yes("nullable") && schema.s("type")=="object" {
-                    format!("{name}Value")
+                let local=if schema.yes("nullable") && (schema.s("type")=="object" || schema.has("anyOf") || schema.has("oneOf")) {
+                    self.local_name(format!("{name}Value"))
                 } else { name.clone() };
                 let ty=self.emit_type(raw,&local,out);
-                if ty!=name { out.push_str(&format!("pub type {name} = {ty};\n")); }
+                if ty!=name && self.links.contains_key(key) {
+                    out.push_str(&format!("recursive!({name},{ty});\n"));
+                } else if ty!=name { out.push_str(&format!("pub type {name} = {ty};\n")); }
             }
             out.push_str(&format!(
                 "reader!(pub fn read_json_{name} -> {name}, SCHEMA_{name} = {:?});\n",
@@ -569,6 +813,9 @@ impl Contract {
     }
 }
 
+fn impossible(spec:&Value) -> bool {
+    spec.s("type")=="null" && matches!(spec.get("enum"),Some(Value::List(list)) if list.is_empty())
+}
 fn base(spec: &Value) -> &'static str {
     match spec.s("type") {
         "string" => "String",
@@ -576,6 +823,9 @@ fn base(spec: &Value) -> &'static str {
         "integer" if spec.s("format") == "uint32" => "u32",
         "integer" => "i32",
         "boolean" => "bool",
+        "number" => "Decimal",
+        "null" if impossible(spec) => "Never",
+        "" | "null" => "JsonValue",
         _ => panic!("expected scalar"),
     }
 }

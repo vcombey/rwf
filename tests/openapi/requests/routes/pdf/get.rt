@@ -1,0 +1,9 @@
+#![dialect(Rust)]
+use crate::rwf::*;
+use crate::generated::*;
+
+pub async fn action(_: Config, type_: Option<String>) -> Action<DocumentResponse> {
+    let get=url!(/pdf?{type_});
+    let post=url!(POST /pdf);
+    Ok(DocumentResponse::Status200(format!("{} {}",get.as_str(),post.as_str())))
+}

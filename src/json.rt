@@ -17,7 +17,16 @@ struct Parser<'a> {
 }
 
 pub fn parse(input: &str) -> Parse<Value> {
-    if input.len() > 1048576 { return Err(INVALID); }
+    limited(input, 1048576)
+}
+
+// Only build inputs and embedded schema literals use the larger budget.
+pub fn contract(input: &str) -> Parse<Value> {
+    limited(input, 32 * 1048576)
+}
+
+fn limited(input: &str, limit: usize) -> Parse<Value> {
+    if input.len() > limit { return Err(INVALID); }
     let mut p = Parser { input, pos: 0 };
     let value = p.value(0)?;
     p.space();
@@ -221,6 +230,11 @@ impl Decode for i64 {
 
 // Required nullable fields use Nullable. Optional ones use Option<Nullable<T>>.
 pub enum Nullable<T> { Null, Value(T) }
+impl<T:Clone> Clone for Nullable<T> {
+    fn clone(&self) -> Self {
+        match self { Self::Null => Self::Null, Self::Value(v) => Self::Value(v.clone()) }
+    }
+}
 impl<T:Decode> Decode for Nullable<T> {
     fn decode(value:&Value) -> Parse<Self> {
         if matches!(value, Value::Null) { Ok(Self::Null) } else { Ok(Self::Value(T::decode(value)?)) }
@@ -250,3 +264,56 @@ impl<T: Encode> Encode for BTreeMap<String,T> {
         format!("{{{}}}", entries.join(","))
     }
 }
+
+// Keep the wire spelling, including trailing zeros and exponents. Construction
+// goes through the JSON grammar, so neither NaN nor arbitrary text can leak out.
+pub struct Decimal(String);
+impl Decimal {
+    pub fn new(text: &str) -> Parse<Self> { Self::decode(&parse(text)?) }
+    pub fn as_str(&self) -> &str { &self.0 }
+}
+impl Decode for Decimal {
+    fn decode(value: &Value) -> Parse<Self> {
+        if let Value::Number(s) = value { return Ok(Self(s.clone())); }
+        Err(INVALID)
+    }
+}
+impl Encode for Decimal { fn encode(&self) -> String { self.0.clone() } }
+impl std::fmt::Display for Decimal {
+    fn fmt(&self, f:&mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str(&self.0) }
+}
+impl Clone for Decimal { fn clone(&self) -> Self { Self(self.0.clone()) } }
+
+// Open objects must retain unknown fields across a read/write cycle.
+pub struct JsonValue(String);
+impl JsonValue {
+    pub fn new(text:&str) -> Parse<Self> { Self::decode(&parse(text)?) }
+    pub fn as_str(&self) -> &str { &self.0 }
+}
+impl Decode for JsonValue {
+    fn decode(value:&Value) -> Parse<Self> { Ok(Self(value.encode())) }
+}
+impl Encode for JsonValue { fn encode(&self) -> String { self.0.clone() } }
+impl Clone for JsonValue { fn clone(&self) -> Self { Self(self.0.clone()) } }
+
+impl<T: Decode> Decode for Box<T> {
+    fn decode(value:&Value) -> Parse<Self> { Ok(Box::new(T::decode(value)?)) }
+}
+impl<T: Encode> Encode for Box<T> {
+    fn encode(&self) -> String { (**self).encode() }
+}
+
+pub fn extra_fields<T: Decode>(obj:&Object,declared:&[&str]) -> Parse<BTreeMap<String,T>> {
+    let mut extra=BTreeMap::new();
+    for (key,value) in obj {
+        if !declared.contains(&key.as_str()) { extra.insert(key.clone(),T::decode(value)?); }
+    }
+    Ok(extra)
+}
+
+// Uninhabited field for a contradictory schema. Optional occurrences may
+// still be omitted. No input can construct a required occurrence.
+pub enum Never {}
+impl Clone for Never {fn clone(&self) -> Self {match *self {}}}
+impl Decode for Never {fn decode(_: &Value) -> Parse<Self> {Err(INVALID)}}
+impl Encode for Never {fn encode(&self) -> String {match *self {}}}

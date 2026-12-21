@@ -7,6 +7,8 @@ pub struct Param {
     pub required: bool,
     pub schema: Value,
     pub ty: String,
+    pub deep: bool,
+    pub definition: String,
 }
 pub struct Route {
     pub file: String,
@@ -17,6 +19,7 @@ pub struct Route {
     pub op: Value,
     pub body: Value,
     pub access: String,
+    pub credentials: Vec<(String,String)>,
     pub views: Vec<String>,
     pub media: Vec<String>,
     pub optional_json: bool,
@@ -24,7 +27,7 @@ pub struct Route {
     pub session: bool,
 }
 
-fn security(c: &Contract, op: &Value) -> String {
+fn security(c: &Contract, op: &Value, credentials:&mut Vec<(String,String)>) -> String {
     let security = op.get("security").or_else(|| c.document.get("security"));
     let Some(policy) = security else {
         return "public".to_string();
@@ -40,18 +43,27 @@ fn security(c: &Contract, op: &Value) -> String {
             continue;
         }
         assert!(
-            !auth && keys.len() == 1,
+            keys.len() == 1,
             "unsupported security requirements"
         );
         for (key, scopes) in keys {
             assert!(scopes.list().unwrap().is_empty());
             let scheme = c.resolve(c.document.at("components").at("securitySchemes").at(key));
+            let kind=scheme.s("scheme").to_ascii_lowercase();
+            if scheme.s("type")=="http" && matches!(kind.as_str(),"basic"|"bearer") {
+                assert!(!auth && key.bytes().all(|b|b.is_ascii_alphanumeric() || b"_.-".contains(&b)) && !key.is_empty(),
+                    "unsupported security requirements");
+                credentials.push((kind,format!("RWF_AUTH_{key}")));
+                continue;
+            }
+            assert!(!auth && credentials.is_empty(),"unsupported security requirements");
             assert!(scheme.s("type")=="apiKey" && scheme.s("in")=="cookie",
                 "unsupported security scheme {key} for {}",op.s("operationId"));
             assert!(scheme.s("name")=="rwf_session","invalid session cookie");
+            auth=true;
         }
-        auth = true;
     }
+    assert!(credentials.is_empty() || !anon, "optional HTTP credentials unsupported");
     (if !auth {
         "public"
     } else if anon {
@@ -60,6 +72,20 @@ fn security(c: &Contract, op: &Value) -> String {
         "signed"
     })
     .to_string()
+}
+
+fn deep_shape(spec:&Value) -> bool {
+    let scalar=|s:&Value| matches!(s.s("type"),"string"|"boolean"|"integer"|"number") && !s.yes("nullable");
+    if spec.has("anyOf") || spec.has("oneOf") {
+        let cases=if spec.has("anyOf"){spec.at("anyOf")}else{spec.at("oneOf")};
+        return cases.items().iter().all(|v| !v.has("anyOf") && !v.has("oneOf") && deep_shape(v));
+    }
+    match spec.s("type") {
+        "array" => deep_shape(spec.at("items")),
+        "object" => spec.at("properties").entries().iter().all(|(_,v)|deep_shape(v))
+            && (!matches!(spec.at("additionalProperties"),Value::Map(_)) || scalar(spec.at("additionalProperties"))),
+        _ => scalar(spec),
+    }
 }
 
 pub fn discover(c: &Contract, sources: &Value, sync:bool) -> Vec<Route> {
@@ -114,7 +140,9 @@ pub fn discover(c: &Contract, sources: &Value, sync:bool) -> Vec<Route> {
             let args = functions.get("action").unwrap_or_else(|| panic!("{file}: missing pub async fn action"));
             let mut views = Vec::new();
             for ty in args {
-                if ty.ends_with("View") { views.push(checked(ty).to_string()); }
+                if ty.ends_with("View") && !c.schemas().entries().iter().any(|(key,_)|model(key)==*ty) {
+                    views.push(checked(ty).to_string());
+                }
             }
             let mut params = Vec::new();
             for list in [methods.at("parameters"), op.at("parameters")] {
@@ -130,15 +158,25 @@ pub fn discover(c: &Contract, sources: &Value, sync:bool) -> Vec<Route> {
                     } else { checked(p.s("name")) };
                     assert!(matches!(kind,"path"|"query"|"header"),"{label}: unsupported parameter location");
                     let style = if kind=="query" { "form" } else { "simple" };
-                    assert!(!p.has("style") || p.s("style")==style,"{label}: unsupported style");
+                    let deep=kind=="query" && p.s("style")=="deepObject" && p.yes("explode");
+                    assert!(deep || !p.has("style") || p.s("style")==style,"{label}: unsupported style");
                     let spec = c.schema(p.at("schema"));
-                    if spec.s("type")=="array" {
+                    let choice=spec.has("oneOf") || spec.has("anyOf");
+                    let deep=deep || (kind=="query" && choice && (!p.has("explode") || p.yes("explode")));
+                    if choice && kind=="path" {
+                        for keyword in ["oneOf","anyOf"] {
+                            assert!(spec.at(keyword).items().iter().all(|v|matches!(v.s("type"),"integer"|"string"|"boolean")),
+                                "{label}: expected scalar path alternatives");
+                        }
+                    } else if deep {
+                        assert!(deep_shape(&spec),"{label}: unsupported deepObject");
+                    } else if spec.s("type")=="array" {
                         assert!(kind=="query" && (!p.has("explode") || p.yes("explode")) &&
                             matches!(spec.at("items").s("type"),"string"|"boolean"|"integer"),"{label}: expected exploded scalar query array");
                     } else {
-                        assert!(matches!(spec.s("type"),"integer"|"boolean"|"string"),"{label}: unsupported parameter schema");
+                        assert!(matches!(spec.s("type"),"integer"|"boolean"|"string"|"number"),"{label}: unsupported parameter schema");
                     }
-                    assert!(!spec.yes("nullable"),"{label}: nullable parameters are not supported");
+                    assert!(!spec.yes("nullable") || (kind=="query" && !deep && spec.s("type")!="array"),"{label}: unsupported nullable parameter");
                     if p.s("in") == "path" {
                         assert!(p.yes("required") && slots.contains(&k));
                     }
@@ -148,12 +186,16 @@ pub fn discover(c: &Contract, sources: &Value, sync:bool) -> Vec<Route> {
                     assert!(!seen.contains(&id),"{label}: duplicate parameter");
                     seen.push(id);
                     let previous=params.iter().position(|a:&Param| a.name==key && a.kind==kind);
+                    let mut definition=String::new();
+                    let ty=if deep || (choice && kind=="path") {
+                        c.emit_type(p.at("schema"),&format!("{}Query{}",title(&name),title(k)),&mut definition)
+                    } else { c.ty(p.at("schema")) };
                     let parameter=Param {
                         name: key,
                         kind: p.s("in").to_string(),
                         required: p.yes("required"),
                         schema: spec,
-                        ty: c.ty(p.at("schema")),
+                        ty, deep, definition,
                     };
                     if let Some(i)=previous { params[i]=parameter; }
                     else { params.push(parameter); }
@@ -167,16 +209,16 @@ pub fn discover(c: &Contract, sources: &Value, sync:bool) -> Vec<Route> {
             let mut media = Vec::new();
             let mut body = Value::Null;
             for (kind, part) in request.at("content").entries() {
-                if !media.is_empty() {
-                    assert_eq!(body.encode(), part.at("schema").encode());
-                }
+                let schema=part.get("schema").map(Value::copy).unwrap_or_else(Value::map);
+                if !media.is_empty() { assert_eq!(body.encode(),schema.encode()); }
                 media.push(kind.clone());
-                body = part.at("schema").copy();
+                body=schema;
             }
-            let access = security(c, op);
+            let mut credentials=Vec::new();
+            let access = security(c, op, &mut credentials);
             let session = access != "public"
                 || args.first().map(|s| s.as_str()) == Some("Context")
-                || media
+                || credentials.is_empty() && media
                     .iter()
                     .any(|m| m == "application/x-www-form-urlencoded");
             routes.push(Route {
@@ -188,8 +230,10 @@ pub fn discover(c: &Contract, sources: &Value, sync:bool) -> Vec<Route> {
                 op: op.copy(),
                 body,
                 access,
+                credentials,
                 views,
-                optional_json: media.len()==1 && media[0]=="application/json" && !request.yes("required"),
+                optional_json: !media.is_empty() && media.iter().all(|s|matches!(s.as_str(),
+                    "application/json"|"application/octet-stream"|"text/plain"|"text/x-markdown")) && !request.yes("required"),
                 media,
                 manual: args.iter().any(|ty|ty.starts_with("Submission<")),
                 session,
@@ -233,7 +277,9 @@ pub fn missing(c:&Contract,routes:&[Route],src:&Value) -> Value {
         if r.params.iter().any(|p|p.kind=="header"){args.push(format!("headers: {name}Headers"));}
         if !r.media.is_empty() {
             c.schema(&r.body);
-            let t=c.emit_type(&r.body,&format!("{name}Input"),&mut String::new());
+            let t=if r.media.first().map(|s|s.as_str())==Some("application/octet-stream") {
+                "Vec<u8>".to_string()
+            } else {c.emit_type(&r.body,&format!("{name}Input"),&mut String::new())};
             let t=if r.optional_json { format!("Option<{t}>") } else { t };
             args.push(format!("input: {t}"));
         }
@@ -271,17 +317,25 @@ fn layout(file: &str, files: &Strings, initial: &str) -> String {
 
 fn ty(_c: &Contract, p: &Param) -> String { p.ty.clone() }
 fn url_type(t: &str) -> String {
+    if let Some(inner)=t.strip_prefix("Nullable<").and_then(|s|s.strip_suffix('>')) {
+        return format!("$crate::rwf::Nullable<{}>",url_type(inner));
+    }
     if let Some(inner) = t.strip_prefix("Vec<").and_then(|s| s.strip_suffix('>')) {
         return format!("Vec<{}>",url_type(inner));
     }
+    if let Some(inner)=t.strip_prefix("Dictionary<").and_then(|s|s.strip_suffix('>')) {
+        return format!("$crate::rwf::Dictionary<{}>",url_type(inner));
+    }
     match t {
+        "Decimal" | "JsonValue" => format!("$crate::rwf::{t}"),
         "String" | "bool" | "i32" | "i64" | "u32" => t.to_string(),
         _ => format!("$crate::generated::{t}"),
     }
 }
-fn url(c: &Contract, r: &Route) -> String {
+fn url(c: &Contract, r: &Route, qualified:bool) -> String {
     let mut pattern = r.path.clone();
     let mut template = pattern.clone();
+    if qualified {pattern=format!("{} {pattern}",r.method);}
     let mut args = String::new();
     let mut fields = String::new();
     let mut defaults = String::new();
@@ -298,8 +352,9 @@ fn url(c: &Contract, r: &Route) -> String {
         let full = url_type(&t);
         pattern = pattern.replace(key, &format!("{{$p_{k}:expr}}"));
         template = template.replace(key, "{}");
+        let text=if p.schema.has("oneOf") || p.schema.has("anyOf") {"$crate::rwf::scalar_text(v)"} else {"v.to_string()"};
         args.push_str(&format!(
-            ",{{let v:&{full}=&($p_{k}); $crate::rwf::segment(&v.to_string())}}"
+            ",{{let v:&{full}=&($p_{k}); $crate::rwf::segment(&{text})}}"
         ));
     }
     for p in &r.params {
@@ -308,9 +363,14 @@ fn url(c: &Contract, r: &Route) -> String {
         }
         let k = &p.name;
         let t = url_type(&ty(c, p));
-        let push = if p.schema.s("type")=="array" {
-            format!("for item in v.iter() {{params.push(({k:?},item.to_string()));}}")
-        } else { format!("params.push(({k:?},v.to_string()));") };
+        let push = if p.schema.yes("nullable") {
+            format!("let text=match v {{$crate::rwf::Nullable::Null=>String::new(),$crate::rwf::Nullable::Value(value)=>value.to_string()}};params.push(({k:?}.to_string(),text));")
+        } else if p.deep {
+            let arg=if p.required {"v"} else {"&v"};
+            format!("$crate::rwf::deep_pairs(&mut params,{k:?},{arg});")
+        } else if p.schema.s("type")=="array" {
+            format!("for item in v.iter() {{params.push(({k:?}.to_string(),item.to_string()));}}")
+        } else { format!("params.push(({k:?}.to_string(),v.to_string()));") };
         if p.required {
             pattern.push(if required { '&' } else { '?' });
             pattern.push_str(&format!("{k}={{$q_{k}:expr}}"));
@@ -319,10 +379,11 @@ fn url(c: &Contract, r: &Route) -> String {
                 "let v:&{t}=&($q_{k}); {push}"
             ));
         } else {
-            fields.push_str(&format!("{k}:Option<{t}>,"));
-            defaults.push_str(&format!("{k}:None,"));
+            let member=field_name(k);
+            fields.push_str(&format!("{member}:Option<{t}>,"));
+            defaults.push_str(&format!("{member}:None,"));
             pushes.push_str(&format!(
-                "if let Some(v)=q.{k} {{{push}}}"
+                "if let Some(v)=q.{member} {{{push}}}"
             ));
         }
     }
@@ -383,9 +444,7 @@ fn response(c: &Contract, r: &Route, preview: bool, out: &mut String) -> (bool, 
         let mut types = Vec::new();
         let mut args = Vec::new();
         let mut before = String::new();
-        for (mime,_) in content.entries() {
-            assert!(matches!(mime.as_str(),"application/json"|"text/html"|"text/plain"),"{label}: unsupported response media {mime}");
-        }
+        // Additional representations have distinct payloads, even for one status.
         if dynamic {
             let mut allowed = String::from("(100..600).contains(&code)");
             if status!="default" {
@@ -409,6 +468,8 @@ fn response(c: &Contract, r: &Route, preview: bool, out: &mut String) -> (bool, 
         let mut header_names = Vec::new();
         for (key,raw_header) in response.at("headers").entries() {
             if n==303 && key.eq_ignore_ascii_case("Location") { continue; }
+            // The HTTP writer computes these from the selected representation.
+            if key.eq_ignore_ascii_case("Content-Type") || key.eq_ignore_ascii_case("Content-Length") {continue;}
             let field = header_field(key);
             assert!(!header_names.contains(&field) && !matches!(field.as_str(),"content_length"|"content_type"|"transfer_encoding"|"connection"|"set_cookie"|"x_request_id"),"{label}: reserved or duplicate header {key}");
             header_names.push(field.clone());
@@ -430,9 +491,34 @@ fn response(c: &Contract, r: &Route, preview: bool, out: &mut String) -> (bool, 
             out.push_str(&format!("pub struct {t}{{{header_fields}}}\n"));
             args.push("headers"); types.push(t);
         }
-        let send = if dynamic || (n >= 400 && content.entries().len()==1) {
+        for (mime,part) in content.entries() {
+            if matches!(mime.as_str(),"application/json"|"text/plain"|"text/html") {continue;}
+            assert!(!dynamic && mime.starts_with("application/") && mime[12..].bytes().all(|b|
+                b.is_ascii_alphanumeric() || b".+-_".contains(&b)),"{label}: unsupported response media {mime}");
+            let suffix=title(&mime[12..].replace(".","_").replace("+","_").replace("-","_"));
+            let alt=if content.entries().len()==1 {variant.clone()} else {format!("{variant}{suffix}")};
+            let mut fields=types.clone();
+            let mut bindings=args.clone();
+            let schema=part.at("schema");
+            let (payload,bytes)=if mime.ends_with("+json") || mime=="application/vnd.github.object" {
+                c.schema(schema);
+                (c.emit_type(schema,&format!("{name}{alt}Payload"),out),"v.encode().into_bytes()")
+            } else if matches!(mime.as_str(),"application/octet-stream"|"application/pdf"|"application/octocat-stream") {
+                ("Vec<u8>".to_string(),"v")
+            } else {
+                assert!(matches!(mime.as_str(),"application/vnd.github.diff"|"application/vnd.github.patch"|"application/vnd.github.sha") &&
+                    schema.s("type")=="string","{label}: unsupported response media {mime}");
+                ("String".to_string(),"v.into_bytes()")
+            };
+            fields.push(payload);
+            bindings.push("v");
+            variants.push_str(&format!("{alt}({}),",fields.join(",")));
+            arms.push_str(&format!("Self::{alt}({})=>{{{before}crate::channel::media({n},{mime:?},{bytes})}},",bindings.join(",")));
+        }
+        if !content.entries().is_empty() && !api && !page && !content.has("text/plain") {continue;}
+        let send = if dynamic || (n >= 400 && (api || content.entries().len()==1)) {
             let status_code = if dynamic { "code.0".to_string() } else { n.to_string() };
-            assert!(content.entries().len()<=1,"{label}: choose one media type for a dynamic status");
+            assert!(!dynamic || content.entries().len()<=1,"{label}: choose one media type for a dynamic status");
             if api {
                 let schema = content.at("application/json").at("schema");
                 c.schema(schema);
@@ -555,10 +641,15 @@ pub fn emit(
         let path = &r.path;
         let method = &r.method;
         let access = &r.access;
+        let credentials=&r.credentials;
         let session = r.session;
-        let rules = url(c, r);
-        if let Some(other) = urls.insert(path.clone(), rules.clone()) {
-            assert_eq!(other, rules, "inconsistent parameters {path}");
+        // The shorthand selects GET when available. Other methods may
+        // declare unrelated query arguments on the very same path.
+        if method=="GET" || !urls.contains_key(path) {
+            urls.insert(path.clone(),url(c,r,false));
+        }
+        if routes.iter().any(|other| other.path==*path && other.method!=*method) {
+            urls.insert(format!("{method} {path}"),url(c,r,true));
         }
         let mut reads = String::new();
         let mut params = String::new();
@@ -576,7 +667,12 @@ pub fn emit(
                 "header" => ("parameter","input.headers"),
                 _ => ("parameter","request.path"),
             };
-            reads.push_str(&format!("let Ok(p{i})=crate::input::{reader}::<{t}>({:?},{values}.get({:?})) else {{return reply(400,\"bad\",String::new());}};",p.schema.encode(),p.name));
+            out.push_str(&p.definition);
+            if p.deep {
+                reads.push_str(&format!("let Ok(p{i})=crate::input::deep::<{t}>({:?},{:?},&request.query) else {{return reply(400,\"bad\",String::new());}};",p.schema.encode(),p.name));
+            } else {
+                reads.push_str(&format!("let Ok(p{i})=crate::input::{reader}::<{t}>({:?},{values}.get({:?})) else {{return reply(400,\"bad\",String::new());}};",p.schema.encode(),p.name));
+            }
             if p.kind=="header" {
                 let field = header_field(&p.name);
                 header_fields.push_str(&format!("pub {field}:{t},"));
@@ -640,7 +736,10 @@ pub fn emit(
             == "array";
         let status = if res.has("422") { 422 } else { 400 };
         if !r.media.is_empty() {
-            assert!(body.s("type") == "object", "{method} {path}: expected an object body");
+            let binary=r.media.len()==1 && r.media[0]=="application/octet-stream";
+            let text=r.media.iter().all(|m|matches!(m.as_str(),"text/plain"|"text/x-markdown"));
+            assert!((body.s("type")=="string" && (binary || text)) || body.s("type") == "object" || (r.media.len()==1 && r.media[0]=="application/json"),
+                "{method} {path}: expected an object body for forms");
             assert!(!body.yes("nullable") || (r.media.len()==1 && r.media[0]=="application/json"),
                 "{method} {path}: only JSON bodies can be null");
             let t = c.emit_type(&r.body,&format!("{}Input",title(name)),out);
@@ -651,7 +750,7 @@ pub fn emit(
             let mut decode = String::new();
             for (k, _) in body.at("properties").entries() {
                 keys.push_str(&format!("{k:?},"));
-                let field = title(k);
+                let field = title(&field_name(k));
                 cases.push_str(&format!("Self::{field}=>{k:?},"));
                 variants.push_str(&format!("{field},"));
                 decode.push_str(&format!("{k:?}=>Self::{field},"));
@@ -685,9 +784,15 @@ pub fn emit(
                 "Submission::Valid(payload)"
             };
             if optional_json {
-                reads.push_str("let payload=if request.body.is_empty() && request.selection.is_none(){None}else{");
+                reads.push_str("let payload=if request.body.is_empty() && input.bytes.is_empty() && request.selection.is_none(){None}else{");
             }
-            reads.push_str(&format!("let Some({arg})=crate::input::body::<{t}>(request,&ctx,{wire:?},{schema:?},&[{keys}],{validate},{},&policy).await else {{return;}};",r.manual));
+            if binary {
+                reads.push_str("let payload=input.bytes;");
+            } else if text {
+                reads.push_str(&format!("let Ok(payload)=crate::input::parameter::<{t}>({schema:?},Some(&request.body)) else {{return reply(400,\"bad\",String::new());}};"));
+            } else {
+                reads.push_str(&format!("let Some({arg})=crate::input::body::<{t}>(request,&ctx,{wire:?},{schema:?},&[{keys}],{validate},{},&policy).await else {{return;}};",r.manual));
+            }
             if optional_json { reads.push_str("Some(payload)};"); }
             params.push_str(",payload");
         }
@@ -716,8 +821,8 @@ pub fn emit(
         let media = &r.media;
         let negotiate = res.has("406") || generic;
         let chain = layouts(&r.file, files);
-        registry.push_str(&format!("Route{{layouts:&{chain:?},name:{wire:?},path:{path:?},method:{method:?},access:{access:?},session:{session},html:{html},api:{api},negotiate:{negotiate},media:&{media:?},optional_json:{optional_json},pages:&{pages:?},preview:{preview},preview_json:{live_json},preview_html:{live_html},schema:{:?}}},\n",body.encode()));
-        if api && !r.params.iter().any(|p|p.kind=="header") && files.contains_key("mcp.rt") {
+        registry.push_str(&format!("Route{{layouts:&{chain:?},name:{wire:?},path:{path:?},method:{method:?},access:{access:?},credentials:&{credentials:?},session:{session},html:{html},api:{api},negotiate:{negotiate},media:&{media:?},optional_json:{optional_json},pages:&{pages:?},preview:{preview},preview_json:{live_json},preview_html:{live_html},schema:{:?}}},\n",body.encode()));
+        if api && credentials.is_empty() && !r.params.iter().any(|p|p.kind=="header" || p.deep) && files.contains_key("mcp.rt") {
             let v = title(name);
             tools.push_str(&format!("{v},"));
             let mime = media.first().map(|x| x.as_str()).unwrap_or("");

@@ -49,6 +49,55 @@ macro_rules! record {
     }
 }
 
+// A type alias cannot mention itself, even under a vector or dictionary.
+macro_rules! recursive {
+    ($name:ident, $ty:ty) => {
+        pub struct $name(pub $ty);
+        impl Clone for $name { fn clone(&self)->Self { Self(self.0.clone()) } }
+        impl $crate::json::Decode for $name {
+            fn decode(value:&$crate::json::Value) -> $crate::json::Parse<Self> {
+                Ok(Self($crate::json::Decode::decode(value)?))
+            }
+        }
+        impl $crate::rwf::Encode for $name {fn encode(&self)->String {self.0.encode()}}
+    }
+}
+
+macro_rules! choice {
+    ($name:ident, $spec:literal, $($index:literal => $variant:ident($ty:ty)),+) => {
+        pub enum $name {
+            $($variant($ty),)+
+            Overlap($crate::json::JsonValue),
+        }
+        impl Clone for $name {
+            fn clone(&self) -> Self {
+                match self {
+                    $(Self::$variant(v) => Self::$variant(v.clone()),)+
+                    Self::Overlap(v) => Self::Overlap(v.clone()),
+                }
+            }
+        }
+        impl $crate::json::Decode for $name {
+            fn decode(value:&$crate::json::Value) -> $crate::json::Parse<Self> {
+                let spec=$crate::json::contract($spec)?;
+                match $crate::schema::choice(&spec,value)? {
+                    $(Some($index) => Ok(Self::$variant($crate::json::Decode::decode(value)?)),)+
+                    None => Ok(Self::Overlap($crate::json::Decode::decode(value)?)),
+                    _ => Err($crate::json::INVALID),
+                }
+            }
+        }
+        impl $crate::rwf::Encode for $name {
+            fn encode(&self) -> String {
+                match self {
+                    $(Self::$variant(v) => v.encode(),)+
+                    Self::Overlap(v) => v.encode(),
+                }
+            }
+        }
+    }
+}
+
 macro_rules! reader {
     (pub fn $reader:ident -> $ty:ty, $spec:ident = $schema:literal) => {
         const $spec: &str = $schema;
@@ -69,12 +118,19 @@ macro_rules! statement {
 
 // Keep the typed decoder and writer tied to the same field list.
 macro_rules! model {
-    (pub struct $name:ident { $($key:ident: $ty:ty => $wire:literal),* }) => {
-        record! { pub struct $name { $($key: $ty),* } }
+    (pub struct $name:ident { $($key:ident: $ty:ty => $wire:literal),* } $(extras($extra:ty))?) => {
+        pub struct $name { $(pub $key: $ty,)* $(pub additional: $crate::rwf::Dictionary<$extra>,)? }
+        impl Clone for $name {
+            fn clone(&self) -> Self { Self { $($key: self.$key.clone(),)* $(additional: <$crate::rwf::Dictionary<$extra>>::clone(&self.additional),)? } }
+        }
         impl $crate::json::Decode for $name {
             fn decode(value: &$crate::json::Value) -> $crate::json::Parse<Self> {
                 let obj = value.object()?;
-                Ok(Self { $($key: $crate::json::Decode::field(obj.get($wire))?),* })
+                let declared:&[&str]=&[$($wire),*];
+                Ok(Self {
+                    $($key: $crate::json::Decode::field(obj.get($wire))?,)*
+                    $(additional: $crate::json::extra_fields::<$extra>(obj,declared)?,)?
+                })
             }
         }
         impl $crate::rwf::Encode for $name {
@@ -86,6 +142,15 @@ macro_rules! model {
                         fields.push(format!("{}:{}", $crate::rwf::quote($wire), encoded));
                     }
                 )*
+                let declared:&[&str]=&[$($wire),*];
+                $(
+                    let extra:&$crate::rwf::Dictionary<$extra>=&self.additional;
+                    for (key,value) in extra {
+                        if !declared.contains(&key.as_str()) {
+                            fields.push(format!("{}:{}", $crate::rwf::quote(key),value.encode()));
+                        }
+                    }
+                )?
                 format!("{{{}}}", fields.join(","))
             }
         }

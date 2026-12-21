@@ -1,0 +1,8 @@
+#![dialect(Rust)]
+use crate::rwf::*;
+use crate::generated::*;
+
+pub async fn action(_: Config, input: Vec<u8>) -> Action<PdfResponse> {
+    if input.is_empty() {return Ok(PdfResponse::Status400ScimJson("empty".to_string()));}
+    Ok(PdfResponse::Status200(input))
+}

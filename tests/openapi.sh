@@ -5,6 +5,11 @@ root=$(cd "$(dirname "$0")/.." && pwd -P)
 fixtures=$root/tests/openapi
 prepare() {
     bash "$root/tools/stage.sh" generator "$tmp/gen"
+    if [[ -n ${CORPUS_DIR:-} ]]; then
+        CORPUS_DIR=$(cd "$CORPUS_DIR" && pwd -P) bash "$fixtures/refresh.sh"
+        mkdir -p "$tmp/full"
+        cp "$CORPUS_DIR/github.json" "$CORPUS_DIR/stripe.json" "$tmp/full/"
+    fi
     for provider in github stripe; do
         bash "$root/tools/stage.sh" app "$tmp/$provider" "$fixtures/service" "$root/starter"
         cp "$fixtures/$provider.json" "$tmp/$provider/openapi.input.json"
@@ -14,11 +19,16 @@ prepare() {
     jq '.paths["/users"].get.parameters += [.paths["/users"].get.parameters[0]]' "$fixtures/github.json" >"$tmp/duplicate"
     jq '.paths["/users"].parameters = [{name:"since",in:"query",schema:{type:"boolean"}}]' "$fixtures/github.json" >"$tmp/override"
     jq '.components.schemas["simple-user"].properties.type_ = {type:"integer"}' "$fixtures/github.json" >"$tmp/field"
-    jq '.components.schemas["rate-limit"].properties.limit = {anyOf:[{type:"integer"},{type:"string"}]}' "$fixtures/github.json" >"$tmp/union"
+    jq '.components.schemas["rate-limit"].properties.limit = {anyOf:[]}' "$fixtures/github.json" >"$tmp/union"
     jq '.components.schemas["copilot-code-review-request-denied"].allOf[1].properties.message={type:"integer"}' "$fixtures/github.json" >"$tmp/conflict"
+    jq '.components.schemas.Loop={anyOf:[{"$ref":"#/components/schemas/Loop"},{type:"integer"}]}' "$fixtures/github.json" >"$tmp/loop"
+    jq '.components.schemas.Regex={type:"string",pattern:"(?=unsupported)"}' "$fixtures/github.json" >"$tmp/pattern"
     jq '.components.schemas["basic-error"].additionalProperties=false' "$fixtures/github.json" >"$tmp/closed"
-    jq '.components.schemas.country_spec.properties.supported_bank_account_currencies.properties = {country:{type:"string"}}' "$fixtures/stripe.json" >"$tmp/mixed"
-    jq '.paths["/zen"].get = {operationId:"metaGetZen", responses:{"200":{description:"ok"}}}' "$fixtures/stripe.json" >"$tmp/secured"
+    jq '.components.schemas.country_spec.properties.supported_bank_account_currencies.properties = {additional:{type:"string"}}' "$fixtures/stripe.json" >"$tmp/mixed"
+    jq '.components.securitySchemes.basicAuth.scheme="digest" |
+        .paths["/zen"].get = {operationId:"metaGetZen", responses:{"200":{description:"ok"}}}' "$fixtures/stripe.json" >"$tmp/secured"
+    bash "$root/tools/stage.sh" app "$tmp/more" "$fixtures/requests" "$root/starter"
+    jq '.info.description=("x"*1048577)' "$fixtures/requests.json" >"$tmp/more/openapi.input.json"
 }
 if [[ ${1:-} == --prepare ]]; then tmp=$2; prepare; exit; fi
 if [[ ${1:-} == --run ]]; then tmp=$2
@@ -38,12 +48,41 @@ reject() {
         exit 1
     fi
 }
+# Exercise entire documents without filtering metadata, security or paths.
+# Use the actual scaffold output, then count generated routes and readers.
+full() (
+    local api=$1 routes=$2 schemas=$3
+    mkdir "$tmp/full/$api"
+    cd "$tmp/full/$api"
+    cp "../$api.json" openapi.input.json
+    cp "$root/host/modules.txt" .
+    echo '{}' >source.json
+    echo '{}' >refresh.input.json
+    echo '{"default":"en","locales":{"en":{}}}' >messages.input.json
+    "$gen" --sync
+    mv missing.json source.json
+    "$gen" >log
+    grep -Fq "RWF: $routes routes," log
+    [[ $(grep -c '^reader!(pub fn read_json_' generated.rt) == "$schemas" ]]
+    [[ -s main.rt && -s openapi.json ]]
+    # Public schema names can collide with names derived from inline types.
+    LC_ALL=C sed -nE 's/^(model! \{ pub struct |(choice|recursive|domain)!\(|pub (type|struct|enum) )([a-zA-Z0-9_]+).*/\4/p' generated.rt |
+        LC_ALL=C sort | uniq -d >duplicates
+    if [[ -s duplicates ]]; then cat duplicates >&2; exit 1; fi
+    echo "PASS $api full source generation, $routes routes and $schemas schema readers"
+)
+if [[ -d $tmp/full ]]; then
+    full github 1281 995
+    full stripe 612 1538
+fi
 cd "$tmp/github"
 reject collision 'operationId collision'
 reject duplicate 'duplicate parameter'
 reject field 'field collision'
-reject union 'unsupported schema keyword anyOf'
+reject union 'empty anyOf'
 reject conflict 'conflicting allOf field message'
+reject loop 'cyclic OpenAPI reference without a child value'
+reject pattern 'unsupported pattern'
 reject closed 'unsupported allOf branch constraint additionalProperties'
 echo '{}' >empty
 cp source.json handlers
@@ -103,7 +142,7 @@ request POST "$path" 422 'invalid_value' '{"review_effort":true}'
 echo 'PASS GitHub 3.1, 11 operations, 22 requests, public identifiers and typed headers'
 
 cd "$tmp/stripe"
-reject mixed 'cannot mix fixed fields'
+reject mixed 'field collision'
 reject secured 'unsupported security scheme basicAuth' --sync
 cp "$fixtures/stripe.json" openapi.input.json
 "$gen"
@@ -112,3 +151,8 @@ cat "$fixtures/stripe.rt" >>entry
 mv entry main.rt
 compile stripe
 ./stripe
+
+cd "$tmp/more"
+"$gen"
+compile more
+bash "$fixtures/replay.sh" ./more

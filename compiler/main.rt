@@ -1,10 +1,12 @@
 #![dialect(Rust)]
 mod cardinality;
 mod contract;
+mod graph;
 mod messages;
 mod refresh;
 mod encoding;
 mod json;
+mod pattern;
 mod pg;
 mod postgres;
 mod routes;
@@ -22,7 +24,7 @@ use std::fs;
 type Strings = BTreeMap<String, String>;
 fn load(path: &str) -> Value {
     let raw = fs::read_to_string(path).unwrap();
-    parse(&raw).unwrap_or_else(|why| panic!("{path}: invalid generator input ({why}, {} bytes)", raw.len()))
+    json::contract(&raw).unwrap_or_else(|why| panic!("{path}: invalid generator input ({why}, {} bytes)", raw.len()))
 }
 fn write(name: &str, data: &str) {
     fs::write(name, data.as_bytes()).unwrap();

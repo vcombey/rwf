@@ -1,0 +1,12 @@
+#![dialect(Rust)]
+use crate::rwf::*;
+use crate::generated::*;
+
+pub async fn action(_: Config, input: Item) -> Action<EchoResponse> {
+    match &input.value {
+        Choice::Case1(n) => assert_eq!(*n,7),
+        Choice::Case0(s) => assert_eq!(s,"ok"),
+        _ => panic!("oneOf overlap"),
+    }
+    Ok(EchoResponse::Status200(input))
+}

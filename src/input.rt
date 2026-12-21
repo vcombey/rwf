@@ -12,6 +12,7 @@ fn scalar(spec: &Value, raw: String, form: bool) -> Value {
     match spec.get("type").and_then(|v| v.text().ok()) {
         Some("boolean") if raw == "true" || raw == "false" => Value::Bool(raw == "true"),
         Some("integer") if !raw.starts_with('+') && raw.parse::<i64>().is_ok() => Value::Number(raw),
+        Some("number") => parse(&raw).unwrap_or(Value::Null),
         Some("string") if form && spec.get("format").and_then(|v| v.text().ok()) == Some("email") =>
             Value::Text(raw.trim().to_string()),
         _ => Value::Text(raw),
@@ -21,7 +22,19 @@ fn scalar(spec: &Value, raw: String, form: bool) -> Value {
 pub fn parameter<T: Decode>(schema: &str, raw: Option<&String>) -> Parse<T> {
     let Some(text) = raw else { return T::field(None); };
     let spec = parse(schema)?;
-    let v = scalar(&spec, text.clone(), false);
+    if let Some(alternatives)=spec.get("oneOf").or_else(||spec.get("anyOf")) {
+        for branch in alternatives.list()? {
+            let v=scalar(branch,text.clone(),false);
+            if matches!(v,Value::Number(_)) && !matches!(parse(text),Ok(Value::Number(_))) {continue;}
+            if validate(branch,&v).is_ok() && validate(&spec,&v).is_ok() {
+                return T::decode(&v);
+            }
+        }
+        return Err(INVALID);
+    }
+    let v = if text.is_empty() && matches!(spec.get("nullable"),Some(Value::Bool(true))) {
+        Value::Null
+    } else {scalar(&spec, text.clone(), false)};
     validate(&spec, &v)?;
     T::decode(&v)
 }
@@ -86,10 +99,13 @@ pub async fn body<T: Decode>(
     validator: bool, manual: bool, policy: &crate::errors::Validation,
 ) -> Option<Submission<T>> {
     let bad = || { reply(400, "bad", String::new()); None };
-    let Ok(spec) = parse(schema) else { return bad(); };
-    if request.form.is_none() && request.selection.is_none() && request.body.trim_matches(|c:char| matches!(c,' ' | '\r' | '\n' | '\t')) == "null" {
-        if validate(&spec, &Value::Null).is_err() { return bad(); }
-        return match T::decode(&Value::Null) {
+    let Ok(spec) = crate::json::contract(schema) else { return bad(); };
+    if request.form.is_none() && request.selection.is_none() &&
+        (spec.get("type").and_then(|v|v.text().ok()) != Some("object") ||
+         spec.get("oneOf").is_some() || spec.get("anyOf").is_some() || request.body.trim() == "null") {
+        let Ok(raw) = parse(&request.body) else { return bad(); };
+        if validate(&spec, &raw).is_err() { return bad(); }
+        return match T::decode(&raw) {
             Ok(value) => Some(Submission::Valid(value)),
             Err(_) => bad(),
         };
@@ -157,4 +173,68 @@ pub async fn body<T: Decode>(
         Ok(v) => Some(Submission::Valid(v)),
         Err(_) => bad(),
     }
+}
+
+// Split a single bracket level per schema node. Array indices only index
+// submitted entries, so a large sparse index cannot drive an allocation.
+type Entries<'a> = Vec<(&'a str,&'a Vec<String>)>;
+
+fn unpack(spec:&Value, entries:&Entries<'_>) -> Parse<Value> {
+    if let Some(cases)=spec.get("oneOf").or_else(||spec.get("anyOf")) {
+        for branch in cases.list()? {
+            if let Ok(value)=unpack(branch,entries) {
+                if validate(spec,&value).is_ok() {return Ok(value);}
+            }
+        }
+        return Err(INVALID);
+    }
+    let kind=spec.get("type").and_then(|v|v.text().ok()).unwrap_or("");
+    if kind!="object" && kind!="array" {
+        if entries.len()!=1 || entries[0].0!="" || entries[0].1.len()!=1 {return Err(INVALID);}
+        let value=scalar(spec,entries[0].1[0].clone(),false);
+        validate(spec,&value)?;
+        return Ok(value);
+    }
+    if kind=="array" && entries.len()==1 && (entries[0].0=="[]" ||
+        (entries[0].0.is_empty() && entries[0].1.len()>1)) {
+        let item=spec.get("items").ok_or(INVALID)?;
+        let values=entries[0].1.iter().map(|s|scalar(item,s.clone(),false)).collect();
+        return Ok(Value::List(values));
+    }
+    let mut groups=std::collections::BTreeMap::<String,Entries<'_>>::new();
+    for (suffix,values) in entries {
+        let (key,rest)=suffix.strip_prefix('[').and_then(|s|s.split_once(']')).ok_or(INVALID)?;
+        if key.is_empty() || key.contains('[') {return Err(INVALID);}
+        groups.entry(key.to_string()).or_default().push((rest,*values));
+    }
+    if kind=="array" {
+        let mut items=Vec::new();
+        let item=spec.get("items").ok_or(INVALID)?;
+        for index in 0..groups.len() {
+            items.push(unpack(item,groups.get(&index.to_string()).ok_or(INVALID)?)?);
+        }
+        return Ok(Value::List(items));
+    }
+    let props=spec.get("properties").ok_or(INVALID)?;
+    let mut fields=Object::new();
+    for (key,nested) in groups {
+        let field=props.get(&key).or_else(||spec.get("additionalProperties")).ok_or(INVALID)?;
+        if field.object().is_err() {return Err(INVALID);}
+        fields.insert(key,unpack(field,&nested)?);
+    }
+    Ok(Value::Map(fields))
+}
+
+pub fn deep<T:Decode>(schema:&str, name:&str, query:&std::collections::BTreeMap<String,Vec<String>>) -> Parse<T> {
+    let mut entries=Vec::new();
+    for (key,values) in query {
+        if let Some(suffix)=key.strip_prefix(name) {
+            if suffix.is_empty() || suffix.starts_with('[') {entries.push((suffix,values));}
+        }
+    }
+    if entries.is_empty() {return T::field(None);}
+    let spec=crate::json::contract(schema)?;
+    let value=unpack(&spec,&entries)?;
+    validate(&spec,&value)?;
+    T::decode(&value)
 }

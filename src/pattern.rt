@@ -1,0 +1,148 @@
+#![dialect(Rust)]
+
+// A bounded Thompson automaton for the regular subset of OpenAPI patterns.
+// The compiler and the request validator accept exactly the same syntax.
+enum Test {
+    Empty, Start, End, Any, Byte(u8), Class(bool,Vec<(u8,u8)>),
+}
+type State = Vec<(usize,Test)>;
+pub struct Pattern { states:Vec<State> }
+struct Parser<'a> {
+    text:&'a [u8],
+    pos:usize,
+    states:Vec<State>,
+}
+
+impl<'a> Parser<'a> {
+    fn state(&mut self) -> Option<usize> {
+        if self.states.len()>=512 {return None;}
+        self.states.push(Vec::new());
+        Some(self.states.len()-1)
+    }
+    fn edge(&mut self,a:usize,b:usize,test:Test) {self.states[a].push((b,test));}
+    fn eat(&mut self,b:u8) -> bool {
+        if self.text.get(self.pos)!=Some(&b) {return false;}
+        self.pos+=1;
+        true
+    }
+    fn take(&mut self) -> Option<u8> {
+        let c=*self.text.get(self.pos)?;
+        self.pos+=1;
+        Some(c)
+    }
+    fn literal(&mut self) -> Option<u8> {
+        let mut b=self.take()?;
+        if b==b'\\' {
+            b=self.take()?;
+            if !b"\\/.^$[](){}|?*+-".contains(&b) {return None;}
+        }
+        Some(b)
+    }
+    fn atom(&mut self,start:usize,end:usize,depth:usize) -> Option<()> {
+        if self.eat(b'(') {
+            if self.eat(b'?') && !self.eat(b':') {return None;}
+            self.expr(start,end,depth+1)?;
+            if !self.eat(b')') {return None;}
+            return Some(());
+        }
+        let test=if self.eat(b'[') {
+            let negative=self.eat(b'^');
+            let mut ranges=Vec::new();
+            while !self.eat(b']') {
+                let low=self.literal()?;
+                let high=if self.text.get(self.pos+1)!=Some(&b']') && self.eat(b'-') {self.literal()?} else {low};
+                if high<low {return None;}
+                ranges.push((low,high));
+            }
+            if ranges.is_empty() {return None;}
+            Test::Class(negative,ranges)
+        } else if self.eat(b'^') {Test::Start}
+        else if self.eat(b'$') {Test::End}
+        else if self.eat(b'.') {Test::Any}
+        else if self.text[self.pos..].starts_with(b"\\d") {
+            self.pos+=2;
+            Test::Class(false,vec![(b'0',b'9')])
+        } else {
+            if b"*+?{}]".contains(self.text.get(self.pos)?) {return None;}
+            Test::Byte(self.literal()?)
+        };
+        self.edge(start,end,test);
+        Some(())
+    }
+    fn expr(&mut self,start:usize,end:usize,depth:usize) -> Option<()> {
+        if depth>16 {return None;}
+        loop {
+            let mut at=start;
+            while self.pos<self.text.len() && !matches!(self.text[self.pos],b')'|b'|') {
+                let entry=self.state()?;
+                self.edge(at,entry,Test::Empty);
+                let from=self.pos;
+                at=self.state()?;
+                self.atom(entry,at,depth)?;
+                if self.eat(b'*') {
+                    self.edge(entry,at,Test::Empty);
+                    self.edge(at,entry,Test::Empty);
+                } else if self.eat(b'+') {self.edge(at,entry,Test::Empty);}
+                else if self.eat(b'?') {self.edge(entry,at,Test::Empty);}
+                else if self.eat(b'{') {
+                    let mut n=0usize;
+                    while !self.eat(b'}') {
+                        let digit=self.take()?;
+                        if !digit.is_ascii_digit() {return None;}
+                        n=n*10+(digit-b'0') as usize;
+                        if n>128 {return None;}
+                    }
+                    if n==0 {return None;}
+                    let after=self.pos;
+                    for _ in 1..n {
+                        self.pos=from;
+                        let next=self.state()?;
+                        self.atom(at,next,depth)?;
+                        at=next;
+                    }
+                    self.pos=after;
+                }
+            }
+            self.edge(at,end,Test::Empty);
+            if !self.eat(b'|') {return Some(());}
+        }
+    }
+}
+
+pub fn compile(text:&str) -> Option<Pattern> {
+    if !text.is_ascii() || text.len()>1024 {return None;}
+    let mut p=Parser{text:text.as_bytes(),pos:0,states:vec![Vec::new(),Vec::new()]};
+    p.expr(0,1,0)?;
+    if p.pos!=text.len() {return None;}
+    Some(Pattern{states:p.states})
+}
+
+impl Pattern {
+    pub fn matches(&self,text:&str) -> bool {
+        let mut active=Vec::new();
+        let mut next=Vec::new();
+        let mut visited=vec![false;self.states.len()];
+        for (i,c) in text.char_indices().chain(std::iter::once((text.len(),'\0'))) {
+            active.push(0usize);
+            visited.fill(false);
+            while let Some(state)=active.pop() {
+                if state==1 {return true;}
+                if visited[state] {continue;}
+                visited[state]=true;
+                for (target,test) in &self.states[state] {
+                    let yes=match test {
+                        Test::Empty => {active.push(*target);continue;}
+                        Test::Start => {if i==0 {active.push(*target);} continue;}
+                        Test::End => {if i==text.len() {active.push(*target);} continue;}
+                        Test::Byte(b) => c==*b as char,
+                        Test::Any => !matches!(c,'\n'|'\r'|'\u{2028}'|'\u{2029}'),
+                        Test::Class(neg,ranges) => *neg != ranges.iter().any(|(a,b)|*a as char<=c && c<=*b as char),
+                    };
+                    if yes {next.push(*target);}
+                }
+            }
+            std::mem::swap(&mut active,&mut next);
+        }
+        false
+    }
+}

@@ -19,6 +19,7 @@ pub struct Incoming {
     pub form: bool,
     pub selection: Option<String>,
     pub body: String,
+    pub bytes: Vec<u8>,
     pub check: bool,
     pub views: Map,
     pub csrf: String,
@@ -31,7 +32,7 @@ impl Incoming {
             name: name.to_string(), user: if user.is_empty() { None } else { Some(user.to_string()) },
             fragment, shared: 0, json, locale: locale.to_string(), headers: headers.clone(),
             path: String::new(), query: String::new(), form: false,
-            selection: None, body: String::new(), check: false, views: Map::new(),
+            selection: None, body: String::new(), bytes:Vec::new(), check: false, views: Map::new(),
             csrf: String::new(), login: false, accepts: false,
         }
     }
@@ -185,6 +186,14 @@ pub async fn transaction<T>(body: impl Future<Output=Task<T>>) -> Task<T> {
 }
 
 pub(crate) fn reply(code:u32, kind:&str, body:String) { finish(code,kind,body,String::new()); }
+
+pub(crate) fn media(code:u32, kind:&str, bytes:Vec<u8>) {
+    reply(code,"media",String::new());
+    current(|a| {
+        a.response.header("Content-Type",kind);
+        a.response.bytes=Some(bytes);
+    });
+}
 
 pub fn header(key: &str, value:&str) -> bool {
     if value.bytes().any(|b| b<32 || b==127) { return false; }

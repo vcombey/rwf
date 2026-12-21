@@ -93,18 +93,40 @@ pub struct Url(String);
 impl Clone for Url { fn clone(&self) -> Self { Self(self.0.clone()) } }
 impl Url {
     pub fn as_str(&self) -> &str { &self.0 }
-    pub(crate) fn from_route(path: String, pairs: Vec<(&str,String)>) -> Self {
+    pub(crate) fn from_route(path: String, pairs: Vec<(String,String)>) -> Self {
         assert!(path.starts_with('/') && !path.starts_with("//") && !path.contains('\\'));
         let mut url = Self(path);
-        for (key,value) in pairs { url.push_query(key, &value); }
+        for (key,value) in pairs { url.push_query(&key, &value); }
         url
     }
     fn push_query(&mut self, key: &str, value: &str) {
         self.0.push(if self.0.contains('?') { '&' } else { '?' });
-        self.0.push_str(key);
+        self.0.push_str(&segment(key));
         self.0.push('=');
         self.0.push_str(&segment(value));
     }
+}
+// Same bracket convention as the deepObject reader. Escape each key once,
+// including the brackets, when assembling the URL.
+pub fn deep_pairs(out:&mut Vec<(String,String)>,name:&str,v:&impl Encode) {
+    use crate::json::Value;
+    fn push(out:&mut Vec<(String,String)>,name:&str,value:&Value) {
+        match value {
+            Value::Map(fields) => for (key,value) in fields {
+                push(out,&format!("{name}[{key}]"),value);
+            }
+            Value::List(items) => for (index,value) in items.iter().enumerate() {
+                let key=if matches!(value,Value::Map(_) | Value::List(_)) {
+                    format!("{name}[{index}]")
+                } else {format!("{name}[]")};
+                push(out,&key,value);
+            }
+            Value::Text(s) => out.push((name.to_string(),s.clone())),
+            _ => out.push((name.to_string(),value.encode())),
+        }
+    }
+    let value=crate::json::parse(&v.encode()).expect("invalid deepObject argument");
+    push(out,name,&value);
 }
 pub enum Redirect { To(Url), SignIn(SessionUser, Url), SignOut(Url) }
 
@@ -119,7 +141,7 @@ pub fn segment(value: &str) -> String {
     path
 }
 
-pub use crate::json::Nullable;
+pub use crate::json::{Nullable, Decimal, JsonValue, Never};
 pub type Dictionary<T> = std::collections::BTreeMap<String,T>;
 pub use crate::encoding::{quote,Encode};
 
@@ -417,4 +439,9 @@ pub fn delete_button(target: Url, label: &str) -> Html {
 pub fn post_button(target: Url, label: &str) -> Html {
     Html::trusted(format!("<button type=\"button\" hx-post=\"{}\" hx-swap=\"none\">{}</button>",
         escape(&target.0),escape(label)))
+}
+
+pub fn scalar_text(value:&impl Encode) -> String {
+    let wire=value.encode();
+    if let Ok(crate::json::Value::Text(s))=crate::json::parse(&wire) {s} else {wire}
 }
