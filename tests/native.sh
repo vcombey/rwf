@@ -37,6 +37,11 @@ reject '.locales.en.settings=".unknown"' 'settings: unsupported message' message
 reject '.components.schemas.ArticleId={type:"object",properties:{}}' 'components/schemas/ArticleId collides with articles.id'
 reject '.paths["/"].get.operationId="Feed"' 'generated response collision between'
 echo 'PASS native OpenAPI and TypedSQL rejections'
+cp source.json original
+jq 'del(.["routes/healthz/get.rt"])' original >source.json
+"$generator" --sync
+jq -e '.["routes/healthz/get.rt"] | startswith("#![dialect(Rattle)]")' missing.json >/dev/null
+mv original source.json
 "$generator"
 bash "$root/tools/assets.sh" "$PWD/static" "$journal"
 grep -q 'pub type SessionUser = UserId;' generated.rt
