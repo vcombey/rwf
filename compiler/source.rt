@@ -2,7 +2,7 @@
 
 // Preserve byte offsets into the original module. Never discover an action or
 // SQL invocation inside a comment, a quoted literal or a macro definition.
-pub struct Token { pub start: usize, pub end: usize, pub text: String }
+pub struct Token { pub start: usize, pub end: usize, pub text: String, pub component: bool }
 
 fn quoted(src: &str, i: usize, delimiter: u8) -> usize {
     let mut j = i + 1;
@@ -15,11 +15,57 @@ fn quoted(src: &str, i: usize, delimiter: u8) -> usize {
     panic!("unterminated literal at byte {i}")
 }
 
+// Markup is lexed before Rattle discards spaces or interprets punctuation.
+// Keep the original byte span so formatters and diagnostics agree on offsets.
+pub const TEXT: &str = "\0text";
+
+fn loop_header(s: &str) -> bool {
+    let mut rest = s;
+    for expected in ["for", "", "in", ""] {
+        let n = rest.bytes().take_while(|c| c.is_ascii_alphanumeric() || *c == b'_').count();
+        if n == 0 || (!expected.is_empty() && &rest[..n] != expected) { return false; }
+        rest = rest[n..].trim_start();
+    }
+    rest.starts_with('{')
+}
+
 pub fn tokens(src: &str) -> Vec<Token> {
     let b = src.as_bytes();
     let mut i = 0;
     let mut out = Vec::new();
+    let mut mode = 'r'; // Rattle, markup, tag or loop header
+    let mut parents = Vec::new();
     while i < b.len() {
+        let start = i;
+        let mut component = false;
+        if mode == 'm' {
+            let next = src[i..].trim_start();
+            let first = src.len()-next.len();
+            if next.starts_with("for") && loop_header(next) {
+                i = first;
+                mode = 'l';
+                continue;
+            }
+            if next.starts_with("//") || next.starts_with("/*") {
+                i = first;
+            } else {
+                let n = next.find(|c| matches!(c,'<'|'{'|'}')).unwrap_or(next.len());
+                i = first+n;
+                if i > start {
+                    // Ignore indentation at block boundaries. A space between
+                    // two inline siblings on the same line is significant.
+                    if n > 0 || (!src[start..i].contains('\n') && !next.starts_with('}')
+                        && start > 0 && b[start-1] != b'{') {
+                        out.push(Token { start, end:i, text:TEXT.to_string(), component:false });
+                    }
+                    continue;
+                }
+                if b[i] == b'<' {
+                    component = src[i+1..].trim_start_matches('/').as_bytes().first().map(|c| c.is_ascii_uppercase()).unwrap_or(false);
+                    mode = 't';
+                }
+            }
+        }
         let start = i;
         if b[i].is_ascii_whitespace() { i += 1; continue; }
         if src[i..].starts_with("//") {
@@ -54,7 +100,15 @@ pub fn tokens(src: &str) -> Vec<Token> {
         } else {
             i += src[i..].chars().next().unwrap().len_utf8();
         }
-        out.push(Token { start, end:i, text:src[start..i].to_string() });
+        let word = &src[start..i];
+        if word == "{" {
+            let html = out.len() >= 2 && at(&out,out.len()-2) == "html" && at(&out,out.len()-1) == "!";
+            parents.push(if mode == 'l' { 'm' } else { mode });
+            mode = if mode == 'l' || html { 'm' } else { 'r' };
+        } else if word == "}" {
+            mode = parents.pop().unwrap_or('r');
+        } else if mode == 't' && word == ">" { mode = 'm'; }
+        out.push(Token { start, end:i, text:word.to_string(), component });
     }
     out
 }
@@ -75,42 +129,67 @@ pub fn close(t: &[Token], i: usize) -> usize {
     panic!("unclosed {left} at byte {}",t[i].start)
 }
 
-// Collect top-level public functions and only their parameter types.
-pub fn functions(src: &str) -> std::collections::BTreeMap<String,Vec<String>> {
-    let t = tokens(src);
-    let mut result = std::collections::BTreeMap::new();
+pub struct Signature {
+    pub name: String,
+    pub public: bool,
+    pub args: Vec<(String,String)>,
+    pub asynchronous: bool,
+    pub result: String,
+}
+
+// The route checker and component expander share one signature reader.
+// Skip complete groups, including the argument and result tuples of Fn.
+pub fn signatures(t: &[Token]) -> Vec<Signature> {
+    let mut result = Vec::new();
     let mut i = 0;
     while i < t.len() {
-        if matches!(at(&t,i),"{"|"("|"[") { i = close(&t,i)+1; continue; }
-        if at(&t,i) != "pub" { i += 1; continue; }
-        i += 1;
-        if at(&t,i) == "async" { i += 1; }
-        if at(&t,i) != "fn" { continue; }
-        let name = at(&t,i+1);
+        if matches!(at(t,i),"{"|"("|"[") { i = close(t,i)+1; continue; }
+        if at(t,i) != "fn" { i += 1; continue; }
+        let asynchronous = i > 0 && at(t,i-1) == "async";
+        let prefix = if asynchronous { i-1 } else { i };
+        let public = prefix > 0 && at(t,prefix-1) == "pub";
+        let name = at(t,i+1);
         i += 2;
-        if at(&t,i) == "<" { i = close(&t,i)+1; }
-        assert!(at(&t,i) == "(", "missing argument list for {name}");
-        let end = close(&t,i);
+        if at(t,i) == "<" { i = close(t,i)+1; }
+        if at(t,i) != "(" { continue; }
+        let end = close(t,i);
         i += 1;
         let mut args = Vec::new();
         let mut ty = String::new();
-        let mut typed = false;
+        let mut key = String::new();
         let mut depth = 0;
         while i <= end {
-            let word = at(&t,i);
+            let word = at(t,i);
             if depth == 0 && (word == "," || i == end) {
-                if typed { args.push(ty); ty = String::new(); }
-                typed = false;
-            } else if !typed && word == ":" {
-                typed = true;
-            } else if typed {
-                if matches!(word, "(" | "[" | "<") { depth += 1; }
-                if matches!(word, ")" | "]" | ">") && depth > 0 { depth -= 1; }
+                if !key.is_empty() { args.push((key,ty)); key = String::new(); ty = String::new(); }
+            } else if key.is_empty() && word == ":" {
+                key = at(t,i-1).to_string();
+            } else if !key.is_empty() {
+                if matches!(word, "(" | "[" | "<" | "{") { depth += 1; }
+                if matches!(word, ")" | "]" | ">" | "}") && depth > 0 && at(t,i-1) != "-" { depth -= 1; }
                 ty.push_str(word);
             }
             i += 1;
         }
-        assert!(result.insert(name.to_string(),args).is_none(), "duplicate public function {name}");
+        let mut output = String::new();
+        if at(t,i) == "-" && at(t,i+1) == ">" {
+            i += 2;
+            while i < t.len() && !matches!(at(t,i),"{"|"where"|";") {
+                output.push_str(at(t,i));
+                i += 1;
+            }
+        }
+        result.push(Signature { name:name.to_string(), public, args, asynchronous, result:output });
+    }
+    result
+}
+
+pub fn functions(src: &str) -> std::collections::BTreeMap<String,Vec<String>> {
+    let mut result = std::collections::BTreeMap::new();
+    for sig in signatures(&tokens(src)) {
+        if !sig.public { continue; }
+        let args = sig.args.into_iter().map(|(_,ty)| ty).collect();
+        assert!(result.insert(sig.name.clone(),args).is_none(), "duplicate public function {}",sig.name);
     }
     result
 }

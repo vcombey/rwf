@@ -17,8 +17,8 @@ pub async fn action(_user: SignedIn, slug: ArticleSlug, form: CommentView) -> Ac
         data-rwf-clear-on-204="body"
       >
         <section class="grid gap-4">
-          @{crate::components::fields::textarea("article",form.body,"Write a comment","3")}
-          @{crate::components::fields::submit("Post comment")}
+          {crate::components::fields::textarea("article",form.body,"Write a comment","3")}
+          {crate::components::fields::submit("Post comment")}
         </section>
       </form>
     }))

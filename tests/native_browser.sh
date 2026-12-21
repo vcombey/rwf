@@ -32,6 +32,17 @@ second=$(jq -er .slug "$tmp/body")
 heading() { wait_for "Array.from(document.querySelectorAll('h1,h2,h3')).some(el=>el.innerText==='$1')"; }
 for size in 'en 1280' 'fr 390'; do
     viewport ${size% *} ${size#* }
+    visit /login
+    evaluate 'window.sharedNav=document.querySelector("body > nav"); sharedNav.dataset.local="kept"; sharedNav.querySelector("a[href=\"/register\"]").click()'
+    wait_for 'location.pathname==="/register" && document.querySelector("main form") && document.title===document.querySelector("main h1").textContent'
+    evaluate 'window.registration=document.querySelector("main h1"); window.oldForm=document.querySelector("main form"); sharedNav.querySelector("a[href=\"/register\"]").click()'
+    wait_for 'oldForm!==document.querySelector("main form") && registration.isConnected && registration.textContent===document.title'
+    evaluate 'sharedNav.querySelector("a[href=\"/login\"]").click()'
+    wait_for 'location.pathname==="/login" && !registration.isConnected && sharedNav.isConnected'
+    evaluate 'history.back()'
+    wait_for 'location.pathname==="/register" && document.querySelector("main form")?.getAttribute("action")==="/register" && sharedNav.isConnected && sharedNav.dataset.local==="kept"'
+    check_events
+    echo "PASS shared navigation, nested layout title and history $size"
     visit "/article/$first"
     for ((i=0; i<100; i++)); do
         if jq -es 'any(.[]; .method=="Network.webSocketFrameSent" and (.params.response.payloadData|startswith("+")))' "$tmp/events" >/dev/null; then break; fi

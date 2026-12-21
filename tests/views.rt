@@ -1,0 +1,41 @@
+#![dialect(Rust)]
+use crate::rwf::*;
+use crate::parts::{panel as card, footer};
+
+fn message(name: &str) -> Html {
+    html! { <p>Bonjour {name} !</p> }
+}
+
+async fn badge(label: &str, extra: Option<&str>) -> Task<Html> {
+    Ok(html! { <b>{label}{extra.unwrap_or_default()}</b> })
+}
+
+pub async fn test() -> Task<()> {
+    let name = "Tom & <Ana>";
+    let simple = message(name);
+    let literal = html! { <p>{"Bonjour "}{name}{" !"}</p> };
+    let mixed = html! { <p>Bonjour{" "}{name} !</p> };
+    let expected = "<p>Bonjour Tom &amp; &lt;Ana&gt; !</p>";
+    assert_eq!(literal.into_string(),expected);
+    assert_eq!(mixed.into_string(),expected);
+    let total = 3_i32;
+    assert_eq!(html! { <span>{total + 1} items</span> }.into_string(),"<span>4 items</span>");
+    let label = "A";
+    let view = html! {
+        <Card title="First">
+            <Card title="Second">
+                {simple}
+                <Message {name} />
+                <Badge {label} />
+                <Badge extra={Some("!")} label="B" />
+                <Footer />
+            </Card>
+        </Card>
+    };
+    assert_eq!(view.into_string(),format!("<section>First<section>Second{expected}{expected}<b>A</b><b>B!</b><footer>Fin</footer></section></section>"));
+    assert_eq!(simple.into_string(),expected);
+    let sentence = html! { <p>L'article de <em>{name}</em> et <em>Léa</em>.</p> };
+    assert_eq!(sentence.into_string(),"<p>L&#39;article de <em>Tom &amp; &lt;Ana&gt;</em> et <em>Léa</em>.</p>");
+    println!("PASS component calls, children, imports, escaping, mixed text, async and optional arguments");
+    Ok(())
+}

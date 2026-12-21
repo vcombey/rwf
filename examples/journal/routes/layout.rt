@@ -9,7 +9,7 @@ pub fn layout(page: Html, locale: &str, _signed: bool) -> Html {
         <head>
           <meta charset="utf-8" />
           <meta name="viewport" content="width=device-width, initial-scale=1" />
-          @{head}
+          {head}
           <link rel="stylesheet" href="/static/app.css" />
           <script type="module" src="/static/ui-sdk/web.js"></script>
           <script type="module" src="/static/journal.mjs"></script>
@@ -41,7 +41,7 @@ pub fn layout(page: Html, locale: &str, _signed: bool) -> Html {
             </div>
           </nav>
           <ui-separator data-slot="separator" class="block"></ui-separator>
-          <main class="grid gap-6 py-6">@{content}</main>
+          <main class="grid gap-6 py-6">{content}</main>
         </body>
       </html>
     }

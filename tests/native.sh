@@ -124,3 +124,7 @@ entry 'http::run(cardinality::test()); test();'
 cat "$tests/native_json.rt" >>main.rt
 bash "$tests/compile.sh" json_test
 ./json_test
+
+bash "$root/tools/stage.sh" app "$tmp/views" "$root/starter" "$root/starter"
+bash "$tests/views.sh" --prepare "$tmp/views"
+bash "$tests/views.sh" --run "$tmp/views" "$generator"

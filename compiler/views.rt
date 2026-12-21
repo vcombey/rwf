@@ -1,0 +1,237 @@
+#![dialect(Rust)]
+use crate::source::{at, close, signatures, tokens, Signature, Token, TEXT};
+use std::collections::BTreeMap;
+
+pub type Index = BTreeMap<String,Signature>;
+
+pub fn index(files: &crate::json::Object) -> Index {
+    let mut defs = Index::new();
+    for (path, file) in files {
+        let module = path.trim_end_matches(".rt").replace("/", "::");
+        for sig in signatures(&tokens(file.text().unwrap())) {
+            defs.insert(format!("{module}::{}",sig.name),sig);
+        }
+    }
+    defs
+}
+
+// Imports select the signature used for named arguments. The emitted call
+// still uses the local name, so Rattle checks visibility and the actual types.
+fn imports(t: &[Token], mut i: usize, prefix: &str, names: &mut Vec<(String,String)>) -> usize {
+    let mut path = prefix.to_string();
+    loop {
+        if at(t,i) == "{" {
+            i += 1;
+            while i < t.len() && at(t,i) != "}" {
+                i = imports(t,i,&path,names);
+                if at(t,i) != "," { break; }
+                i += 1;
+            }
+            return i+1;
+        }
+        let name = at(t,i);
+        i += 1;
+        path.push_str(name);
+        if at(t,i) == ":" && at(t,i+1) == ":" {
+            path.push_str("::");
+            i += 2;
+            continue;
+        }
+        let alias = if at(t,i) == "as" { i += 2; at(t,i-1) } else { name };
+        names.push((alias.to_string(),path));
+        return i;
+    }
+}
+
+fn scope(t: &[Token], module: &str) -> Vec<(String,String)> {
+    let mut names = Vec::new();
+    let mut i = 0;
+    while i < t.len() {
+        if at(t,i) == "use" {
+            i = imports(t,i+1,"",&mut names);
+        } else if matches!(at(t,i),"{"|"("|"[") { i = close(t,i)+1; }
+        else { i += 1; }
+    }
+    for (_,path) in &mut names {
+        if let Some(p) = path.strip_prefix("crate::") { *path = p.to_string(); }
+        else if let Some(p) = path.strip_prefix("self::") { *path = format!("{module}::{p}"); }
+        else if path.starts_with("super::") {
+            let mut parent = module;
+            let mut rest = path.as_str();
+            while let Some(p) = rest.strip_prefix("super::") {
+                parent = parent.rsplit_once("::").map(|(dir,_)| dir).unwrap_or("");
+                rest = p;
+            }
+            *path = format!("{parent}::{rest}");
+        }
+    }
+    names
+}
+
+fn snake(tag: &str) -> String {
+    let mut name = String::new();
+    let b = tag.as_bytes();
+    for (i,c) in tag.char_indices() {
+        if c.is_ascii_uppercase() && i > 0 && (!b[i-1].is_ascii_uppercase()
+            || b.get(i+1).map(|v| v.is_ascii_lowercase()).unwrap_or(false)) {
+            name.push('_');
+        }
+        name.push(c.to_ascii_lowercase());
+    }
+    name
+}
+
+struct View<'a> {
+    src: &'a str,
+    path: &'a str,
+    module: String,
+    defs: &'a Index,
+    names: Vec<(String,String)>,
+    t: Vec<Token>,
+}
+
+impl View<'_> {
+    fn resolve(&self, name: &str, site: &str) -> &Signature {
+        if let Some(sig) = self.defs.get(&format!("{}::{name}",self.module)) { return sig; }
+        for (alias,path) in &self.names {
+            if alias == name {
+                return self.defs.get(path).unwrap_or_else(|| panic!("{site}: unknown component function {path}"));
+            }
+        }
+        let mut found = None;
+        for (alias,path) in &self.names {
+            if alias == "*" {
+                let key = format!("{}{name}",path.trim_end_matches('*'));
+                if let Some(sig) = self.defs.get(&key) {
+                    if sig.public {
+                        assert!(found.is_none(), "{site}: ambiguous component {name}, import it explicitly");
+                        found = Some(sig);
+                    }
+                }
+            }
+        }
+        found.unwrap_or_else(|| panic!("{site}: unknown component, bring {name} into scope"))
+    }
+
+    fn component(&self, start: usize) -> (String,usize) {
+        let t = &self.t;
+        let tag = at(t,start+1);
+        let line = self.src[..t[start].start].matches('\n').count()+1;
+        let site = format!("{}:{line}: <{tag}>",self.path);
+        let name = snake(tag);
+        let sig = self.resolve(&name,&site);
+        let suffix = match (sig.asynchronous,sig.result.as_str()) {
+            (false,"Html") => "",
+            (true,"Task<Html>") => ".await?",
+            _ => panic!("{site}: expected fn -> Html or async fn -> Task<Html>"),
+        };
+        let mut args = BTreeMap::new();
+        let mut i = start+2;
+        while i < t.len() && !matches!(at(t,i),"/"|">") {
+            let key;
+            let value;
+            if at(t,i) == "{" {
+                key = at(t,i+1);
+                assert!(at(t,i+2) == "}", "{site}: expected a single shorthand name");
+                value = key.to_string();
+                i += 3;
+            } else {
+                key = at(t,i);
+                assert!(at(t,i+1) == "=", "{site}: expected = after {key}");
+                i += 2;
+                if at(t,i) == "{" {
+                    let end = close(t,i);
+                    assert!(end > i+1, "{site}: missing expression for {key}");
+                    value = self.expand(i+1,end,t[i].end,t[end].start);
+                    i = end+1;
+                } else {
+                    assert!(at(t,i).starts_with('"'), "{site}: expected a string or expression for {key}");
+                    value = at(t,i).to_string();
+                    i += 1;
+                }
+            }
+            assert!(args.insert(key.to_string(),value).is_none(), "{site}: duplicate argument {key}");
+        }
+        if at(t,i) == "/" {
+            assert!(at(t,i+1) == ">", "{site}: expected />");
+            i += 2;
+        } else {
+            assert!(at(t,i) == ">", "{site}: expected >");
+            let (body,end) = self.range(i+1,t.len(),t[i].end,self.src.len(),true);
+            i = end;
+            assert!(at(t,i+2) == tag && at(t,i+3) == ">", "{site}: expected </{tag}>");
+            assert!(args.insert("children".to_string(),format!("html! {{{body}}}")).is_none(),
+                "{site}: duplicate argument children");
+            i += 4;
+        }
+        for key in args.keys() {
+            assert!(sig.args.iter().any(|(param,_)| param == key), "{site}: unknown argument {key}");
+        }
+        let mut ordered = Vec::new();
+        for (key,ty) in &sig.args {
+            if let Some(value) = args.get(key) { ordered.push(value.clone()); }
+            else if ty.starts_with("Option<") { ordered.push("None".to_string()); }
+            else { panic!("{site}: missing argument {key}"); }
+        }
+        (format!("{{{name}({}){suffix}}}",ordered.join(", ")), i)
+    }
+
+    // Only replace text spans and component calls. Leave native HTML, URL
+    // attributes and loops to nodes!, including its form and layout checks.
+    fn expand(&self, first: usize, end: usize, start: usize, stop: usize) -> String {
+        self.range(first,end,start,stop,false).0
+    }
+
+    // Consume a nested tag in one pass, leaving its closing token to the caller.
+    fn range(&self, mut i: usize, end: usize, mut cursor: usize, stop: usize, nested: bool) -> (String,usize) {
+        let mut result = String::new();
+        while i < end {
+            let token = &self.t[i];
+            if token.text == "macro_rules" && at(&self.t,i+1) == "!" {
+                i = close(&self.t,i+3)+1;
+                continue;
+            }
+            let start = token.start;
+            let replacement;
+            if token.text == TEXT {
+                let raw = &self.src[start..token.end];
+                let lines: Vec<&str> = raw.split('\n').collect();
+                let mut pieces = Vec::new();
+                for (j,line) in lines.iter().enumerate() {
+                    let mut part = *line;
+                    if j > 0 { part = part.trim_start(); }
+                    if j+1 < lines.len() { part = part.trim_end(); }
+                    if !part.is_empty() { pieces.push(part); }
+                }
+                replacement = format!("{{{:?}}}",pieces.join(" "));
+                i += 1;
+            } else if token.component {
+                if at(&self.t,i+1) == "/" {
+                    assert!(nested, "{}: unexpected closing component tag at byte {start}", self.path);
+                    result.push_str(&self.src[cursor..start]);
+                    return (result,i);
+                }
+                let (call,next) = self.component(i);
+                replacement = call;
+                i = next;
+            } else { i += 1; continue; }
+            result.push_str(&self.src[cursor..start]);
+            cursor = self.t[i-1].end;
+            result.push_str(&replacement);
+            for _ in replacement.matches('\n').count()..self.src[start..cursor].matches('\n').count() {
+                result.push('\n');
+            }
+        }
+        result.push_str(&self.src[cursor..stop]);
+        (result,i)
+    }
+}
+
+pub fn expand(defs: &Index, path: &str, src: &str) -> String {
+    let t = tokens(src);
+    if !t.iter().any(|token| token.component || token.text == TEXT) { return src.to_string(); }
+    let module = path.trim_end_matches(".rt").replace("/", "::");
+    let names = scope(&t,&module);
+    let view = View { src,path,module,defs,names,t };
+    view.expand(0,view.t.len(),0,src.len())
+}

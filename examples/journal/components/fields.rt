@@ -12,7 +12,7 @@ pub fn submit(label: &str) -> Html {
     }
 }
 
-pub fn labeled(id: &str, label: &str, field: &Feedback, preview: bool, control: Html) -> Html {
+pub fn labeled(id: &str, label: &str, field: &Feedback, preview: bool, children: Html) -> Html {
     let key = field.name;
     let note = match (&field.error,&field.hint) {
         (Some(msg),_) => html! {
@@ -33,14 +33,14 @@ pub fn labeled(id: &str, label: &str, field: &Feedback, preview: bool, control: 
     };
     let note = if preview {
         html! {
-          <div id={format!("{key}-feedback")} aria-live="polite">@{note}</div>
+          <div id={format!("{key}-feedback")} aria-live="polite">{note}</div>
         }
     } else { note };
     html! {
       <ui-field data-slot="field" data-rwf-field="">
         <ui-field-label id={format!("{id}-label")} data-slot="field-label"><label for={id}>{label}</label></ui-field-label>
-        @{control}
-        @{note}
+        {children}
+        {note}
       </ui-field>
     }
 }
@@ -119,6 +119,6 @@ pub fn password(prefix: &str, field: Feedback, locale: &str) -> Html {
           ></button>
         </ui-password-input-toggle>
       </ui-password-input>
-      @{hint}
+      {hint}
     })
 }

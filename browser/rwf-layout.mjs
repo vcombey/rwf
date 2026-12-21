@@ -1,3 +1,15 @@
+// History and Auto Refresh can deliver complete documents. Compare the
+// rendered layout path, including bound parameters, before updating a subtree.
+export function sharedOutlet(current, next) {
+  let shared;
+  while (true) {
+    current = current.querySelector('[data-rwf-outlet]');
+    next = next.querySelector('[data-rwf-outlet]');
+    if (!current || !next || current.dataset.rwfKey !== next.dataset.rwfKey) return shared;
+    shared = {current, next};
+  }
+}
+
 // Scope ids to their layout so a reused id never moves a draft between projects.
 // One layout can render several sibling elements, even without explicit ids.
 export function layoutKeys(current, next) {

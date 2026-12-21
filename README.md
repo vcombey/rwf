@@ -16,11 +16,7 @@ In [the starter](starter/routes/hello/_name/get.rt), a browser gets an HTML gree
 pub async fn action<F: Format<Greeting>>(_config: Config, name: String) -> Action<HelloResponse<F>> {
     let body = F::respond(Greeting { name }, |g| {
         Ok(html! {
-          <h1>
-            {"Hello, "}
-            {g.name}
-            {"!"}
-          </h1>
+          <h1>Hello, {g.name}!</h1>
         })
     })?;
     Ok(HelloResponse::Status200(body))
@@ -32,6 +28,33 @@ pub async fn action<F: Format<Greeting>>(_config: Config, name: String) -> Actio
 - **Auto Refresh** uses PostgreSQL notifications and WebSockets. [Choose which changes a page watches](examples/journal/refresh.rt) by table or key.
 - **Translations** come from [a MessageFormat 2 catalog](examples/journal/messages.mf2.json). [Login](examples/journal/routes/login/post.rt) uses the request locale for errors.
 - **Dependent types** let you state a property of a function. The [Journal policies](examples/journal/specs/policy.rt) check how a supplied length or row count maps to an HTTP status. This property does not verify the database, the supplied count or the entire application.
+
+## View components
+
+Write a function and use its parameter names as attributes. RWF resolves `ArticleCard` to `article_card` in the same module or through a module-level import.
+
+```rust
+fn article_card(title: &str, children: Html) -> Html {
+    html! {
+        <article>
+            <h2>{title}</h2>
+            {children}
+        </article>
+    }
+}
+
+fn preview(title: &str, author: &str) -> Html {
+    html! {
+        <ArticleCard {title}>
+            <p>Written by {author}.</p>
+        </ArticleCard>
+    }
+}
+```
+
+`{title}` on the tag means `title={title}`. Write borrows explicitly, as in [Journal's Favorite button](examples/journal/components/feed.rt). An omitted `Option<T>` argument becomes `None`. When supplied, it takes an option. A tag calling an async function that returns `Task<Html>` adds `.await?` at the call site.
+
+Inside an element, `{expr}` escapes text and inserts an `Html` fragment directly. Plain text and explicit strings can share a line, as in `<p>Hello,{" "}{name}!</p>`. Use explicit strings for literal braces or a less-than sign. When migrating older views, replace `@{page}` with `{page}`. Ordinary function calls such as `{tags(items)}` still work. See the [component design](docs/adr/0001-view-component-calls.md) for examples.
 
 ## Start a project
 
@@ -79,6 +102,14 @@ sql!("
   RETURNING id
 ").await?;
 ```
+
+## Shared layouts
+
+A `layout.rt` wraps pages in its directory and subdirectories. Put the child where the page should appear, as in [Journal's layout](examples/journal/routes/layout.rt). A dedicated parent such as `<main>{content}</main>` lets HTMX update that element directly. When the child has siblings, RWF wraps it in a `<rwf-slot>` with `display: contents` to keep those siblings in place.
+
+On a boosted page link, RWF uses `HX-Current-URL` to skip shared layouts on the server and `HX-Retarget` to update the deepest shared layout's child. For example, a layout in `routes/profile/_username/` persists across Alice's tabs and reruns when opening Bob's profile. Query parameters do not change layout identity. Opening a URL directly or signing in loads the full document.
+
+An explicit `hx-get` or a boosted link targeting a local element receives the action's HTML without route layouts. If a local update uses `hx-push-url`, keep the new URL consistent with the layouts on screen. See the [navigation decision](docs/adr/0004-shared-layout-navigation.md).
 
 ## Async execution
 

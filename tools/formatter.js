@@ -10,8 +10,8 @@ import {scan, parse} from "libpg-query"
 async function html(node, slice, indent, newline) {
   const printWidth = Math.max(40, 100 - indent.length);
   const parts = [];
-  function token(mask, value) {
-    parts.push({ mask, value });
+  function token(mask, value, inline = false) {
+    parts.push({ mask, value, inline });
   }
   function visit([name, start, opening, end, attrs, children]) {
     token('<div', '<' + name);
@@ -35,10 +35,10 @@ async function html(node, slice, indent, newline) {
       else if (child.length === 6) visit(child);
       else {
         const value = slice(...child);
-        token('x'.repeat(value.length), value);
+        token(child.mixed ? 'x' : 'x'.repeat(value.length), value, child.mixed);
       }
     }
-    token('</div>', '</' + name + '>');
+    token('</div>', '</' + name + '>', children[0]?.mixed);
   }
   visit(node);
   const input = parts.map(({ mask }) => (mask.startsWith('a') ? ' ' : '') + mask).join('');
@@ -50,11 +50,11 @@ async function html(node, slice, indent, newline) {
   });
   let result = '',
     offset = 0;
-  for (const { mask, value, text } of parts) {
+  for (const { mask, value, inline } of parts) {
     const next = layout.indexOf(mask, offset);
     const gap = layout.slice(offset, next);
     if (next < 0 || gap.trim()) throw Error('Unexpected HTML formatter output');
-    if (gap.includes('\n'))
+    if (!inline && gap.includes('\n'))
       result += newline + indent + gap.split('\n').at(-1);
     else if (mask.startsWith('a') || value === '/>') result += ' ';
     result += typeof value === 'function' ? await value(indent + gap.split('\n').at(-1)) : value;
@@ -115,8 +115,31 @@ function lex(source) {
     ['[', ']'],
     ['{', '}'],
   ]);
-  let match;
-  while ((match = pattern.exec(source))) {
+  // Match compiler/source.rt. Text is opaque, including apostrophes, quotes
+  // and punctuation which would otherwise be read as Rattle syntax.
+  let mode = 'code';
+  const parents = [];
+  while (pattern.lastIndex < source.length) {
+    if (mode === 'markup') {
+      const start = pattern.lastIndex;
+      const rest = source.slice(start).trimStart();
+      const first = source.length - rest.length;
+      if (/^for\s+\w+\s+in\s+\w+\s*\{/.test(rest)) mode = 'loop';
+      else if (!/^\/[/*]/.test(rest)) {
+        const n = rest.search(/[<{}]/);
+        const end = n < 0 ? source.length : first + n;
+        if (end > start) {
+          const value = source.slice(start, end);
+          if (n !== 0 || (!value.includes('\n') && rest[0] !== '}' && source[start - 1] !== '{'))
+            tokens.push({ start, end, value, text: true, next: tokens.length + 1 });
+          pattern.lastIndex = end;
+          continue;
+        }
+        if (rest[0] === '<') mode = 'tag';
+      }
+    }
+    const match = pattern.exec(source);
+    if (!match) throw Error('Invalid Rattle source');
     const [value, hashes] = match;
     if (/^\s/.test(value)) continue;
     if (hashes !== undefined) {
@@ -136,6 +159,12 @@ function lex(source) {
     const start = match.index,
       end = pattern.lastIndex;
     const token = { start, end, value: source.slice(start, end), next: tokens.length + 1 };
+    if (value === '{') {
+      parents.push(mode === 'loop' ? 'markup' : mode);
+      mode = mode === 'loop' || (tokens.at(-2)?.value === 'html' && tokens.at(-1)?.value === '!')
+        ? 'markup' : 'code';
+    } else if (value === '}') mode = parents.pop();
+    else if (mode === 'tag' && value === '>') mode = 'markup';
     if (pairs.has(value)) stack.push(token);
     else if ([')', ']', '}'].includes(value)) {
       const open = stack.pop();
@@ -250,6 +279,10 @@ export async function formatRattle(source, html, sqlLayout, offsets) {
     }
     function node() {
       const first = i;
+      if (tokens[i].text) {
+        const { start, end } = tokens[i++];
+        return [start, end];
+      }
       if (comment(i)) {
         const value = at(i++);
         return () => value;
@@ -264,7 +297,6 @@ export async function formatRattle(source, html, sqlLayout, offsets) {
         const body = view(open + 1, i - 1);
         return async (indent) => span(first, open) + ' {' + (await body(indent)) + '}';
       }
-      if (at(i) === '@') i++;
       if (at(i) === '{') {
         i = tokens[i].next;
         const stop = i;
@@ -277,6 +309,12 @@ export async function formatRattle(source, html, sqlLayout, offsets) {
       const tag = name(),
         attrs = [];
       while (i < end && !['/', '>'].includes(at(i))) {
+        if (at(i) === '{' && /^[A-Z]/.test(tag)) {
+          if (!/^\w+$/.test(at(i + 1)) || at(i + 2) !== '}') throw Error('Invalid component shorthand');
+          attrs.push(['{' + at(i + 1) + '}', []]);
+          i += 3;
+          continue;
+        }
         const key = name();
         expect('=');
         const value = tokens[i];
@@ -289,13 +327,24 @@ export async function formatRattle(source, html, sqlLayout, offsets) {
       const opening = tokens[i - 1].end;
       const children = [];
       if (!empty) {
-        while (i < end && !(at(i) === '<' && at(i + 1) === '/')) children.push(node());
+        let mixed = false;
+        while (i < end && !(at(i) === '<' && at(i + 1) === '/')) {
+          if (tokens[i].text) mixed = true;
+          children.push(node());
+        }
+        // A reflow between inline links and text can add or remove a space.
+        // Keep the entire mixed run together, after validating nested tags.
+        if (mixed) {
+          const run = [opening, tokens[i].start];
+          run.mixed = true;
+          children.splice(0, children.length, run);
+        }
         expect('<');
         expect('/');
         if (name() !== tag) throw Error('Expected </' + tag + '>');
         expect('>');
       }
-      // Spaces between Rattle nodes are never emitted.
+      // Separate block-level expressions when there is no literal text.
       if (children.length > 1) {
         for (const [j, child] of children.entries()) {
           if (Array.isArray(child) && child.length === 2) children[j] = () => slice(...child);
@@ -306,8 +355,13 @@ export async function formatRattle(source, html, sqlLayout, offsets) {
     }
 
     const roots = [];
-    while (i < end) roots.push(node());
+    let mixed = false;
+    while (i < end) {
+      if (tokens[i].text) mixed = true;
+      roots.push(node());
+    }
     return async (indent) => {
+      if (mixed) return slice(tokens[start - 1].end, tokens[end].start);
       if (!roots.length) return '';
       const inner = indent + '  ';
       let output = '';

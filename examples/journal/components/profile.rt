@@ -30,12 +30,12 @@ pub async fn profile(ctx: Context, username: Username, page: Option<PageNumber>,
         }
     } else { html! {} };
     Ok(html! {
-      <head><title>{"Profile • Journal"}</title></head>
+      <head><title>Profile • Journal</title></head>
       <header class="grid gap-3 justify-items-start wrap-anywhere">
-        @{avatar}
+        {avatar}
         <h1 class="text-3xl font-semibold">{user.username}</h1>
         <p>{user.bio}</p>
-        @{follow(&user.username,user.following,user.owner,signed)}
+        <Follow name={&user.username} following={user.following} owner={user.owner} {signed} />
       </header>
       <nav class="flex flex-wrap gap-2" aria-label="Profile feeds">
         <ui-button>
@@ -47,6 +47,6 @@ pub async fn profile(ctx: Context, username: Username, page: Option<PageNumber>,
           </a>
         </ui-button>
       </nav>
-      @{listing}
+      {listing}
     })
 }

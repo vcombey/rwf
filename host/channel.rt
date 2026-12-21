@@ -10,6 +10,7 @@ pub struct Incoming {
     pub name: String,
     pub user: Option<String>,
     pub fragment: bool,
+    pub shared: usize,
     pub json: bool,
     pub locale: String,
     pub headers: Map,
@@ -29,7 +30,7 @@ impl Incoming {
     pub fn new(name: &str, user: &str, fragment: bool, json: bool, locale: &str, headers: &Map) -> Self {
         Self {
             name: name.to_string(), user: if user.is_empty() { None } else { Some(user.to_string()) },
-            fragment, json, locale: locale.to_string(), headers: headers.clone(),
+            fragment, shared: 0, json, locale: locale.to_string(), headers: headers.clone(),
             path: String::new(), query: String::new(), form: false,
             selection: None, body: String::new(), bytes:Vec::new(), check: false, views: Map::new(),
             csrf: String::new(), login: false, accepts: false,
