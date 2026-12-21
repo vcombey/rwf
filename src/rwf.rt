@@ -92,14 +92,34 @@ impl Html {
     }
 }
 
-pub struct Url(String);
-impl Clone for Url { fn clone(&self) -> Self { Self(self.0.clone()) } }
-impl Url {
+// The marker is generated from the operations sharing these URL arguments.
+// It has no runtime value. A component can require just the capability it uses.
+pub mod method {
+    pub struct GET;
+    pub struct POST;
+    pub struct PUT;
+    pub struct PATCH;
+    pub struct DELETE;
+}
+pub trait Supports<M> {}
+pub trait Swaps<M>: Supports<M> {}
+pub trait Fragment<M>: Swaps<M> {}
+impl Supports<method::GET> for Page {}
+impl Swaps<method::GET> for Page {}
+impl Fragment<method::GET> for Page {}
+
+pub struct RouteUrl<R>(String, Option<R>);
+pub type Url = RouteUrl<Page>;
+impl<R> Clone for RouteUrl<R> { fn clone(&self) -> Self { Self(self.0.clone(),None) } }
+impl<R: Fragment<method::GET>> RouteUrl<R> {
+    pub fn page(self) -> Url { RouteUrl(self.0,None) }
+}
+impl<R> RouteUrl<R> {
     #[total]
     pub fn as_str(&self) -> &str { &self.0 }
     pub(crate) fn from_route(path: String, pairs: Vec<(String,String)>) -> Self {
         assert!(path.starts_with('/') && !path.starts_with("//") && !path.contains('\\'));
-        let mut url = Self(path);
+        let mut url = Self(path,None);
         for (key,value) in pairs { url.push_query(&key, &value); }
         url
     }
@@ -287,25 +307,75 @@ pub fn attribute(out: &mut String, name: &str, value: &str) {
     out.push_str(&escape(value));
     out.push('"');
 }
-pub fn url_attribute(out: &mut String, name: &str, value: Url) {
-    attribute(out, name, &value.0);
+pub fn url_attribute<M,R:Supports<M>>(out:&mut String, name:&str, _:M, value:RouteUrl<R>) {
+    attribute(out,name,value.as_str());
+}
+pub fn swap_attribute<M,R:Swaps<M>>(out:&mut String, name:&str, method:M, value:RouteUrl<R>) {
+    url_attribute(out,name,method,value);
+}
+pub fn fragment_attribute<M,R:Fragment<M>>(out:&mut String, name:&str, method:M, value:RouteUrl<R>) {
+    url_attribute(out,name,method,value);
 }
 
+// Select the operation's own path and query types before evaluating a direct
+// url! call. Stored destinations are checked by the same attribute functions.
+macro_rules! destination {
+    ($method:ident { url!(/ $($args:tt)*) }) => { url!($method / $($args)*) };
+    ($method:ident { $value:expr }) => { $value };
+}
+
+macro_rules! request_attr {
+    ($buf:ident $name:literal $method:ident $value:tt $check:ident) => {
+        $crate::rwf::$check(&mut $buf.0,$name,$crate::rwf::method::$method,destination!($method $value));
+    };
+    ($buf:ident $name:literal $method:ident $value:tt $all:tt) => {
+        request_attr!($buf $name $method $value swap_attribute $all);
+    };
+    ($buf:ident $name:literal $method:ident $value:tt $check:ident [hx - swap = "none" $($rest:tt)*]) => {
+        request_attr!($buf $name $method $value url_attribute);
+    };
+    ($buf:ident $name:literal $method:ident $value:tt $check:ident [hx - select = $selector:tt $($rest:tt)*]) => {
+        request_attr!($buf $name $method $value fragment_attribute [$($rest)*]);
+    };
+    ($buf:ident $name:literal $method:ident $value:tt $check:ident [$key:ident $(- $part:tt)* = $v:tt $($rest:tt)*]) => {
+        request_attr!($buf $name $method $value $check [$($rest)*]);
+    };
+    ($buf:ident $name:literal $method:ident $value:tt $check:ident []) => {
+        request_attr!($buf $name $method $value $check);
+    };
+}
+macro_rules! form_action {
+    ($buf:ident $value:tt [method = "post" $($rest:tt)*]) => { request_attr!($buf "action" POST $value url_attribute); };
+    ($buf:ident $value:tt [method = "POST" $($rest:tt)*]) => { request_attr!($buf "action" POST $value url_attribute); };
+    ($buf:ident $value:tt [$key:ident $(- $part:tt)* = $v:tt $($rest:tt)*]) => {
+        form_action!($buf $value [$($rest)*]);
+    };
+    ($buf:ident $value:tt []) => { request_attr!($buf "action" GET $value url_attribute); };
+}
 macro_rules! attr {
-    ($buf:ident [$key:ident $(- $part:tt)*] $literal:literal) => {
+    ($buf:ident $all:tt [$key:ident $(- $part:tt)*] $literal:literal) => {
         $crate::rwf::attribute(&mut $buf.0, concat!(stringify!($key), $("-", stringify!($part),)* ""), $literal);
     };
-    ($buf:ident [href] { $value:expr }) => { $crate::rwf::url_attribute(&mut $buf.0, "href", $value); };
-    ($buf:ident [action] { $value:expr }) => { $crate::rwf::url_attribute(&mut $buf.0, "action", $value); };
-    ($buf:ident [hx - delete] { $value:expr }) => { $crate::rwf::url_attribute(&mut $buf.0, "hx-delete", $value); };
-    ($buf:ident [hx - post] { $value:expr }) => { $crate::rwf::url_attribute(&mut $buf.0, "hx-post", $value); };
-    ($buf:ident [hx - push - url] { $value:expr }) => { $crate::rwf::url_attribute(&mut $buf.0, "hx-push-url", $value); };
-    ($buf:ident [hx - get] { $value:expr }) => { $crate::rwf::url_attribute(&mut $buf.0, "hx-get", $value); };
-    ($buf:ident [hx - boost] { $value:expr }) => {
+    ($buf:ident $all:tt [href] $value:tt) => { request_attr!($buf "href" GET $value url_attribute); };
+    ($buf:ident $all:tt [action] $value:tt) => { form_action!($buf $value $all); };
+    ($buf:ident $all:tt [hx - push - url] $value:tt) => { request_attr!($buf "hx-push-url" GET $value url_attribute); };
+    ($buf:ident $all:tt [hx - get] $value:tt) => { request_attr!($buf "hx-get" GET $value $all); };
+    ($buf:ident $all:tt [hx - post] $value:tt) => { request_attr!($buf "hx-post" POST $value $all); };
+    ($buf:ident $all:tt [hx - delete] $value:tt) => { request_attr!($buf "hx-delete" DELETE $value $all); };
+    ($buf:ident $all:tt [hx - put] $value:tt) => { request_attr!($buf "hx-put" PUT $value $all); };
+    ($buf:ident $all:tt [hx - patch] $value:tt) => { request_attr!($buf "hx-patch" PATCH $value $all); };
+    ($buf:ident $all:tt [hx - boost] { $value:expr }) => {
         $crate::rwf::attribute(&mut $buf.0, "hx-boost", if $value { "true" } else { "false" });
     };
-    ($buf:ident [$key:ident $(- $part:tt)*] { $value:expr }) => {
+    ($buf:ident $all:tt [$key:ident $(- $part:tt)*] { $value:expr }) => {
         $crate::rwf::attribute(&mut $buf.0, concat!(stringify!($key), $("-", stringify!($part),)* ""), &$value);
+    };
+}
+
+macro_rules! attributes {
+    ($buf:ident $all:tt) => { attributes!($buf $all $all); };
+    ($buf:ident $all:tt [$( $key:ident $(- $part:tt)* = $value:tt )*]) => {
+        $(attr!($buf $all [$key $(- $part)*] $value);)*
     };
 }
 
@@ -351,14 +421,14 @@ macro_rules! nodes {
         }
         $buf.0.push_str(concat!("<", stringify!($tag), $("-", stringify!($part),)* ""));
         if stringify!($($stack)*).is_empty() && stringify!($tag) != "head" { $buf.1.push($buf.0.len()); }
-        $(attr!($buf [$key $(- $suffix)*] $value);)*
+        attributes!($buf [$( $key $(- $suffix)* = $value )*]);
         $buf.0.push('>');
         nodes!($buf [($tag $(- $part)*) $($stack)*] ; $($rest)*);
     };
     ($buf:ident [$($stack:tt)*] ; < $tag:ident $( $key:ident $(- $suffix:tt)* = $value:tt )* / > $($rest:tt)*) => {
         $buf.0.push_str(concat!("<", stringify!($tag)));
         if stringify!($($stack)*).is_empty() && stringify!($tag) != "head" { $buf.1.push($buf.0.len()); }
-        $(attr!($buf [$key $(- $suffix)*] $value);)*
+        attributes!($buf [$( $key $(- $suffix)* = $value )*]);
         $buf.0.push('>');
         nodes!($buf [$($stack)*] ; $($rest)*);
     };
@@ -406,7 +476,7 @@ pub fn field(name: &str, kind: &str, value: &str) -> Html {
     };
     Html::trusted(format!("<label>{key}{input}</label>"))
 }
-pub fn form(url: Url, fields: Vec<Html>, submit: &str) -> Html {
+pub fn form<R:Supports<method::POST>>(url: RouteUrl<R>, fields: Vec<Html>, submit: &str) -> Html {
     let mut out = format!("<form method=\"post\" action=\"{}\">",escape(&url.0));
     for f in fields { out.push_str(&f.0); }
     out.push_str("<button type=\"submit\">");
@@ -442,12 +512,12 @@ pub fn swagger() -> Html {
     Html::trusted(String::from("<html><head><title>API documentation</title></head><body><div id=\"swagger-ui\"></div></body></html>"))
 }
 
-pub fn delete_button(target: Url, label: &str) -> Html {
+pub fn delete_button<R:Supports<method::DELETE>>(target: RouteUrl<R>, label: &str) -> Html {
     Html::trusted(format!("<button type=\"button\" hx-delete=\"{}\" hx-swap=\"none\">{}</button>",
         escape(&target.0),escape(label)))
 }
 
-pub fn post_button(target: Url, label: &str) -> Html {
+pub fn post_button<R:Supports<method::POST>>(target: RouteUrl<R>, label: &str) -> Html {
     Html::trusted(format!("<button type=\"button\" hx-post=\"{}\" hx-swap=\"none\">{}</button>",
         escape(&target.0),escape(label)))
 }

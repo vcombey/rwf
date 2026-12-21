@@ -1,0 +1,68 @@
+#![dialect(Rust)]
+// Small Rattle model of the generated URL rules. No application or HTTP server.
+struct Get;
+struct Post;
+struct Delete;
+
+struct Url<R>(&'static str, R);
+impl<R> Url<R> {
+    fn as_str(&self) -> &str { self.0 }
+}
+trait Supports<M> {}
+// Different routes can share the same set of supported operations.
+struct ReadOnly;
+impl Supports<Get> for ReadOnly {}
+struct Login;
+impl Supports<Get> for Login {}
+impl Supports<Post> for Login {}
+struct Items;
+impl Supports<Get> for Items {}
+impl Supports<Delete> for Items {}
+struct ItemsPage;
+impl Supports<Get> for ItemsPage {}
+struct ItemsForce;
+impl Supports<Delete> for ItemsForce {}
+
+macro_rules! url {
+    (/feed) => { Url("/feed", ReadOnly) };
+    (/profile) => { Url("/profile", ReadOnly) };
+    (/login) => { Url("/login", Login) };
+    (/items) => { Url("/items", Items) };
+    (/items?page={$page:expr}) => {{ let _:i32 = $page; Url("/items", ItemsPage) }};
+    (/items?force={$force:expr}) => {{ let _:bool = $force; Url("/items", ItemsForce) }};
+}
+fn href<R: Supports<Get>>(url: &Url<R>) -> &str { url.as_str() }
+fn submit<R: Supports<Post>>(url: &Url<R>) -> &str { url.as_str() }
+fn delete<R: Supports<Delete>>(url: &Url<R>) -> &str { url.as_str() }
+fn field<R: Supports<Post>>(action: Url<R>) {
+    assert_eq!(submit(&action), "/login");
+}
+
+// Alternative model: choose exactly one method when constructing the URL.
+fn one_method<M>() -> Url<M> where Login: Supports<M>, M: Default {
+    Url("/login", M::default())
+}
+impl Default for Get { fn default() -> Self { Get } }
+impl Default for Post { fn default() -> Self { Post } }
+fn link(_: &Url<Get>) {}
+fn form(_: &Url<Post>) {}
+
+fn pagination(profile: bool) -> Url<ReadOnly> {
+    if profile { url!(/profile) } else { url!(/feed) }
+}
+fn main() {
+    assert_eq!(href(&pagination(true)), "/profile");
+    assert_eq!(href(&pagination(false)), "/feed");
+    let destination = url!(/login);
+    assert_eq!(href(&destination), "/login");
+    field(destination);
+    let list = url!(/items);
+    assert_eq!(href(&list), delete(&list));
+    assert_eq!(href(&url!(/items?page={2})), "/items");
+    assert_eq!(delete(&url!(/items?force={true})), "/items");
+    assert_eq!(url!(/login).as_str(), "/login");
+    let single = one_method();
+    link(&single);
+    form(&one_method());
+    println!("PASS method inference, shared destination and component");
+}

@@ -19,3 +19,7 @@ _Avoid_: Web Component
 **Shared layout**:
 The part of the page that surrounds the changing content and belongs to both the current route and the destination route.
 _Avoid_: Page content
+
+**Route URL**:
+A destination built from a declared route and its parameters. A link and a form can share the same destination while requesting different operations.
+_Avoid_: Operation
