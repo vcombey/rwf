@@ -22,7 +22,7 @@ fn editor_field(field: Control, label: &str) -> Html {
     }
 }
 
-pub fn editor(action: Url, heading: &str, title: Control, description: Control, body: Control, tags: Control) -> Html {
+pub fn editor<R: Supports<method::POST>>(action: RouteUrl<R>, heading: &str, title: Control, description: Control, body: Control, tags: Control) -> Html {
     html! {
       <head><title>{heading}</title></head>
       <section class="mx-auto grid w-full max-w-xl gap-4">

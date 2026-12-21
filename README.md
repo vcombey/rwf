@@ -56,6 +56,22 @@ fn preview(title: &str, author: &str) -> Html {
 
 Inside an element, `{expr}` escapes text and inserts an `Html` fragment directly. Plain text and explicit strings can share a line, as in `<p>Hello,{" "}{name}!</p>`. Use explicit strings for literal braces or a less-than sign. When migrating older views, replace `@{page}` with `{page}`. Ordinary function calls such as `{tags(items)}` still work. See the [component design](docs/adr/0001-view-component-calls.md) for examples.
 
+### Typed HTML and HTMX destinations
+
+Write the HTTP method once, on the element that sends the request. Given Journal's routes, a link and a form can share the same destination.
+
+```rust
+let login = url!(/login);
+html! {
+    <a href={login.clone()}>Sign in</a>
+    <form method="post" action={login}><input name="email" /></form>
+}
+```
+
+A button with `hx-delete={url!(/login)}` fails to compile. RWF checks the operation's path and query arguments and requires an HTML response or redirect for a default swap. Use `hx-swap="none"` for a mutation that returns 204. Keep `method` and `action` on forms to retain validation and native submission.
+
+A reusable component can accept `action: RouteUrl<R>` with `R: Supports<method::POST>` for form submission or `R: Fragment<method::POST>` for an HTML selection. Use `.page()` when passing a multi-method destination to an API expecting a page-only `Url`. The generator checks simple ID selectors against declarations in application sources. Test dynamic selectors, conditional content and the resulting DOM in a browser. See [the comparison and tests in French](docs/htmx-typing.md).
+
 ## Start a project
 
 ```sh

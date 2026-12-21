@@ -1,0 +1,184 @@
+#![dialect(Rust)]
+use crate::{Contract, Strings};
+use crate::routes::Route;
+
+// A marker describes the operations a given set of arguments can address.
+// Routes with identical capabilities share a type, including across branches.
+pub fn marker(c:&Contract, routes:&[&Route], kinds:&mut Strings) -> String {
+    let mut name = String::from("Route");
+    let mut traits = String::new();
+    for r in routes {
+        let method = r.method.as_str();
+        if !matches!(method,"GET"|"POST"|"PUT"|"PATCH"|"DELETE") { continue; }
+        let responses = r.op.at("responses");
+        let mut html = false;
+        let mut other = false;
+        for (status,raw) in responses.entries() {
+            if !status.starts_with('2') || status == "204" { continue; }
+            let response = c.resolve(raw);
+            let content = response.at("content");
+            if content.has("text/html") { html = true; }
+            else { other = true; }
+        }
+        // RedirectOrJson selects the redirect in a browser. A 204 alone
+        // supplies no markup and is compatible with hx-swap="none".
+        let redirect = responses.has("303");
+        let swap = redirect || (html && !other);
+        name.push_str(method);
+        let m = format!("crate::rwf::method::{method}");
+        traits.push_str(&format!("impl crate::rwf::Supports<{m}> for KIND {{}}\n"));
+        if swap {
+            name.push_str("Swap");
+            traits.push_str(&format!("impl crate::rwf::Swaps<{m}> for KIND {{}}\n"));
+        }
+        if html && !other {
+            name.push_str("Html");
+            traits.push_str(&format!("impl crate::rwf::Fragment<{m}> for KIND {{}}\n"));
+        }
+    }
+    if name == "RouteGETSwapHtml" { return "$crate::rwf::Page".to_string(); }
+    kinds.insert(name.clone(),traits.replace("KIND",&name));
+    format!("$crate::generated::destinations::{name}")
+}
+
+// A standalone URL has no enclosing attribute. Prefer GET where several
+// operations accept the same arguments. A distinctive first query key selects
+// its operation even when the URL is stored before it reaches the view.
+pub fn shorthand(default:&Route, siblings:&[&Route]) -> String {
+    let mut pattern=default.path.clone();
+    for p in &default.params {
+        if p.kind=="path" {
+            let k=&p.name;
+            pattern=pattern.replace(&format!("{{{k}}}"),&format!("{{$p_{k}:expr}}"));
+        }
+    }
+    let target=pattern.replace(":expr","");
+    let bare=siblings.iter().copied().filter(|r|!r.params.iter().any(|p|p.kind=="query" && p.required))
+        .min_by_key(|r|r.method!="GET").unwrap_or(default);
+    let mut rules=format!("({pattern})=>{{url!({} {target})}};\n",bare.method);
+    if siblings.iter().any(|r|r.params.iter().any(|p|p.kind=="query")) {
+        rules.push_str(&format!("({pattern}? $({{$k:ident}})&+) => {{url!({target}? $($k = {{$k}})&+)}};\n"));
+        for r in siblings {
+            for p in &r.params {
+                if p.kind!="query" || r.method==default.method {continue;}
+                let key=crate::field_name(&p.name);
+                if siblings.iter().any(|other|other.method!=r.method && other.params.iter()
+                    .any(|o|o.kind=="query" && crate::field_name(&o.name)==key)) {continue;}
+                rules.push_str(&format!("({pattern}? {key} = $($args:tt)*)=>{{url!({} {target}? {key} = $($args)*)}};\n",r.method));
+            }
+        }
+        rules.push_str(&format!("({pattern}? $($args:tt)+)=>{{url!({} {target}? $($args)+)}};\n",default.method));
+    }
+    rules
+}
+
+pub fn same_arguments(a:&Route,b:&Route,query:bool) -> bool {
+    let included = |kind:&str| kind=="path" || (query && kind=="query");
+    let left = a.params.iter().filter(|p| included(&p.kind));
+    let right = b.params.iter().filter(|p| included(&p.kind));
+    left.map(|p|(&p.name,&p.kind,&p.ty,p.required,p.deep))
+        .eq(right.map(|p|(&p.name,&p.kind,&p.ty,p.required,p.deep)))
+}
+
+use crate::source::{at,close,tokens,Token};
+
+fn attributes(t:&[Token],start:usize) -> std::collections::BTreeMap<String,usize> {
+    let mut attrs = std::collections::BTreeMap::new();
+    let mut i=start+2;
+    while at(t,i)=="-" { i+=2; }
+    while i<t.len() && !matches!(at(t,i),">"|"/") {
+        let mut name=at(t,i).to_string();
+        i+=1;
+        while at(t,i)=="-" {
+            name.push('-');
+            name.push_str(at(t,i+1));
+            i+=2;
+        }
+        if at(t,i)!="=" { break; }
+        i+=1;
+        attrs.insert(name,i);
+        if at(t,i)=="{" { i=close(t,i); }
+        i+=1;
+    }
+    attrs
+}
+
+fn literal(t:&[Token],i:usize) -> Option<&str> {
+    let j=if at(t,i)=="{" && at(t,i+2)=="}" {i+1} else {i};
+    at(t,j).strip_prefix('"')?.strip_suffix('"')
+}
+
+fn simple_id(selector:&str) -> Option<&str> {
+    let id=selector.strip_prefix('#')?;
+    if id.is_empty() || !id.bytes().all(|b|b.is_ascii_alphanumeric() || b==b'_' || b==b'-') {
+        return None;
+    }
+    Some(id)
+}
+
+// Resolve only a direct url! call. A variable can still carry checked HTTP
+// capabilities without identifying one particular response document.
+fn path(t:&[Token],i:usize) -> Option<String> {
+    if at(t,i)!="{" || at(t,i+1)!="url" || at(t,i+2)!="!" || at(t,i+3)!="(" { return None; }
+    let end=close(t,i+3);
+    if at(t,end+1)!="}" { return None; }
+    let mut j=i+4;
+    if at(t,j)!="/" { j+=1; }
+    let mut result=String::new();
+    while j<end && at(t,j)!="?" {
+        if at(t,j)=="{" {
+            result.push_str("{}");
+            j=close(t,j);
+        } else { result.push_str(at(t,j)); }
+        j+=1;
+    }
+    Some(result)
+}
+
+pub fn check(routes:&[Route],files:&crate::json::Object) {
+    let mut ids=std::collections::BTreeMap::new();
+    let mut selectors=Vec::new();
+    for (file,src) in files {
+        let src=src.text().unwrap();
+        let t=tokens(src);
+        let mut names=Vec::new();
+        let mut dynamic=false;
+        for (i,token) in t.iter().enumerate() {
+            if !token.opening { continue; }
+            let attrs=attributes(&t,i);
+            if let Some(&j)=attrs.get("id") {
+                if let Some(name)=literal(&t,j) { names.push(name.to_string()); }
+                else { dynamic=true; }
+            }
+            for attr in ["hx-target","hx-select"] {
+                let Some(&j)=attrs.get(attr) else { continue; };
+                let Some(id)=literal(&t,j).and_then(simple_id) else { continue; };
+                let mut dest=None;
+                if attr=="hx-select" {
+                    for method in ["get","post","delete","put","patch"] {
+                        let Some(&k)=attrs.get(&format!("hx-{method}")) else { continue; };
+                        let Some(url)=path(&t,k) else { continue; };
+                        for route in routes {
+                            if !route.method.eq_ignore_ascii_case(method) {continue;}
+                            let shape=route.path.split('/').map(|s| if s.starts_with('{') {"{}"} else {s}).collect::<Vec<_>>().join("/");
+                            if shape==url { dest=Some(&route.file); break; }
+                        }
+                    }
+                    if dest.is_none() { continue; }
+                }
+                let line=src[..token.start].matches('\n').count()+1;
+                selectors.push((format!("{file}:{line}: {attr}"),file,dest,id.to_string()));
+            }
+        }
+        ids.insert(file,(names,dynamic));
+    }
+    for (site,origin,dest,id) in selectors {
+        // A target lives in the mounted document, potentially in another view.
+        // A selection lives in the responding route or a shared component.
+        let possible=ids.iter().any(|(file,(names,dynamic))| {
+            let relevant=dest.map(|d| d==*file || !file.starts_with("routes/")).unwrap_or(true);
+            relevant && (names.contains(&id) || (*dynamic && *file==dest.unwrap_or(origin)))
+        });
+        assert!(possible,"{site}: unknown fragment #{id} in {}",dest.map(|s|s.as_str()).unwrap_or("application views"));
+    }
+}

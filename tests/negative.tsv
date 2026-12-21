@@ -22,7 +22,7 @@ login	LoginResponse::Status303	LoginResponse::Status401	Status401
 mcp	McpTool::Article	McpTool::Login	Login
 mcp	McpTool::Article	McpTool::DeleteArticle	DeleteArticle
 deleteArticle	F::select((), |_| url!(/))	url!(/)	Output
-createArticle	F::select(row, |a| url!(/article/{a.slug}))	row	associated type
+createArticle	F::select(row, |a| url!(/article/{a.slug}).page())	row	associated type
 login	Action<LoginResponse>	Option<LoginResponse>	Option
 searchArticles	as ArticleHit	as ArticleDetails	ArticleDetails
 createArticle	let row =	let wrong: ArticleFormTitle = input.body; let row =	ArticleFormTitle
