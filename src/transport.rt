@@ -9,7 +9,7 @@ fn hex(b: Option<u8>) -> Parse<u8> {
     Ok((b.ok_or(INVALID)? as char).to_digit(16).ok_or(INVALID)? as u8)
 }
 
-fn component(value: &str, plus: bool) -> Parse<String> {
+pub(crate) fn component(value: &str, plus: bool) -> Parse<String> {
     let mut bytes = value.bytes();
     let mut result = Vec::new();
     while let Some(b) = bytes.next() {

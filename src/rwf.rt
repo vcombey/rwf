@@ -33,11 +33,21 @@ impl Html {
         }
         buf.0.push_str(&self.0);
     }
-    pub fn with_title(self, title: &str) -> (Self,Self) {
-        if let Some((head,body)) = self.0.strip_prefix("<head>").and_then(|s| s.split_once("</head>")) {
-            return (Self::trusted(head.to_string()), Self::trusted(body.to_string()));
+    fn split_head(&self) -> (&str, &str) {
+        if self.0.starts_with("<head>") {
+            if let Some((head, body)) = self.0.split_once("</head>") {
+                return (&head[6..], body);
+            }
         }
-        (Self::trusted(format!("<title>{}</title>",escape(title))),self)
+        ("", &self.0)
+    }
+    pub fn with_title(self, title: &str) -> (Self,Self) {
+        let (head, body) = self.split_head();
+        let fallback = escape(title);
+        let mut meta = format!("<meta name=\"rwf-default-title\" content=\"{fallback}\">");
+        if head.is_empty() { meta.push_str(&format!("<title>{fallback}</title>")); }
+        else { meta.push_str(head); }
+        (Self::trusted(meta),Self::trusted(body.to_string()))
     }
     pub(crate) fn marked(mut self, attr: &str) -> Self {
         if !self.0.starts_with("<html>") {
@@ -45,13 +55,37 @@ impl Html {
         }
         self
     }
-    pub(crate) fn wrap(self, layout: impl FnOnce(Html)->Html, key: &str) -> Self {
-        if self.0.starts_with("<html>") { return self; }
-        let mut view = layout(self);
-        if key.is_empty() {
+    pub(crate) fn wrap(self, layout: impl FnOnce(Html)->Html, dir: &str, path: &str, shared: usize) -> Self {
+        let depth = dir.split('/').count();
+        if depth <= shared || self.0.starts_with("<html>") { return self; }
+        let prefix = path.split('/').take(depth).collect::<Vec<_>>().join("/");
+        let key = escape(&format!("{dir}|{prefix}"));
+        // Place the child once, after the layout has consumed its leading head.
+        // Mark the existing parent when possible to preserve direct-child selectors.
+        let (head, body) = self.split_head();
+        let slot = "<!--rwf-child-->";
+        let child = if head.is_empty() { slot.to_string() } else { format!("<head>{head}</head>{slot}") };
+        let mut view = layout(Self::trusted(child));
+        if dir.is_empty() {
             if view.0.starts_with("<html>") { view.0.insert_str(5," data-rwf-root=\"routes\""); }
-            view
-        } else { view.marked(&format!(" data-rwf-layout=\"{}\"",escape(key))) }
+        } else { view = view.marked(&format!(" data-rwf-layout=\"{key}\"")); }
+        if let Some((before, after)) = view.0.split_once(slot) {
+            let mut attrs = format!("data-rwf-outlet=\"{depth}\" data-rwf-key=\"{key}\"");
+            // A nested layout can own the title even when its child changes.
+            let (own_head, _) = view.split_head();
+            if !own_head.is_empty() && own_head != head {
+                attribute(&mut attrs, "data-rwf-head", own_head);
+            }
+            let tag = before.rsplit_once('<').map(|(_,tag)|tag).unwrap_or("");
+            if before.ends_with('>') && after.starts_with("</") && tag.starts_with(|c:char| c.is_ascii_alphabetic())
+                && tag.split([' ', '>']).next() == after[2..].split('>').next() {
+                view.0 = format!("{} {attrs}>{body}{after}", &before[..before.len()-1]);
+            } else {
+                // Siblings (e.g. the registration heading) belong to the layout.
+                view.0 = format!("{before}<rwf-slot {attrs} style=\"display:contents\">{body}</rwf-slot>{after}");
+            }
+        }
+        view
     }
 }
 
