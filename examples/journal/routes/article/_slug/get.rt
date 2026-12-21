@@ -1,8 +1,9 @@
-#![dialect(Rust)]
+#![dialect(Rattle)]
 use crate::rwf::*;
 use crate::generated::*;
 use crate::components::social::{follow, favorite, tags};
 
+#[derive(Drop)]
 pub struct ArticleView {
     pub id: ArticleId,
     pub author_id: UserId,

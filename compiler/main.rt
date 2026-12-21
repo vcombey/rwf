@@ -87,7 +87,7 @@ fn main() {
     for (path, text) in source.object().unwrap() {
         let src = text.text().unwrap();
         assert!(
-            src.starts_with("#![dialect(Rust)]"),
+            src.starts_with("#![dialect(Rust)]") || src.starts_with("#![dialect(Rattle)]"),
             "missing dialect in {path}"
         );
         let name = if let Some(route) = routes.iter().find(|r| r.file == *path) {

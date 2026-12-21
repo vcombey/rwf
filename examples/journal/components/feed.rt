@@ -1,10 +1,12 @@
-#![dialect(Rust)]
+#![dialect(Rattle)]
+use std::marker::Unconditional;
 use crate::rwf::*;
 use crate::generated::*;
 use crate::components::social::{favorite, tags};
 
-fn page_link(link: &impl Fn(PageNumber) -> (Url, Url), page: i32, label: &str) -> Html {
+fn page_link(link: &(impl Fn(PageNumber) -> (Url, Url) + Unconditional), page: i32, label: &str) -> Html {
     let Ok(number) = PageNumber::new(page) else { return html! {}; };
+    let page = number.value();
     let (href, target) = link(number);
     html! {
       <ui-pagination-item>
@@ -24,7 +26,8 @@ fn page_link(link: &impl Fn(PageNumber) -> (Url, Url), page: i32, label: &str) -
     }
 }
 
-fn pagination(link: impl Fn(PageNumber) -> (Url, Url), page: i32, more: bool) -> Html {
+fn pagination(link: impl Fn(PageNumber) -> (Url, Url) + Unconditional + Drop, number: Option<PageNumber>, more: bool) -> Html {
+    let page = match number { Some(n) => n.value(), None => 0 };
     if page == 0 && !more { return html! {}; }
     let count = page + if more { 2 } else { 1 };
     html! {
@@ -37,6 +40,12 @@ fn pagination(link: impl Fn(PageNumber) -> (Url, Url), page: i32, more: bool) ->
     }
 }
 
+#[total]
+fn page_offset(page: &PageNumber) -> i32 {
+    page.value() * 10
+}
+
+#[derive(Drop)]
 pub enum Source {
     Home(Option<String>, bool),
     Profile(Username, bool),
@@ -47,9 +56,8 @@ pub async fn feed(user_id: Option<UserId>, source: Source, page: Option<PageNumb
         Source::Home(tag, following) => (None, false, tag, following),
         Source::Profile(name, favorites) => (Some(name), favorites, None, false),
     };
-    let index = page.map(|v| v.into_inner()).unwrap_or(0);
     let tag = tag.unwrap_or_default();
-    let offset = index * 10;
+    let offset = match &page { Some(n) => page_offset(n), None => 0 };
     let mut rows = sql!("
       SELECT
         a.slug,
@@ -133,7 +141,7 @@ pub async fn feed(user_id: Option<UserId>, source: Source, page: Option<PageNumb
     Ok(html! {
       <div id="article-feed">
         {entries}
-        <Pagination {link} page={index} {more} />
+        <Pagination {link} number={page} {more} />
       </div>
     })
 }

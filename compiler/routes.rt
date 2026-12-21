@@ -262,6 +262,8 @@ fn preview(c:&Contract,r:&Route,routes:&[Route])->(bool,bool,bool) {
 
 pub fn missing(c:&Contract,routes:&[Route],src:&Value) -> Value {
     let mut files=Value::map();
+    let dialect = if !src.entries().is_empty() && src.entries().iter().all(|(_,v)|
+        v.text().unwrap().starts_with("#![dialect(Rattle)]")) { "Rattle" } else { "Rust" };
     for r in routes {
         if src.has(&r.file) { continue; }
         let name=title(&r.name);
@@ -286,7 +288,7 @@ pub fn missing(c:&Contract,routes:&[Route],src:&Value) -> Value {
         let preview = preview(c,r,routes).0;
         let (generic,_,_,bound)=response(c,r,preview,&mut String::new());
         let variable=if generic {"<F>"} else {""};
-        let action=format!("#![dialect(Rust)]\nuse crate::rwf::*;\nuse crate::generated::*;\n\npub async fn action{bound}({}) -> Action<{name}Response{variable}> {{\n    Err(Failure::Unimplemented)\n}}\n",args.join(", "));
+        let action=format!("#![dialect({dialect})]\nuse crate::rwf::*;\nuse crate::generated::*;\n\npub async fn action{bound}({}) -> Action<{name}Response{variable}> {{\n    Err(Failure::Unimplemented)\n}}\n",args.join(", "));
         files.put(&r.file,Value::Text(action));
     }
     files
@@ -401,7 +403,7 @@ fn url(c: &Contract, r: &Route, qualified:bool) -> String {
             pattern.push_str(" $(? $($k:ident = {$v:expr})&+)?");
             "$($($k:($v).to_owned().into(),)+)?"
         };
-        init = format!("struct Query{{{fields}}} let q=Query{{{entries} ..Query{{{defaults}}}}};");
+        init = format!("#[derive(Drop)] struct Query{{{fields}}} let q=Query{{{entries} ..Query{{{defaults}}}}};");
     }
     format!("{rules}({pattern})=>{{{{let path=format!({template:?}{args});let mut params=Vec::new();{init}{pushes}$crate::rwf::Url::from_route(path,params)}}}};\n")
 }
