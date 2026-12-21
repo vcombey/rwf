@@ -1,0 +1,19 @@
+examples/journal/routes/article/_slug/get.rt
+  s_729beb00862db8::t_35c65e745e0a00 154-158
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3364285a7f3472a9a9adcc7ec450d2705c38527d",
+  "prompts": {},
+  "sessions": {
+    "s_729beb00862db8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29a65-5fff-7a11-8129-d5dd60f5238d",
+        "model": "unknown"
+      },
+      "human_author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    }
+  }
+}
