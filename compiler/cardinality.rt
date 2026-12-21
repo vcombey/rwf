@@ -16,16 +16,25 @@ pub struct Analysis {
 fn relation<'a>(q: &Node<'a>, n: &str) -> &'a str {
     let i = n.parse::<usize>().unwrap_or(0);
     if i == 0 { return ""; }
-    match q.field(":rtable").children.get(i-1) {
+    match q.list(":rtable").get(i - 1) {
         Some(rel) => rel.get(":relid"),
         None => "",
     }
 }
-fn parameter<'a, 'b>(mut expr: &'b Node<'a>) -> &'b Node<'a> {
-    while expr.tag == "RELABELTYPE" { expr = expr.field(":arg"); }
-    if expr.tag == "PARAM" && expr.get(":paramkind") == "0" { expr } else { &EMPTY }
+fn parameter<'a, 'b>(mut expr: Option<&'b Node<'a>>) -> Option<&'b Node<'a>> {
+    while let Some(node) = expr {
+        if node.tag == "RELABELTYPE" {
+            expr = node.field(":arg");
+        } else if node.tag == "PARAM" && node.get(":paramkind") == "0" {
+            return Some(node);
+        } else {
+            return None;
+        }
+    }
+    None
 }
-fn bind(info: &mut Analysis, param: &Node<'_>, relation: &str, att: &str, c: &crate::Contract) -> Result<()> {
+fn bind(info: &mut Analysis, param: Option<&Node<'_>>, relation: &str, att: &str, c: &crate::Contract) -> Result<()> {
+    let Some(param) = param else { return Ok(()); };
     let Some(origin) = c.attributes.get(&format!("{relation}/{att}")) else { return Ok(()); };
     let Some(domain) = c.domains.get(origin) else { return Ok(()); };
     let Ok(id) = param.get(":paramid").parse::<usize>() else { return Ok(()); };
@@ -40,16 +49,22 @@ fn inspect(q: &Node<'_>, node: &Node<'_>, info: &mut Analysis, c: &crate::Contra
     let scope = if node.tag == "QUERY" { node } else { q };
     if node.tag == "QUERY" && matches!(node.get(":commandType"), "2" | "3") {
         let target = relation(node, node.get(":resultRelation"));
-        for entry in &node.field(":targetList").children {
+        for entry in node.list(":targetList") {
             let value = entry.field(":expr");
             let mut p = parameter(value);
             // INSERT … SELECT forwards a target from the SELECT subquery.
-            if value.tag == "VAR" && value.get(":varlevelsup") == "0" {
-                let i = value.get(":varno").parse::<usize>().unwrap_or(0);
-                if i > 0 {
-                    if let Some(rte) = node.field(":rtable").children.get(i-1) {
-                        for sub in &rte.field(":subquery").field(":targetList").children {
-                            if sub.get(":resno") == value.get(":varattno") { p = parameter(sub.field(":expr")); }
+            if let Some(v) = value {
+                if v.tag == "VAR" && v.get(":varlevelsup") == "0" {
+                    let i = v.get(":varno").parse::<usize>().unwrap_or(0);
+                    if i > 0 {
+                        if let Some(rte) = node.list(":rtable").get(i - 1) {
+                            if let Some(subquery) = rte.field(":subquery") {
+                                for sub in subquery.list(":targetList") {
+                                    if sub.get(":resno") == v.get(":varattno") {
+                                        p = parameter(sub.field(":expr"));
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -58,12 +73,12 @@ fn inspect(q: &Node<'_>, node: &Node<'_>, info: &mut Analysis, c: &crate::Contra
         }
     }
     if matches!(node.tag, "OPEXPR" | "DISTINCTEXPR") {
-        let args = &node.field(":args").children;
+        let args = node.list(":args");
         if args.len() == 2 {
             for i in 0..2 {
                 let var = &args[i];
                 if var.tag == "VAR" && var.get(":varlevelsup") == "0" && var.get(":vartype") == args[1-i].get(":paramtype") {
-                    bind(info, parameter(&args[1-i]), relation(scope, var.get(":varno")), var.get(":varattno"), c)?;
+                    bind(info, parameter(Some(&args[1-i])), relation(scope, var.get(":varno")), var.get(":varattno"), c)?;
                 }
             }
         }
@@ -74,24 +89,32 @@ fn inspect(q: &Node<'_>, node: &Node<'_>, info: &mut Analysis, c: &crate::Contra
     Ok(())
 }
 
-fn outer(join: &Node<'_>, index: &str, optional: bool) -> bool {
+fn outer(join: Option<&Node<'_>>, index: &str, optional: bool) -> bool {
+    let Some(join) = join else { return false; };
     if join.tag == "RANGETBLREF" { return optional && join.get(":rtindex") == index; }
     if join.tag == "JOINEXPR" {
         let kind = join.get(":jointype");
         return outer(join.field(":larg"), index, optional || matches!(kind,"2" | "3"))
             || outer(join.field(":rarg"), index, optional || matches!(kind,"1" | "2"));
     }
-    join.tag == "(" && join.children.iter().any(|item| outer(item,index,optional))
+    join.tag == "(" && join.children.iter().any(|item| outer(Some(item),index,optional))
 }
-fn possibly_null(q: &Node<'_>, expr: &Node<'_>) -> bool {
+fn possibly_null(q: &Node<'_>, expr: Option<&Node<'_>>) -> bool {
+    let Some(expr) = expr else { return false; };
     match expr.tag {
         "CONST" => expr.get(":constisnull") == "true",
-        "VAR" => expr.field(":varnullingrels").children.len() > 1 || outer(q.field(":jointree").field(":fromlist"),expr.get(":varno"),false),
-        "RELABELTYPE" => possibly_null(q,expr.field(":arg")),
-        "CASEEXPR" => possibly_null(q,expr.field(":defresult"))
-            || expr.field(":args").children.iter().any(|arm| possibly_null(q,arm.field(":result"))),
-        "COALESCEEXPR" => expr.field(":args").children.iter().all(|arg| {
-            !matches!(arg.tag,"CONST"|"COALESCEEXPR"|"RELABELTYPE") || possibly_null(q,arg)
+        "VAR" => {
+            let fromlist = match q.field(":jointree") {
+                Some(j) => j.field(":fromlist"),
+                None => None,
+            };
+            expr.list(":varnullingrels").len() > 1 || outer(fromlist, expr.get(":varno"), false)
+        }
+        "RELABELTYPE" => possibly_null(q, expr.field(":arg")),
+        "CASEEXPR" => possibly_null(q, expr.field(":defresult"))
+            || expr.list(":args").iter().any(|arm| possibly_null(q, arm.field(":result"))),
+        "COALESCEEXPR" => expr.list(":args").iter().all(|arg| {
+            !matches!(arg.tag, "CONST" | "COALESCEEXPR" | "RELABELTYPE") || possibly_null(q, Some(arg))
         }),
         "NULLIFEXPR" => true,
         _ => false,
@@ -185,7 +208,9 @@ pub fn fetch_tree_one(db: &mut Database, sql: &str, args: &str) -> Result<String
 pub fn analyze_tree(db: &mut Database, tree: &str, desc: &Description, c: &crate::Contract) -> Result<Analysis> {
     let mut input = tree;
     let root = parse(&mut input, 0)?;
-    let query = root.only().only();
+    let Some(query) = root.only().and_then(|n| n.only()) else {
+        return Err("unexpected PostgreSQL query tree");
+    };
     if !input.trim().is_empty() || query.tag != "QUERY" { return Err("unexpected PostgreSQL query tree"); }
     let count = if desc.fields.is_empty() { Many } else { cardinality(db, query)? };
     let mut info = Analysis { count, inputs: vec![None; desc.params.len()], nullable: Vec::new(), dense: Vec::new() };
@@ -205,13 +230,19 @@ pub fn analyze_tree(db: &mut Database, tree: &str, desc: &Description, c: &crate
             oid
         }
     } else { String::new() };
-    for entry in &query.field(outputs).children {
+    for entry in query.list(outputs) {
         if entry.get(":resjunk") == "true" { continue; }
         let expr = entry.field(":expr");
         info.nullable.push(possibly_null(query, expr));
-        let args = &expr.field(":args").children;
-        info.dense.push(expr.tag == "FUNCEXPR" && expr.get(":funcid") == remove &&
-            args.len() == 2 && args[1].tag == "CONST" && args[1].get(":constisnull") == "true");
+        let dense = match expr {
+            Some(expr) => {
+                let args = expr.list(":args");
+                expr.tag == "FUNCEXPR" && expr.get(":funcid") == remove &&
+                    args.len() == 2 && args[1].tag == "CONST" && args[1].get(":constisnull") == "true"
+            }
+            None => false,
+        };
+        info.dense.push(dense);
     }
     Ok(info)
 }
@@ -223,19 +254,28 @@ struct Node<'a> {
     children: Vec<Node<'a>>,
 }
 
-static EMPTY: Node<'static> = Node { tag: "", children: Vec::new() };
-
 impl<'a> Node<'a> {
-    fn only(&self) -> &Node<'a> {
-        if self.children.len() == 1 { &self.children[0] } else { &EMPTY }
+    fn only(&self) -> Option<&Node<'a>> {
+        if self.children.len() == 1 { Some(&self.children[0]) } else { None }
     }
-    fn field(&self, name: &str) -> &Node<'a> {
+    fn field(&self, name: &str) -> Option<&Node<'a>> {
         for (i, child) in self.children.iter().enumerate() {
-            if child.tag == name { return self.children.get(i + 1).unwrap_or(&EMPTY); }
+            if child.tag == name { return self.children.get(i + 1); }
         }
-        &EMPTY
+        None
     }
-    fn get(&self, name: &str) -> &'a str { self.field(name).tag }
+    fn list(&self, name: &str) -> &[Node<'a>] {
+        match self.field(name) {
+            Some(node) => &node.children,
+            None => &[],
+        }
+    }
+    fn get(&self, name: &str) -> &'a str {
+        match self.field(name) {
+            Some(node) => node.tag,
+            None => "",
+        }
+    }
     fn present(&self, name: &str) -> bool { !matches!(self.get(name), "" | "<>") }
 }
 
@@ -269,10 +309,14 @@ fn parse<'a>(input: &mut &'a str, depth: usize) -> Result<Node<'a>> {
     }
 }
 
-fn small_limit(expr: &Node<'_>) -> bool {
+fn small_limit(expr: Option<&Node<'_>>) -> bool {
+    let Some(expr) = expr else { return false; };
     // PostgreSQL widens integer literals to bigint via int8(int4).
     let n = if expr.tag == "FUNCEXPR" && expr.get(":funcid") == "481" {
-        expr.field(":args").only()
+        match expr.field(":args").and_then(|a| a.only()) {
+            Some(inner) => inner,
+            None => return false,
+        }
     } else { expr };
     if n.tag != "CONST" || !matches!(n.get(":consttype"), "20" | "23") || n.get(":constisnull") != "false" {
         return false;
@@ -289,9 +333,12 @@ fn small_limit(expr: &Node<'_>) -> bool {
 fn fixed(db: &mut Database, expr: &Node<'_>) -> Result<bool> {
     match expr.tag {
         "PARAM" | "CONST" => Ok(true),
-        "RELABELTYPE" => fixed(db, expr.field(":arg")),
+        "RELABELTYPE" => match expr.field(":arg") {
+            Some(arg) => fixed(db, arg),
+            None => Ok(false),
+        },
         "FUNCEXPR" => {
-            for arg in &expr.field(":args").children {
+            for arg in expr.list(":args") {
                 if !fixed(db, arg)? { return Ok(false); }
             }
             let funcid = expr.get(":funcid");
@@ -311,11 +358,12 @@ fn fixed(db: &mut Database, expr: &Node<'_>) -> Result<bool> {
     }
 }
 
-fn unique(db: &mut Database, rel: &Node<'_>, index: &str, condition: &Node<'_>) -> Result<bool> {
-    let args = &condition.field(":args").children;
+fn unique(db: &mut Database, rel: &Node<'_>, index: &str, condition: Option<&Node<'_>>) -> Result<bool> {
+    let Some(condition) = condition else { return Ok(false); };
+    let args = condition.list(":args");
     if condition.tag == "BOOLEXPR" && condition.get(":boolop") == "and" {
         for arg in args {
-            if unique(db, rel, index, arg)? { return Ok(true); }
+            if unique(db, rel, index, Some(arg))? { return Ok(true); }
         }
     }
     if condition.tag != "OPEXPR" || args.len() != 2 { return Ok(false); }
@@ -362,31 +410,47 @@ fn cardinality(db: &mut Database, q: &Node<'_>) -> Result<Cardinality> {
     }
     let select = q.get(":commandType") == "1";
     let from = q.field(":jointree");
-    let sources = from.field(":fromlist");
+    let sources = match from {
+        Some(f) => f.field(":fromlist"),
+        None => None,
+    };
     let aggregate = select && q.get(":hasAggs") == "true" && !q.present(":groupClause");
+    let has_quals = match from {
+        Some(f) => f.present(":quals"),
+        None => false,
+    };
     let filtered = !select || q.present(":limitCount") || q.present(":limitOffset")
-        || q.present(":havingQual") || (!aggregate && from.present(":quals"));
-    if aggregate || (q.get(":commandType") == "3" || select) && sources.tag == "<>" {
+        || q.present(":havingQual") || (!aggregate && has_quals);
+    let empty_sources = match sources {
+        Some(s) => s.tag == "<>",
+        None => false,
+    };
+    if aggregate || (q.get(":commandType") == "3" || select) && empty_sources {
         return Ok(if filtered { AtMostOne } else { ExactlyOne });
     }
-    let source = sources.only();
+    let Some(source) = sources.and_then(|s| s.only()) else { return Ok(Many); };
     if source.tag != "RANGETBLREF" { return Ok(Many); }
     let index = source.get(":rtindex");
     let pos = index.parse::<usize>().map_err(|_| "invalid relation number")?;
     if pos == 0 { return Err("invalid relation number"); }
-    let rel = q.field(":rtable").children.get(pos - 1).ok_or("missing relation")?;
+    let rel = q.list(":rtable").get(pos - 1).ok_or("missing relation")?;
+    let quals = match from {
+        Some(f) => f.field(":quals"),
+        None => None,
+    };
     if rel.get(":rtekind") == "0" && matches!(q.get(":commandType"), "1" | "2" | "4")
-        && unique(db, rel, index, from.field(":quals"))? {
+        && unique(db, rel, index, quals)? {
         return Ok(AtMostOne);
     }
     let mut inner = rel.field(":subquery");
     if rel.get(":ctelevelsup") == "0" && rel.get(":self_reference") == "false" {
-        for cte in &q.field(":cteList").children {
+        for cte in q.list(":cteList") {
             if cte.get(":ctename") == rel.get(":ctename") && cte.get(":cterecursive") == "false" {
                 inner = cte.field(":ctequery");
             }
         }
     }
+    let Some(inner) = inner else { return Ok(Many); };
     if inner.tag != "QUERY" { return Ok(Many); }
     match cardinality(db, inner)? {
         ExactlyOne if filtered => Ok(AtMostOne),
