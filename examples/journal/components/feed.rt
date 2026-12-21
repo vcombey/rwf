@@ -30,8 +30,8 @@ fn pagination(link: impl Fn(PageNumber) -> (Url, Url), page: i32, more: bool) ->
     html! {
       <ui-pagination aria-label="Pagination" page={(page+1).to_string()} page-count={count.to_string()}>
         <ui-pagination-list data-slot="pagination-list">
-          @{page_link(&link,page-1,"Previous")}
-          @{if more { page_link(&link,page+1,"Next") } else { html! {} }}
+          {page_link(&link,page-1,"Previous")}
+          {if more { page_link(&link,page+1,"Next") } else { html! {} }}
         </ui-pagination-list>
       </ui-pagination>
     }
@@ -111,7 +111,12 @@ pub async fn feed(user_id: Option<UserId>, source: Source, page: Option<PageNumb
                     <a href={url!(/profile/{a.username})}>{a.username}</a>
                     <small class="ms-2">{a.published}</small>
                   </div>
-                  @{favorite(&a.slug,a.total,a.favorited,user_id.is_some())}
+                  <Favorite
+                    slug={&a.slug}
+                    count={a.total}
+                    mine={a.favorited}
+                    signed={user_id.is_some()}
+                  />
                 </header>
                 <section>
                   <h2 class="text-lg font-semibold">
@@ -119,7 +124,7 @@ pub async fn feed(user_id: Option<UserId>, source: Source, page: Option<PageNumb
                   </h2>
                   <p>{a.description}</p>
                 </section>
-                <footer class="flex flex-wrap gap-2 empty:hidden">@{tags(a.tags)}</footer>
+                <footer class="flex flex-wrap gap-2 empty:hidden"><Tags items={a.tags} /></footer>
               </article>
             }
           </div>
@@ -127,8 +132,8 @@ pub async fn feed(user_id: Option<UserId>, source: Source, page: Option<PageNumb
     };
     Ok(html! {
       <div id="article-feed">
-        @{entries}
-        @{pagination(link,index,more)}
+        {entries}
+        <Pagination {link} page={index} {more} />
       </div>
     })
 }

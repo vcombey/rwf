@@ -31,17 +31,20 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Compile the OpenAPI fixtures and replay requests offline
+      - name: Compile view components and replay OpenAPI requests offline
         run: |
           tmp=$(mktemp -d)
           trap 'rm -r "$tmp"' EXIT
           bash tests/openapi.sh --prepare "$tmp"
+          bash tools/stage.sh app "$tmp/views" "$PWD/starter" "$PWD/starter"
+          bash tests/views.sh --prepare "$tmp/views"
           docker run --rm --network none --platform linux/amd64 --entrypoint /bin/bash \
             --user "$(id -u):$(id -g)" -v "$PWD:/repo:ro" -v "$tmp:/work" -w /opt/rattle/rattle \
             ghcr.io/ngomes82/rattle-toolchain@sha256:501c5389f850cc1356c63205587d2d76e04bedc8c134a5a1dbdc0458b72d5972 \
             -ec 'sha256sum -c ../binaries.sha256
                  export RATTLE_ROOT=$PWD
-                 bash /repo/tests/openapi.sh --run /work'
+                 bash /repo/tests/openapi.sh --run /work
+                 bash /repo/tests/views.sh --run /work/views /work/gen/generator'
   journal-policies:
     runs-on: ubuntu-24.04
     timeout-minutes: 45

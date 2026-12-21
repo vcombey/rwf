@@ -11,3 +11,7 @@ _Avoid_: Journal, demo site
 **Journal**:
 The example publishing application that demonstrates RWF features together.
 _Avoid_: Starter
+
+**View component**:
+A reusable part of a page whose inputs are the parameters of an ordinary function that returns HTML.
+_Avoid_: Web Component

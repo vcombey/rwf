@@ -23,8 +23,13 @@ async fn example() {
     sql!(remove,"DELETE FROM names WHERE id=$1 RETURNING id", id).await?;
     html!{<ui-list title = {format!("{} > {}", 1, 0)}>for item in items {
         <a href={link(&item)} hx-boost={true}>{item.name}{"   "}</a>
-        @{if show { html!{<b>{"}"}</b>} } else { html! {} }}
+        {if show { html!{<b>{"}"}</b>} } else { html! {} }}
     }</ui-list><br/>}
+    html!{<Card {name} title = "News"><p>Bonjour {name} !</p><p>L'article de <em>{name}</em> et <em>Léa</em>.</p><Footer/></Card>}
+    html!{<p>{"Bonjour "}{name}{" !"}</p><p>Bonjour{" "}{name} !</p>}
+    html!{<p>
+        Separate each tag with a comma.
+    </p>}
 }
 SAMPLE
 cp original routes/get.rt
@@ -80,6 +85,11 @@ sql!(remove, "
 {"   "}
 <b>{"}"}</b>
 <br />
+<Card {name} title="News">
+<p>Bonjour {name} !</p>
+<p>L'article de <em>{name}</em> et <em>Léa</em>.</p>
+<p>Bonjour{" "}{name} !</p>
+<Footer />
 EXPECTED
 (cd routes && expect 0 "$shared" fmt --check)
 expect 0 "$cli" fmt --check --app "$tmp"

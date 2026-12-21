@@ -10,14 +10,16 @@ fn editor_field(field: Control, label: &str) -> Html {
     let hint = if key == "tags" {
         html! {
           <ui-field-description id="editor-tags-hint" data-slot="field-description">
-            {"Separate each tag with a comma."}
+            Separate each tag with a comma.
           </ui-field-description>
         }
     } else { html! {} };
-    labeled(&id,label,&field.feedback,false,html! {
-      <ui-input><input type="text" name={key} value={value} data-slot="input" id={id} /></ui-input>
-      @{hint}
-    })
+    html! {
+      <Labeled id={&id} {label} field={&field.feedback} preview={false}>
+        <ui-input><input type="text" name={key} value={value} data-slot="input" id={id} /></ui-input>
+        {hint}
+      </Labeled>
+    }
 }
 
 pub fn editor(action: Url, heading: &str, title: Control, description: Control, body: Control, tags: Control) -> Html {
@@ -27,11 +29,11 @@ pub fn editor(action: Url, heading: &str, title: Control, description: Control, 
         <h1 class="text-3xl font-semibold">{heading}</h1>
         <form method="post" action={action} data-rwf-form-error="journal-form-error">
           <section class="grid gap-4">
-            @{editor_field(title,"Title")}
-            @{editor_field(description,"Description")}
-            @{textarea("editor",body,"Body","12")}
-            @{editor_field(tags,"Tags")}
-            @{submit("Save article")}
+            <EditorField field={title} label="Title" />
+            <EditorField field={description} label="Description" />
+            <Textarea prefix="editor" field={body} label="Body" rows="12" />
+            <EditorField field={tags} label="Tags" />
+            <Submit label="Save article" />
           </section>
         </form>
       </section>

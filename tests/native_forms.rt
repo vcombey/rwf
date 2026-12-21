@@ -29,7 +29,7 @@ pub fn test() {
         r#"<form action="/register" method="post" action="https://example.test"></form>"#,
     ] { assert!(!decorate(bad, "nonce").contains("nonce")); }
     for content in [html!{<nav></nav>}, html!{<nav id="menu"></nav>}, html!{<header></header>}] {
-        let page = content.marked(" data-rwf-page=\"\"").wrap(|child|html!{<html><body>@{child}</body></html>}, "");
+        let page = content.marked(" data-rwf-page=\"\"").wrap(|child|html!{<html><body>{child}</body></html>}, "");
         let source = page.into_string();
         assert!(source.contains("data-rwf-root"));
         assert!(source.contains("data-rwf-page"));

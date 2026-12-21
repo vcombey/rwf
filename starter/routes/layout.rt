@@ -5,7 +5,7 @@ pub fn layout(page: Html, _locale: &str, _signed: bool) -> Html {
     html! {
       <html>
         <head><title>{"Hello RWF"}</title></head>
-        <body><main>@{page}</main></body>
+        <body><main>{page}</main></body>
       </html>
     }
 }
