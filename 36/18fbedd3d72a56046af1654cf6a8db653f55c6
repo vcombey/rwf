@@ -1,0 +1,14 @@
+compiler/cardinality.rt
+  h_cd624aa1b247f2 19,24-34,36-37,52,56-67,76,81,92-93,100,102-103,106-117,211-213,233,237-245,258-259,261,263-276,312-313,316-319,336-339,341,361-363,366,413-416,418-421,423-428,431,436-440,442,447,453
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3618fbedd3d72a56046af1654cf6a8db653f55c6",
+  "prompts": {},
+  "humans": {
+    "h_cd624aa1b247f2": {
+      "author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    }
+  }
+}
