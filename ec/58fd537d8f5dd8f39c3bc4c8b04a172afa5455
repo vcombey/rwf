@@ -1,0 +1,118 @@
+.github/workflows/checks.yml
+  h_cd624aa1b247f2 62,64-70,72,77-78
+compiler/contract.rt
+  h_cd624aa1b247f2 754,760,768,816-863
+compiler/main.rt
+  h_cd624aa1b247f2 93
+compiler/routes.rt
+  h_cd624aa1b247f2 265-266,291,413
+examples/journal/README.md
+  h_cd624aa1b247f2 24-38,43
+examples/journal/auth.rt
+  h_cd624aa1b247f2 1
+examples/journal/components/editor.rt
+  h_cd624aa1b247f2 1
+examples/journal/components/feed.rt
+  h_cd624aa1b247f2 1-2,7,9,30-31,44-49,61,147
+examples/journal/components/fields.rt
+  h_cd624aa1b247f2 1
+examples/journal/components/profile.rt
+  h_cd624aa1b247f2 1,7
+examples/journal/components/social.rt
+  h_cd624aa1b247f2 1
+examples/journal/mcp.rt
+  h_cd624aa1b247f2 1
+examples/journal/model/account.rt
+  h_cd624aa1b247f2 1
+examples/journal/model/draft.rt
+  h_cd624aa1b247f2 1,5
+examples/journal/refresh.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/article/_slug/comments/_comment/delete.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/article/_slug/comments/get.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/article/_slug/comments/post.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/article/_slug/delete.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/article/_slug/favorite/delete.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/article/_slug/favorite/post.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/article/_slug/get.rt
+  h_cd624aa1b247f2 1,6
+examples/journal/routes/article/loading.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/articles/post.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/articles/query.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/docs/get.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/editor/_slug/get.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/editor/_slug/post.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/editor/get.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/error.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/feed/get.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/get.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/healthz/get.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/layout.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/loading.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/login/get.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/login/post.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/logout/post.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/not_found.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/profile/_username/favorites/get.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/profile/_username/feed/get.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/profile/_username/follow/delete.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/profile/_username/follow/post.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/profile/_username/get.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/register/get.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/register/layout.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/register/post.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/settings/get.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/settings/post.rt
+  h_cd624aa1b247f2 1
+src/bindings.rt
+  h_cd624aa1b247f2 7-17,22,26,29,34,43,50
+tests/native.sh
+  h_cd624aa1b247f2 32,42-46
+tests/native_host.sh
+  h_cd624aa1b247f2 73-75
+tests/pagination.sh
+  h_cd624aa1b247f2 1-33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ec58fd537d8f5dd8f39c3bc4c8b04a172afa5455",
+  "prompts": {},
+  "humans": {
+    "h_cd624aa1b247f2": {
+      "author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    }
+  }
+}
