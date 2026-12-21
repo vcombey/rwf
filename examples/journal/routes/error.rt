@@ -13,7 +13,7 @@ pub fn error() -> Html {
           <main>
             <h1 class="text-3xl font-semibold">{"The Journal is temporarily unavailable"}</h1>
             <p>{"Try again in a moment."}</p>
-            <a href={url!(/)}>{"Back to the Journal"}</a>
+            <a hx-sync="body:replace" href={url!(/)}>{"Back to the Journal"}</a>
           </main>
         </body>
       </html>

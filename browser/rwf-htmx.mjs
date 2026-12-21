@@ -157,16 +157,38 @@ function swapValidationForm(detail) {
   window.htmx.process(form);
 }
 
-// A stale URL (for example after hx-push-url) can identify a layout that
-// is no longer mounted. Recover by loading the destination as a document.
-document.addEventListener('htmx:beforeOnLoad', event => {
-  const {xhr, requestConfig} = event.detail;
-  const selector = xhr.getResponseHeader('HX-Retarget');
-  if (requestConfig.verb === 'get' && selector?.startsWith('[data-rwf-outlet=') &&
-      !document.querySelector(selector)) {
-    event.preventDefault();
-    location.assign(xhr.responseURL);
+// Match the router's decoded segments without turning an encoded slash
+// inside a parameter into a path separator.
+function samePath(a, b) {
+  if (a == null || b == null) return false;
+  if (a === b) return true;
+  const left = a.split('/');
+  const right = b.split('/');
+  try {
+    return left.length === right.length && left.every((part, i) =>
+      decodeURIComponent(part) === decodeURIComponent(right[i]));
+  } catch {
+    return false;
   }
+}
+
+// A pushed URL can refer to a different profile at the same outlet depth.
+// Check the mounted path before accepting a response that omitted its layout.
+document.addEventListener('htmx:beforeOnLoad', event => {
+  const {xhr, requestConfig, pathInfo} = event.detail;
+  const selector = xhr.getResponseHeader('HX-Retarget');
+  if (requestConfig.verb !== 'get' || !selector?.startsWith('[data-rwf-outlet=')) return;
+  const outlet = document.querySelector(selector);
+  const url = new URL(xhr.responseURL);
+  const key = outlet?.dataset.rwfKey;
+  if (key) {
+    const mounted = key.slice(key.indexOf('|') + 1);
+    const prefix = url.pathname.split('/').slice(0, Number(outlet.dataset.rwfOutlet)).join('/');
+    if (samePath(mounted, prefix)) return;
+  }
+  event.preventDefault();
+  if (pathInfo.anchor) url.hash = pathInfo.anchor;
+  location.assign(url);
 });
 
 const layoutHead = 'link[rel="stylesheet"], meta[name="description"], meta[name="theme-color"]';
@@ -230,7 +252,7 @@ function restoreLayout({detail}) {
     return;
   }
   if (detail.item) page.body.innerHTML = detail.item.content;
-  const outlet = sharedOutlet(document.body, page.body);
+  const outlet = sharedOutlet(document.body, page.body, samePath);
   if (outlet) {
     detail.historyElt = outlet.current;
     if (detail.item) detail.item.content = outlet.next.innerHTML;

@@ -1,11 +1,11 @@
 // History and Auto Refresh can deliver complete documents. Compare the
 // rendered layout path, including bound parameters, before updating a subtree.
-export function sharedOutlet(current, next) {
+export function sharedOutlet(current, next, sameKey = (a, b) => a === b) {
   let shared;
   while (true) {
     current = current.querySelector('[data-rwf-outlet]');
     next = next.querySelector('[data-rwf-outlet]');
-    if (!current || !next || current.dataset.rwfKey !== next.dataset.rwfKey) return shared;
+    if (!current || !next || !sameKey(current.dataset.rwfKey, next.dataset.rwfKey)) return shared;
     shared = {current, next};
   }
 }

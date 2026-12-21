@@ -5,7 +5,7 @@ use crate::generated::*;
 pub async fn action(_user: SignedIn, slug: ArticleSlug, form: CommentView) -> Action<CommentPageResponse> {
     Ok(CommentPageResponse::Status200(html! {
       <head><title>{"Write a comment"}</title></head>
-      <a href={url!(/article/{slug})}>{"Back to article"}</a>
+      <a hx-sync="body:replace" href={url!(/article/{slug})}>{"Back to article"}</a>
       <form
         method="post"
         action={url!(/article/{slug}/comments)}

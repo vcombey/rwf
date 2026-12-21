@@ -11,6 +11,7 @@ pub fn tags(items: Vec<String>) -> Html {
             <a
               data-slot="button"
               class="max-w-full whitespace-normal wrap-anywhere"
+              hx-sync="body:replace"
               href={url!(/?{tag})}
             >
               {tag}
@@ -37,7 +38,12 @@ pub fn favorite(slug: &ArticleSlug, count: i32, action: FavoriteAction) -> Html 
         FavoriteAction::SignIn => {
             html! {
               <ui-button>
-                <a data-slot="button" href={url!(/login)} aria-label="Sign in to favorite">
+                <a
+                  data-slot="button"
+                  hx-sync="body:replace"
+                  href={url!(/login)}
+                  aria-label="Sign in to favorite"
+                >
                   {format!("♡ {count}")}
                 </a>
               </ui-button>
@@ -98,13 +104,17 @@ pub fn follow(name: &Username, action: FollowAction) -> Html {
     match action {
         FollowAction::EditProfile => {
             html! {
-              <ui-button><a data-slot="button" href={url!(/settings)}>{"Edit profile"}</a></ui-button>
+              <ui-button>
+                <a data-slot="button" hx-sync="body:replace" href={url!(/settings)}>
+                  {"Edit profile"}
+                </a>
+              </ui-button>
             }
         }
         FollowAction::SignIn => {
             html! {
               <ui-button>
-                <a data-slot="button" href={url!(/login)}>
+                <a data-slot="button" hx-sync="body:replace" href={url!(/login)}>
                   {"Follow "}
                   {name}
                 </a>
