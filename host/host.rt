@@ -32,6 +32,7 @@ pub struct Response {
     pub status: u32,
     pub headers: Map,
     pub body: String,
+    pub bytes: Option<Vec<u8>>,
     pub watches: Vec<(String, String)>,
 }
 impl Response {
@@ -42,6 +43,7 @@ impl Response {
             status,
             headers: Map::new(),
             body: String::new(),
+            bytes: None,
             watches: Vec::new(),
         }
     }
@@ -226,6 +228,10 @@ pub async fn dispatch(
     fields: &Map,
     expected: &str,
 ) -> Response {
+    dispatch_bytes(method,url,h,body.as_bytes(),fields,expected).await
+}
+
+pub async fn dispatch_bytes(method:&str,url:&str,h:&Map,bytes:&[u8],fields:&Map,expected:&str) -> Response {
     let method = if method == "HEAD" { "GET" } else { method };
     let (path, query) = url.split_once('?').unwrap_or((url, ""));
     if !path.starts_with('/') || path.starts_with("//") || path.contains('\\') || path.contains('#')
@@ -246,6 +252,10 @@ pub async fn dispatch(
         .unwrap()
         .trim()
         .to_ascii_lowercase();
+    let body=if media=="application/octet-stream" {""} else {
+        let Ok(text)=std::str::from_utf8(bytes) else {return Response::new(400);};
+        text
+    };
     if expected.is_empty() && generated::MCP && method == "POST" && path == "/mcp" {
         let mut a = Action::new("@mcp", "", false, true, &locale, h);
         a.form = media == "application/json";
@@ -294,6 +304,7 @@ pub async fn dispatch(
                     path,
                     query,
                     body,
+                    bytes,
                     &media,
                     &locale,
                     preview,
@@ -324,7 +335,7 @@ pub async fn dispatch(
         }
         res
     };
-    if matches!(result.status, 404 | 500) && result.body.is_empty() {
+    if matches!(result.status, 404 | 500) && result.body.is_empty() && result.bytes.is_none() {
         let status = result.status;
         let msg = if status == 404 {
             "Not found"
@@ -385,6 +396,7 @@ async fn run(
     path: &str,
     query: &str,
     body: &str,
+    bytes: &[u8],
     media: &str,
     locale: &str,
     preview: Option<&str>,
@@ -418,7 +430,10 @@ async fn run(
     a.query = query.to_string();
     a.form = form && !r.media.is_empty();
     a.selection = preview.map(|v| v.to_string());
-    if !r.media.is_empty() { a.body = body.to_string(); }
+    if !r.media.is_empty() {
+        if media=="application/octet-stream" {a.bytes=bytes.to_vec();}
+        else {a.body=body.to_string();}
+    }
     a.check = mutation && r.session && (r.access != "visitor" || !token.is_empty());
     a.views = fields.clone();
     let a = a.run().await;

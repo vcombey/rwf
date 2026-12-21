@@ -1,0 +1,54 @@
+#![dialect(Rust)]
+
+// Walk only schema-bearing keywords. A reference inside an example is data.
+// A cycle must consume an object member or array element before it repeats.
+use crate::*;
+
+type Edges = BTreeMap<String, Vec<(String,bool)>>;
+
+fn collect(v:&Value, child:bool, out:&mut Vec<(String,bool)>) {
+    if let Some(key)=v.s("$ref").strip_prefix("#/components/schemas/") {
+        out.push((contract::pointer(key),child));
+    }
+    for (_,field) in v.at("properties").entries() { collect(field,true,out); }
+    for k in ["items","additionalProperties"] {
+        if let Some(item)=v.get(k) { collect(item,true,out); }
+    }
+    for k in ["allOf","anyOf","oneOf"] {
+        for branch in v.at(k).items() { collect(branch,child,out); }
+    }
+}
+
+// Mark targets of back edges. Indirection at these targets breaks every
+// recursive layout while keeping ordinary named record fields unchanged.
+fn visit(key:&str, edges:&Edges, guarded:bool, state:&mut BTreeMap<String,bool>, links:&mut Strings) {
+    if let Some(active)=state.get(key) {
+        if *active {
+            assert!(guarded,"cyclic OpenAPI reference without a child value at {key}");
+            links.insert(key.to_string(),model(key));
+        }
+        return;
+    }
+    state.insert(key.to_string(),true);
+    if let Some(next)=edges.get(key) {
+        for (target,child) in next {
+            if guarded || !child {visit(target,edges,guarded,state,links);}
+        }
+    }
+    state.insert(key.to_string(),false);
+}
+
+pub fn links(doc:&Value) -> Strings {
+    let mut edges=Edges::new();
+    for (name,raw) in doc.at("components").at("schemas").entries() {
+        let mut deps=Vec::new();
+        collect(raw,false,&mut deps);
+        edges.insert(name.clone(),deps);
+    }
+    let mut result=Strings::new();
+    for guarded in [false,true] {
+        let mut state=BTreeMap::new();
+        for name in edges.keys() {visit(name,&edges,guarded,&mut state,&mut result);}
+    }
+    result
+}

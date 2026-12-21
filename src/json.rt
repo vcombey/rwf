@@ -295,3 +295,25 @@ impl Decode for JsonValue {
 }
 impl Encode for JsonValue { fn encode(&self) -> String { self.0.clone() } }
 impl Clone for JsonValue { fn clone(&self) -> Self { Self(self.0.clone()) } }
+
+impl<T: Decode> Decode for Box<T> {
+    fn decode(value:&Value) -> Parse<Self> { Ok(Box::new(T::decode(value)?)) }
+}
+impl<T: Encode> Encode for Box<T> {
+    fn encode(&self) -> String { (**self).encode() }
+}
+
+pub fn extra_fields<T: Decode>(obj:&Object,declared:&[&str]) -> Parse<BTreeMap<String,T>> {
+    let mut extra=BTreeMap::new();
+    for (key,value) in obj {
+        if !declared.contains(&key.as_str()) { extra.insert(key.clone(),T::decode(value)?); }
+    }
+    Ok(extra)
+}
+
+// Uninhabited field for a contradictory schema. Optional occurrences may
+// still be omitted. No input can construct a required occurrence.
+pub enum Never {}
+impl Clone for Never {fn clone(&self) -> Self {match *self {}}}
+impl Decode for Never {fn decode(_: &Value) -> Parse<Self> {Err(INVALID)}}
+impl Encode for Never {fn encode(&self) -> String {match *self {}}}

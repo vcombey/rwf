@@ -16,7 +16,7 @@ pub struct Request {
     pub method: String,
     pub url: String,
     pub h: Map,
-    pub body: String,
+    pub body: Vec<u8>,
 }
 fn parse_head(reader: &mut impl Read) -> Result<(Request,usize), u32> {
     let mut buf = Vec::new();
@@ -71,13 +71,13 @@ fn parse_head(reader: &mut impl Read) -> Result<(Request,usize), u32> {
     if len > 1048576 {
         return Err(413);
     }
-    Ok((Request { method: start[0].to_string(), url: start[1].to_string(), h, body: String::new() },len))
+    Ok((Request { method: start[0].to_string(), url: start[1].to_string(), h, body: Vec::new() },len))
 }
 pub fn read(reader: &mut impl Read) -> Result<Request,u32> {
     let (mut req,len) = parse_head(reader)?;
     let mut data = vec![0u8;len];
     reader.read_exact(&mut data).map_err(|_|400u32)?;
-    req.body = String::from_utf8(data).map_err(|_|400u32)?;
+    req.body = data;
     Ok(req)
 }
 async fn incoming(stream: &coil::TcpStream) -> Result<Request,u32> {
@@ -97,14 +97,14 @@ async fn incoming(stream: &coil::TcpStream) -> Result<Request,u32> {
             if have < len && !stream.read_exact(&mut body[have..]).await.map_err(|_|400u32)? {
                 return Err(400);
             }
-            req.body = String::from_utf8(body).map_err(|_|400u32)?;
+            req.body = body;
             return Ok(req);
         }
         if data.len() >= 32768 { return Err(431); }
     }
 }
 pub fn write(out: &mut impl Write, mut r: Response, head: bool, bytes: Option<Vec<u8>>) {
-    let data = bytes.unwrap_or_else(|| std::mem::take(&mut r.body).into_bytes());
+    let data = bytes.or_else(||r.bytes.take()).unwrap_or_else(|| std::mem::take(&mut r.body).into_bytes());
     if !matches!(r.status, 204 | 304) {
         r.header("Content-Length", &data.len().to_string());
     }
@@ -193,7 +193,7 @@ pub async fn respond(req: Request, out: &mut impl Write) {
             return;
         }
     }
-    let mut r = dispatch(&req.method, &req.url, &req.h, &req.body, &Map::new(), "").await;
+    let mut r = dispatch_bytes(&req.method, &req.url, &req.h, &req.body, &Map::new(), "").await;
     if !head && req.method == "GET" {
         crate::live::capture(&req, &mut r);
     }

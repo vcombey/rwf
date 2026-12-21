@@ -6,7 +6,7 @@ out=$2
 mkdir -p "$out"
 case $1 in
     generator)
-        cp "$root"/compiler/*.rt "$root"/src/{encoding,json}.rt "$out/"
+        cp "$root"/compiler/*.rt "$root"/src/{encoding,json,pattern}.rt "$out/"
         ;;
     app)
         app=$3

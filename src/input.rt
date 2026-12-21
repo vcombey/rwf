@@ -22,7 +22,19 @@ fn scalar(spec: &Value, raw: String, form: bool) -> Value {
 pub fn parameter<T: Decode>(schema: &str, raw: Option<&String>) -> Parse<T> {
     let Some(text) = raw else { return T::field(None); };
     let spec = parse(schema)?;
-    let v = scalar(&spec, text.clone(), false);
+    if let Some(alternatives)=spec.get("oneOf").or_else(||spec.get("anyOf")) {
+        for branch in alternatives.list()? {
+            let v=scalar(branch,text.clone(),false);
+            if matches!(v,Value::Number(_)) && !matches!(parse(text),Ok(Value::Number(_))) {continue;}
+            if validate(branch,&v).is_ok() && validate(&spec,&v).is_ok() {
+                return T::decode(&v);
+            }
+        }
+        return Err(INVALID);
+    }
+    let v = if text.is_empty() && matches!(spec.get("nullable"),Some(Value::Bool(true))) {
+        Value::Null
+    } else {scalar(&spec, text.clone(), false)};
     validate(&spec, &v)?;
     T::decode(&v)
 }

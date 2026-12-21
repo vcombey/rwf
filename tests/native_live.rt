@@ -36,7 +36,7 @@ pub async fn test() {
         method: "GET".to_string(),
         url: format!("/article/{slug}"),
         h: Map::new(),
-        body: String::new(),
+        body: Vec::new(),
     };
     let mut page = dispatch("GET", &req.url, &req.h, "", &Map::new(), "").await;
     assert_eq!(page.status, 200);

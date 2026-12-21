@@ -107,7 +107,7 @@ pub fn segment(value: &str) -> String {
     path
 }
 
-pub use crate::json::{Nullable, Decimal, JsonValue};
+pub use crate::json::{Nullable, Decimal, JsonValue, Never};
 pub type Dictionary<T> = std::collections::BTreeMap<String,T>;
 pub use crate::encoding::{quote,Encode};
 
@@ -385,4 +385,9 @@ pub fn delete_button(target: Url, label: &str) -> Html {
 pub fn post_button(target: Url, label: &str) -> Html {
     Html::trusted(format!("<button type=\"button\" hx-post=\"{}\" hx-swap=\"none\">{}</button>",
         escape(&target.0),escape(label)))
+}
+
+pub fn scalar_text(value:&impl Encode) -> String {
+    let wire=value.encode();
+    if let Ok(crate::json::Value::Text(s))=crate::json::parse(&wire) {s} else {wire}
 }

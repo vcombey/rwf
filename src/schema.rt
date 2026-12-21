@@ -71,14 +71,28 @@ pub fn required(schema: &Value, field: &str) -> bool {
     false
 }
 
-pub fn keys(schema: &Value, value: &Value) -> Parse<()> {
+// Branches share the same allowance. Exhaustion must fail the entire
+// validation, even when a sibling already matched a oneOf.
+struct Budget { links:usize, bytes:usize, depth:usize }
+impl Budget {
+    fn new()->Self {Self{links:16384,bytes:32*1048576,depth:0}}
+}
+const LIMIT:&str="schema_limit";
+
+pub fn keys(schema:&Value, value:&Value)->Parse<()> {
+    check_keys(schema,value,&mut Budget::new())
+}
+fn check_keys(schema:&Value, value:&Value, budget:&mut Budget)->Parse<()> {
     let fields = value.object()?;
     let count=fields.len() as i64;
     if count<bound(schema,"minProperties",0)? || count>bound(schema,"maxProperties",count)? {
         return Err(INVALID);
     }
     if let Some(rule @ Value::Map(_)) = schema.get("additionalProperties") {
-        for item in fields.values() { validate(rule,item)?; }
+        let properties=schema.get("properties").ok_or(INVALID)?;
+        for (key,item) in fields {
+            if properties.get(key).is_none() {check(rule,item,budget)?;}
+        }
     }
     if let Some(Value::Bool(false)) = schema.get("additionalProperties") {
         let props = schema.get("properties").ok_or(INVALID)?.object()?;
@@ -90,11 +104,16 @@ pub fn keys(schema: &Value, value: &Value) -> Parse<()> {
 // Return the unique matching branch, or None for an overlapping anyOf.
 // In the latter case the generated codec preserves the complete JSON value.
 pub fn choice(schema:&Value, value:&Value) -> Parse<Option<usize>> {
+    select(schema,value,&mut Budget::new())
+}
+fn select(schema:&Value, value:&Value,budget:&mut Budget) -> Parse<Option<usize>> {
     let exclusive=schema.get("oneOf").is_some();
     let branches=schema.get(if exclusive {"oneOf"} else {"anyOf"}).ok_or(INVALID)?.list()?;
     let mut matched=None;
     for (i,branch) in branches.iter().enumerate() {
-        if validate(branch,value).is_ok() {
+        let result=check(branch,value,budget);
+        if result==Err(LIMIT) {return Err(LIMIT);}
+        if result.is_ok() {
             if matched.is_some() {
                 return if exclusive { Err(INVALID) } else { Ok(None) };
             }
@@ -112,7 +131,21 @@ fn same(a:&Value,b:&Value) -> bool {
     a.encode()==b.encode()
 }
 
-pub fn validate(schema: &Value, value: &Value) -> Parse<()> {
+pub fn validate(schema:&Value, value:&Value) -> Parse<()> {
+    check(schema,value,&mut Budget::new())
+}
+fn check(schema:&Value,value:&Value,budget:&mut Budget)->Parse<()> {
+    if let Some(reference)=schema.get("$ref") {
+        if matches!(value,Value::Null) && matches!(schema.get("nullable"),Some(Value::Bool(true))) {return Ok(());}
+        let target=crate::generated::schema_ref(reference.text()?).ok_or(INVALID)?;
+        if budget.links==0 || budget.bytes<target.len() || budget.depth>=128 {return Err(LIMIT);}
+        budget.links-=1;
+        budget.bytes-=target.len();
+        budget.depth+=1;
+        let result=check(&crate::json::contract(target)?,value,budget);
+        budget.depth-=1;
+        return result;
+    }
     if let Some(Value::List(types))=schema.get("type") {
         if !types.iter().any(|kind|match kind.text() {
             Ok("object") => matches!(value,Value::Map(_)),
@@ -129,7 +162,7 @@ pub fn validate(schema: &Value, value: &Value) -> Parse<()> {
         if !same(value,literal) { return Err(INVALID); }
     }
     if schema.get("oneOf").is_some() || schema.get("anyOf").is_some() {
-        choice(schema,value)?;
+        select(schema,value,budget)?;
     }
     if matches!(value,Value::Null) && matches!(schema.get("nullable"),Some(Value::Bool(true))) {
         if let Some(Value::List(values)) = schema.get("enum") {
@@ -153,9 +186,7 @@ pub fn validate(schema: &Value, value: &Value) -> Parse<()> {
             if len > bound(schema, "maxLength", len)? { return Err("too_long"); }
             if !format_ok(fmt, s) { return Err(INVALID); }
             if let Some(pattern) = schema.get("pattern") {
-                if pattern.text()? != "^[a-z0-9]+(-[a-z0-9]+)*$" ||
-                    !s.split('-').all(|word| !word.is_empty() &&
-                        word.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())) {
+                if !crate::pattern::compile(pattern.text()?).ok_or(INVALID)?.matches(s) {
                     return Err(INVALID);
                 }
             }
@@ -174,12 +205,12 @@ pub fn validate(schema: &Value, value: &Value) -> Parse<()> {
             let items = value.list()?;
             let n = items.len() as i64;
             if n < bound(schema,"minItems",0)? || n > bound(schema,"maxItems",n)? { return Err(INVALID); }
-            for v in items { validate(item,v)?; }
+            for v in items { check(item,v,budget)?; }
         }
         "object" => {
-            keys(schema,value)?;
+            check_keys(schema,value,budget)?;
             for (name, spec) in schema.get("properties").ok_or(INVALID)?.object()? {
-                if let Some(v) = value.get(name) { validate(spec,v)?; }
+                if let Some(v) = value.get(name) { check(spec,v,budget)?; }
                 else if required(schema,name) { return Err("required_field"); }
             }
         }

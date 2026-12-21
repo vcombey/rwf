@@ -1,10 +1,12 @@
 #![dialect(Rust)]
 mod cardinality;
 mod contract;
+mod graph;
 mod messages;
 mod refresh;
 mod encoding;
 mod json;
+mod pattern;
 mod pg;
 mod postgres;
 mod routes;

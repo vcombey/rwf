@@ -8,6 +8,7 @@ mod transport;
 mod wire;
 mod rows;
 mod json;
+mod pattern;
 mod rpc;
 mod postgres;
 mod host;

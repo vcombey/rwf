@@ -6,9 +6,20 @@ These fixtures exercise the RWF generator and runtime against small projections 
 | --- | --- | --- |
 | [GitHub REST 3.1.0](https://github.com/github/rest-api-description/blob/d560905bbf50d79e40d6a006ce2e5834cfd86a31/descriptions-next/api.github.com/api.github.com.json) | 11 operations, 11 named schemas and the referenced parameters, headers and responses | Generate and compile [the fixture application](service/routes), then replay 22 requests and inspect the results |
 | [Stripe 3.0.0](https://github.com/stripe/openapi/blob/a8f2a259ab96578fa3475562e91614d420283530/openapi/spec3.json) | 6 named schemas including addresses, billing and country details | Compile and run [codec assertions](stripe.rt), then check rejection of an unsupported security scheme |
-| [Three local routes](requests/routes) | GitHub reaction keys, issue title and milestone, Stripe account filters and HTTP authentication | [Replay](replay.sh) accepted and rejected requests, including exact decimal bounds and an oversized HTTP body |
+| [Five local operations](requests/routes) | GitHub reaction keys, issue title and milestone, Stripe account filters and HTTP authentication | [Replay](replay.sh) accepted and rejected requests, including exact decimal bounds, a projection of Stripe’s recursive `invoice.latest_revision`, mutually recursive records, byte-for-byte binary transfer and an oversized HTTP body |
 
 The [third fixture](requests.jq) combines selected input shapes with synthetic operations. The compact suite exercises local codecs and request handling. Running it does not require either provider's credentials. The separate full inventory measures source generation for each isolated operation and each named schema as both JSON input and output.
+
+## Whole documents
+
+| Pinned input | Operations | Named schema readers |
+| --- | ---: | ---: |
+| GitHub | 1,281 | 995 |
+| Stripe | 612 | 1,538 |
+
+Set `CORPUS_DIR` to a directory with the two original files named `github.json` and `stripe.json` and run `bash tests/openapi.sh`. The optional test verifies both digests, runs `--sync` against each entire description, uses the scaffolded handlers for generation and checks these counts and duplicate type declarations. For split runs, pass the variable during `--prepare`. The compact suite runs without the large inputs.
+
+These counts describe generated sources. The compact suite compiles applications and exercises selected request and response paths. Neither test runs a provider implementation or verifies the full applications.
 
 ## What changes in an application
 
@@ -26,9 +37,11 @@ The [third fixture](requests.jq) combines selected input shapes with synthetic o
 - An operation may replace a path-level parameter with the same name and location. It retains the inherited argument position. Duplicate entries in one list fail. Header names compare without regard to case. [OpenAPI 3.1 Path Item](https://spec.openapis.org/oas/v3.1.1.html#path-item-object)
 - Single-branch compositions retain the branch type. In OpenAPI 3.0, `nullable` requires an explicit type on the same schema. The outer `nullable` on Stripe's `billing_details.address` cannot turn its referenced object into a nullable address. [OpenAPI 3.0 Schema Object](https://spec.openapis.org/oas/v3.0.4.html#schema-object)
 - An unambiguous nullable wrapper uses `Nullable<T>`. Other alternatives generate `Case0`, `Case1`, etc. in declaration order. JSON readers check every branch of `oneOf` and reject multiple matches. When several `anyOf` branches match, `Overlap(JsonValue)` preserves the value. Branch constraints determine membership. Discriminator metadata does not choose a branch.
-- Multi-branch `allOf` combines open records with declared properties. Required fields accumulate. Repeated properties must have identical definitions. Closed branches, incompatible constraints, recursive types and mixed fixed fields with a typed dictionary are rejected.
+- Multi-branch `allOf` combines open records with declared properties. Required fields accumulate. Repeated fields intersect, including enum sets, record properties, array items and integer/number narrowing. Closed branches and unsupported conflicts still fail. A typed dictionary alongside declared fields is exposed as `additional`.
+- Recursive `$ref` links must consume a property or an element on each cycle. For example, an invoice can hold an ID or a boxed invoice in `latest_revision`. Pure alias loops fail at generation. The public contract keeps its original references. A required field of type `Never` cannot be supplied by any valid request.
+- A missing media schema on a JSON request allows any JSON value. An omitted body still differs from a present body. Binary uploads and PDF responses preserve raw bytes. An additional JSON media type such as `application/scim+json` gets its own response variant.
 - JSON-only operations accept primitive and array bodies. A free object uses `Dictionary<JsonValue>`. A JSON `number` uses `Decimal`, which retains the original spelling, including exponents. Numeric minimum and maximum checks include exclusive bounds. The generator rejects `multipleOf`. Forms still use object bodies and their existing submission rules.
-- The compiler accepts JSON files up to 32 MiB. HTTP body and request JSON limits stay at 1 MiB. Recursive references, expansion reaching depth 32 or exceeding 16,384 nodes per root, and arbitrary regular expressions remain unsupported.
+- The compiler accepts JSON files up to 32 MiB. HTTP body and request JSON limits stay at 1 MiB. Inline expansion stops at depth 32 or 16,384 nodes per root. Runtime JSON depth is limited to 64. One validation walk shares a budget of 16,384 links, 128 nested links and 32 MiB of referenced schema text. Patterns support ASCII literals, anchors, classes, groups, alternation, `\d`, `?`, `*`, `+` and fixed counts up to 128. Unsupported syntax such as lookahead fails generation.
 - `style: deepObject` with `explode: true` reads and writes fields such as `created[gte]=10`. The Stripe convention supports scalar alternatives, repeated entries such as `expand[]=a&expand[]=b` and nested arrays of objects such as `filter[prices][0][id]`. [OpenAPI leaves the nested representation undefined](https://spec.openapis.org/oas/v3.1.1.html#style-values). Indices must start at zero without gaps. Scalar and bracket forms cannot be mixed. For GitHub query unions, use `cwes=79` for one scalar and `cwes[]=79` for a single-element array.
 - Only the selected schema features have regression coverage. Unknown formats can be annotations. Successful generation alone does not certify that every possible OpenAPI constraint is enforced.
 
