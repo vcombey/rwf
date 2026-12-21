@@ -1,0 +1,117 @@
+.github/workflows/checks.yml
+  s_09d1b446cf3592::t_ed948a140c8a3f 55,57-63,65,70-71
+compiler/contract.rt
+  s_09d1b446cf3592::t_d9160f70c8dc52 754,760,768,816-863
+compiler/main.rt
+  s_09d1b446cf3592::t_4ba37206312ea0 90
+compiler/routes.rt
+  s_09d1b446cf3592::t_0d23a47a102450 265-266,291,406
+examples/journal/auth.rt
+  s_09d1b446cf3592::t_2675a316f28d6c 1
+examples/journal/components/editor.rt
+  s_09d1b446cf3592::t_da841b23242287 1
+examples/journal/components/feed.rt
+  s_09d1b446cf3592::t_35f6b9a64f4965 1-2,7,9,29-30,43-48,60,144
+examples/journal/components/fields.rt
+  s_09d1b446cf3592::t_a67a07e0300d1a 1
+examples/journal/components/profile.rt
+  s_09d1b446cf3592::t_106bd7924ffff1 1,7
+examples/journal/components/social.rt
+  s_09d1b446cf3592::t_19b143440f18b5 1
+examples/journal/mcp.rt
+  s_09d1b446cf3592::t_94446aa62b0d65 1
+examples/journal/model/account.rt
+  s_09d1b446cf3592::t_dfa66bd72e7d4a 1
+examples/journal/model/draft.rt
+  s_09d1b446cf3592::t_15e44b94356ba9 1,5
+examples/journal/refresh.rt
+  s_09d1b446cf3592::t_2ae374431855fd 1
+examples/journal/routes/article/_slug/comments/_comment/delete.rt
+  s_09d1b446cf3592::t_63e588aac131fe 1
+examples/journal/routes/article/_slug/comments/get.rt
+  s_09d1b446cf3592::t_cf3468af8d06f9 1
+examples/journal/routes/article/_slug/comments/post.rt
+  s_09d1b446cf3592::t_4b8789acd54ad0 1
+examples/journal/routes/article/_slug/delete.rt
+  s_09d1b446cf3592::t_5c789031b1ed2c 1
+examples/journal/routes/article/_slug/favorite/delete.rt
+  s_09d1b446cf3592::t_fadb57dada0ff2 1
+examples/journal/routes/article/_slug/favorite/post.rt
+  s_09d1b446cf3592::t_eb9ac2b08d183f 1
+examples/journal/routes/article/_slug/get.rt
+  s_09d1b446cf3592::t_95885887b461a9 1,6
+examples/journal/routes/articles/post.rt
+  s_09d1b446cf3592::t_83a49f76f2fcf8 1
+examples/journal/routes/articles/query.rt
+  s_09d1b446cf3592::t_f07574c45770e7 1
+examples/journal/routes/docs/get.rt
+  s_09d1b446cf3592::t_90190d2402b55c 1
+examples/journal/routes/editor/_slug/get.rt
+  s_09d1b446cf3592::t_a14aa85e5b9657 1
+examples/journal/routes/editor/_slug/post.rt
+  s_09d1b446cf3592::t_fc2edab376c60d 1
+examples/journal/routes/editor/get.rt
+  s_09d1b446cf3592::t_f58fe5b2e6bb5c 1
+examples/journal/routes/error.rt
+  s_09d1b446cf3592::t_b1cbc282700e40 1
+examples/journal/routes/feed/get.rt
+  s_09d1b446cf3592::t_93f63ae7babe6e 1
+examples/journal/routes/get.rt
+  s_09d1b446cf3592::t_f723f0801f0658 1
+examples/journal/routes/healthz/get.rt
+  s_09d1b446cf3592::t_334ac5ae685691 1
+examples/journal/routes/layout.rt
+  s_09d1b446cf3592::t_b3392d1c6a8b94 1
+examples/journal/routes/login/get.rt
+  s_09d1b446cf3592::t_c8085d4ba59805 1
+examples/journal/routes/login/post.rt
+  s_09d1b446cf3592::t_6aadd180f1f9b4 1
+examples/journal/routes/logout/post.rt
+  s_09d1b446cf3592::t_701b44cbbea23a 1
+examples/journal/routes/not_found.rt
+  s_09d1b446cf3592::t_b50d087fb85c72 1
+examples/journal/routes/profile/_username/favorites/get.rt
+  s_09d1b446cf3592::t_400a8ec4e336ac 1
+examples/journal/routes/profile/_username/feed/get.rt
+  s_09d1b446cf3592::t_3b327399d14575 1
+examples/journal/routes/profile/_username/follow/delete.rt
+  s_09d1b446cf3592::t_284495a7749444 1
+examples/journal/routes/profile/_username/follow/post.rt
+  s_09d1b446cf3592::t_1e09e51f711a23 1
+examples/journal/routes/profile/_username/get.rt
+  s_09d1b446cf3592::t_46f3b164ce1afb 1
+examples/journal/routes/register/get.rt
+  s_09d1b446cf3592::t_bf5da704f30099 1
+examples/journal/routes/register/layout.rt
+  s_09d1b446cf3592::t_a5001f7ffcb7f3 1
+examples/journal/routes/register/post.rt
+  s_09d1b446cf3592::t_71318d5a421206 1
+examples/journal/routes/settings/get.rt
+  s_09d1b446cf3592::t_01a127d1680484 1
+examples/journal/routes/settings/post.rt
+  s_09d1b446cf3592::t_409002484bdab4 1
+src/bindings.rt
+  s_09d1b446cf3592::t_359b882e70a7f2 7-17,22,26,29,34,43,50
+tests/native.sh
+  s_09d1b446cf3592::t_1250da1fec49fa 32
+tests/native_host.sh
+  s_09d1b446cf3592::t_04dadfc475e46b 73-75
+tests/pagination.sh
+  s_09d1b446cf3592::t_a83280f7a34a26 1-33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "42f760fed6d24af9600c137c72055e6134a199a4",
+  "prompts": {},
+  "sessions": {
+    "s_09d1b446cf3592": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29a4d-7759-7d13-bad9-dd074ae98244",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    }
+  }
+}
