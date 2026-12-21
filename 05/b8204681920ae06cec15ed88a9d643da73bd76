@@ -1,0 +1,63 @@
+.github/workflows/checks.yml
+  s_739b895c1f34bf::t_a96531e562c759 24-25,45-46,53-54
+DESIGN.md
+  s_739b895c1f34bf::t_a8629610bb9b69 86
+GLOSSARY.md
+  s_739b895c1f34bf::t_0c04c13219b94f 22-25
+README.md
+  s_739b895c1f34bf::t_04652fd3025aa1 59-74
+compiler/links.rt
+  s_739b895c1f34bf::t_670df7ac9e5ca8 1-184
+compiler/main.rt
+  s_739b895c1f34bf::t_e32914203f7a44 6,84
+compiler/routes.rt
+  s_739b895c1f34bf::t_dc9ab88229aeeb 337,340,393-395,411,624,653-658,660,662,858-862
+compiler/source.rt
+  s_739b895c1f34bf::t_9944bbee73ecbe 5,41,60,66,113
+docs/adr/0005-infer-url-method.md
+  s_739b895c1f34bf::t_73230a7d390739 1-3
+docs/adr/0006-check-html-representations.md
+  s_739b895c1f34bf::t_5d16b96406d11a 1-3
+docs/htmx-typing.md
+  s_739b895c1f34bf::t_a490e9f22b54f0 1-105
+examples/journal/auth.rt
+  s_739b895c1f34bf::t_9f55432f1e2aba 5
+examples/journal/components/editor.rt
+  s_739b895c1f34bf::t_48b8044f471788 25
+examples/journal/components/fields.rt
+  s_739b895c1f34bf::t_e645988b98340d 57
+examples/journal/routes/articles/post.rt
+  s_739b895c1f34bf::t_687604dbb4c310 32
+examples/journal/routes/editor/_slug/post.rt
+  s_739b895c1f34bf::t_66533ac21df4b3 39
+src/rwf.rt
+  s_739b895c1f34bf::t_3e27d7902e7c8f 95-117,122,310-317,320-354,356,359-367,370,375-381,424,431,479,515,520
+tests/htmx.rt
+  s_739b895c1f34bf::t_af0589cfe81696 1-46
+tests/htmx.sh
+  s_739b895c1f34bf::t_3788d132d5aa11 1-149
+tests/htmx_browser.sh
+  s_739b895c1f34bf::t_684ff147de3b5a 1-93
+tests/htmx_inference.rt
+  s_739b895c1f34bf::t_e43f50c347c323 1-68
+tests/htmx_inference.sh
+  s_739b895c1f34bf::t_2f7ce6d5a32287 1-52
+tests/negative.tsv
+  s_739b895c1f34bf::t_b78b1255b6691b 25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "05b8204681920ae06cec15ed88a9d643da73bd76",
+  "prompts": {},
+  "sessions": {
+    "s_739b895c1f34bf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29a4e-1f27-71e2-b85d-55d4df64688f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    }
+  }
+}
