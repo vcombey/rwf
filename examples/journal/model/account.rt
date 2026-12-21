@@ -21,16 +21,34 @@ pub async fn email(value: &str, owner: &Option<UserId>) -> Task<Option<Message>>
     Ok(if conflict.is_some() { Some(Message::EmailTaken) } else { None })
 }
 
+#[total]
 pub fn image(value: &str) -> Option<Message> {
     let s = value.trim();
     if s.is_empty() || s.starts_with("https://") || s.starts_with("http://") { None }
     else { Some(Message::ImageInvalid) }
 }
 
+#[derive(Drop)]
+pub enum Conflict { Username, Email }
+
+impl Conflict {
+    #[total]
+    pub fn message(&self) -> Message {
+        match self {
+            Self::Username => Message::UsernameTaken,
+            Self::Email => Message::EmailTaken,
+        }
+    }
+}
+
 // Validation is a snapshot. Another request can commit before this write.
 // Recheck both owners, excluding the current user for a settings update.
-pub async fn conflict(name: &AccountUsername, address: &Email, owner: &Option<UserId>) -> Task<Message> {
-    if let Some(error) = username(&mut name.to_string(), owner).await? { return Ok(error); }
-    if let Some(error) = email(address, owner).await? { return Ok(error); }
+pub async fn conflict(name: &AccountUsername, address: &Email, owner: &Option<UserId>) -> Task<Conflict> {
+    match username(&mut name.to_string(), owner).await? {
+        Some(Message::UsernameTaken) => return Ok(Conflict::Username),
+        Some(_) => return Err(Failure::Database),
+        None => {}
+    }
+    if email(address, owner).await?.is_some() { return Ok(Conflict::Email); }
     Err(Failure::Database)
 }

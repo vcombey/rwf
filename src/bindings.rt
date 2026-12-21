@@ -6,7 +6,9 @@ macro_rules! domain {
     ($name:ident, $base:ty, $spec:literal) => {
         pub struct $name { value: $base }
         impl $name {
+            #[total]
             fn from_validated(value: $base) -> $crate::json::Parse<Self> { Ok(Self { value }) }
+            #[total]
             pub fn into_inner(self) -> $base { self.value }
         }
         domain_impl!($name, $base, $spec);
@@ -23,6 +25,7 @@ macro_rules! domain_impl {
             }
         }
         impl Clone for $name {
+            #[total]
             fn clone(&self) -> Self { Self { value: self.value.clone() } }
         }
         impl $crate::rwf::Encode for $name {

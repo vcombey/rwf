@@ -374,6 +374,17 @@ pub async fn signature(db: &mut Database, desc: &Description) -> Result<String> 
     Ok(sig)
 }
 
+impl Cardinality {
+    #[total]
+    fn check(self, rows: usize) -> Result<()> {
+        match self {
+            Self::ExactlyOne if rows != 1 => Err("expected exactly one row"),
+            Self::AtMostOne if rows > 1 => Err("expected at most one row"),
+            _ => Ok(()),
+        }
+    }
+}
+
 impl Database {
     pub async fn checked(&mut self, sql: &str, expected: &str, count: Cardinality, params: &[Cell]) -> Result<Rows> {
         self.query("BEGIN", &[]).await?;
@@ -387,11 +398,8 @@ impl Database {
             return Err("TypedSQL schema changed");
         }
         let rows = self.query(sql, params).await?;
-        match count {
-            Cardinality::ExactlyOne if rows.len() != 1 => Err("expected exactly one row"),
-            Cardinality::AtMostOne if rows.len() > 1 => Err("expected at most one row"),
-            _ => Ok(rows),
-        }
+        count.check(rows.len())?;
+        Ok(rows)
     }
 }
 

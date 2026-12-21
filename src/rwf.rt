@@ -18,8 +18,11 @@ pub struct SignedIn { pub id: SessionUser, pub context: Context }
 // Keep the insertion points of top-level tags until layout composition is done.
 pub struct Html(String, Vec<usize>);
 impl Html {
+    #[total]
     pub fn trusted(value: String) -> Self { Self(value, Vec::new()) }
+    #[total]
     pub(crate) fn from_nodes(buf: (String,Vec<usize>,Option<usize>)) -> Self { Self(buf.0,buf.1) }
+    #[total]
     pub fn into_string(self) -> String { self.0 }
     pub fn append(&mut self, next: Html) {
         let base = self.0.len();
@@ -92,6 +95,7 @@ impl Html {
 pub struct Url(String);
 impl Clone for Url { fn clone(&self) -> Self { Self(self.0.clone()) } }
 impl Url {
+    #[total]
     pub fn as_str(&self) -> &str { &self.0 }
     pub(crate) fn from_route(path: String, pairs: Vec<(String,String)>) -> Self {
         assert!(path.starts_with('/') && !path.starts_with("//") && !path.contains('\\'));
@@ -174,28 +178,34 @@ impl Control {
     pub(crate) fn read(feedback: Feedback, key: &str, views: &crate::host::Map) -> Self {
         Self { feedback, value:views.get(key).cloned() }
     }
+    #[total]
     pub fn or(mut self, initial:String) -> Self {
         if self.value.is_none() { self.value = Some(initial); }
         self
     }
+    #[total]
     pub fn text(&self) -> &str { self.value.as_ref().map(|s| s.as_str()).unwrap_or("") }
 }
 
 pub struct FormIssue { pub field: String, pub code: String, pub message: String }
 pub enum Submission<T> { Valid(T), Invalid(Vec<FormIssue>) }
+#[total]
 pub fn many<T>(rows: Task<Vec<T>>) -> Task<Vec<T>> { rows }
+#[total]
 pub fn required<T>(rows: Task<Vec<T>>) -> Task<T> {
     let mut values = rows?;
     match values.len() {
         0 => Err(Failure::Missing),
-        1 => Ok(values.pop().unwrap()),
+        1 => values.pop().ok_or(Failure::Database),
         _ => Err(Failure::Database),
     }
 }
 pub trait Optional<T> {
+    #[total]
     fn optional(self) -> Task<Option<T>>;
 }
 impl<T> Optional<T> for Task<T> {
+    #[total]
     fn optional(self) -> Task<Option<T>> {
         match self {
             Ok(value) => Ok(Some(value)),
@@ -228,6 +238,7 @@ pub fn failure(error: Failure, missing: u32) {
 }
 
 pub trait Format<T> {
+    #[total]
     fn json() -> bool;
     type Body;
     fn respond(data: T, view: impl FnOnce(T) -> Task<Html>) -> Task<Self::Body>;
@@ -236,12 +247,14 @@ pub trait Format<T> {
 pub struct Page;
 pub struct Json;
 impl<T> Format<T> for Page {
+    #[total]
     fn json() -> bool { false }
     type Body = Html;
     fn respond(data: T, view: impl FnOnce(T) -> Task<Html>) -> Task<Html> { view(data) }
     fn send(code: u32, body: Html, layout: impl FnOnce(Html) -> Html) { reply(code, "html", layout(body).0); }
 }
 impl<T: Encode> Format<T> for Json {
+    #[total]
     fn json() -> bool { true }
     type Body = T;
     fn respond(data: T, _view: impl FnOnce(T) -> Task<Html>) -> Task<T> { Ok(data) }

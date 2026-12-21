@@ -2,7 +2,8 @@
 use std::marker::Unconditional;
 use crate::rwf::*;
 use crate::generated::*;
-use crate::components::social::{favorite, tags};
+use crate::components::social::{favorite, favorite_action, tags};
+use crate::components::profile::Tab;
 
 fn page_link(link: &(impl Fn(PageNumber) -> (Url, Url) + Unconditional), page: i32, label: &str) -> Html {
     let Ok(number) = PageNumber::new(page) else { return html! {}; };
@@ -47,14 +48,24 @@ fn page_offset(page: &PageNumber) -> i32 {
 
 #[derive(Drop)]
 pub enum Source {
-    Home(Option<String>, bool),
-    Profile(Username, bool),
+    Global(Option<String>),
+    Following(UserId, Option<String>),
+    Profile(Username, Tab),
+}
+
+#[total]
+pub fn home(viewer: &Option<UserId>, filter: Option<FeedFilter>, tag: Option<String>) -> Source {
+    match (viewer, filter) {
+        (Some(id), Some(_)) => Source::Following(id.clone(), tag),
+        _ => Source::Global(tag),
+    }
 }
 
 pub async fn feed(user_id: Option<UserId>, source: Source, page: Option<PageNumber>) -> Task<Html> {
-    let (author, favorites, tag, following) = match source {
-        Source::Home(tag, following) => (None, false, tag, following),
-        Source::Profile(name, favorites) => (Some(name), favorites, None, false),
+    let (author, favorites, tag, following, user_id) = match source {
+        Source::Global(tag) => (None, false, tag, false, user_id),
+        Source::Following(id, tag) => (None, false, tag, true, Some(id)),
+        Source::Profile(name, tab) => (Some(name), matches!(tab, Tab::Favorites), None, false, user_id),
     };
     let tag = tag.unwrap_or_default();
     let offset = match &page { Some(n) => page_offset(n), None => 0 };
@@ -122,8 +133,7 @@ pub async fn feed(user_id: Option<UserId>, source: Source, page: Option<PageNumb
                   <Favorite
                     slug={&a.slug}
                     count={a.total}
-                    mine={a.favorited}
-                    signed={user_id.is_some()}
+                    action={favorite_action(user_id.is_some(), a.favorited)}
                   />
                 </header>
                 <section>

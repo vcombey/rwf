@@ -156,18 +156,23 @@ impl<'a> Parser<'a> {
 }
 
 impl Value {
+    #[total]
     pub fn object(&self) -> Parse<&Object> {
         if let Value::Map(fields) = self { Ok(fields) } else { Err(INVALID) }
     }
+    #[total]
     pub fn text(&self) -> Parse<&str> {
         if let Value::Text(s) = self { Ok(s) } else { Err(INVALID) }
     }
+    #[total]
     pub fn get(&self, name: &str) -> Option<&Value> {
         self.object().ok()?.get(name)
     }
+    #[total]
     pub fn list(&self) -> Parse<&Vec<Value>> {
         if let Value::List(items) = self { Ok(items) } else { Err(INVALID) }
     }
+    #[total]
     pub fn integer(&self) -> Parse<i64> {
         if let Value::Number(raw) = self { raw.parse().map_err(|_| INVALID) } else { Err(INVALID) }
     }
@@ -270,6 +275,7 @@ impl<T: Encode> Encode for BTreeMap<String,T> {
 pub struct Decimal(String);
 impl Decimal {
     pub fn new(text: &str) -> Parse<Self> { Self::decode(&parse(text)?) }
+    #[total]
     pub fn as_str(&self) -> &str { &self.0 }
 }
 impl Decode for Decimal {
@@ -288,6 +294,7 @@ impl Clone for Decimal { fn clone(&self) -> Self { Self(self.0.clone()) } }
 pub struct JsonValue(String);
 impl JsonValue {
     pub fn new(text:&str) -> Parse<Self> { Self::decode(&parse(text)?) }
+    #[total]
     pub fn as_str(&self) -> &str { &self.0 }
 }
 impl Decode for JsonValue {

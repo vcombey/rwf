@@ -12,6 +12,7 @@ pub async fn validate(_ctx: &Context, field: UpdateArticleField, value: &mut Str
     })
 }
 
+#[total]
 pub fn issue(field: UpdateArticleField, code: &str) -> Option<Message> {
     if !matches!(code, "too_short" | "invalid_value") { return None; }
     match field {

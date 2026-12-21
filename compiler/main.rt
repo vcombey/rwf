@@ -112,7 +112,7 @@ fn main() {
         index += 1;
     }
     code.push_str(
-        "pub fn statement(key:&str)->Option<(&'static str,&'static str,crate::postgres::Cardinality)> { match key {\n",
+        "#[total] pub fn statement(key:&str)->Option<(&'static str,&'static str,crate::postgres::Cardinality)> { match key {\n",
     );
     for (k, v) in &statements {
         code.push_str(&format!("\"{k}\" => Some({v}),\n"));
