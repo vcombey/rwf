@@ -48,25 +48,30 @@ fn page_offset(page: &PageNumber) -> i32 {
 }
 
 #[derive(Drop)]
-pub enum Source {
-    Global(Option<String>),
-    Following(UserId, Option<String>),
-    Profile(Username, Tab),
+pub enum HomeFeed {
+    Global(Option<UserId>),
+    Following(UserId),
 }
 
 #[total]
-pub fn home(viewer: &Option<UserId>, filter: Option<FeedFilter>, tag: Option<String>) -> Source {
+pub fn home(viewer: Option<UserId>, filter: Option<FeedFilter>) -> HomeFeed {
     match (viewer, filter) {
-        (Some(id), Some(_)) => Source::Following(id.clone(), tag),
-        _ => Source::Global(tag),
+        (Some(id), Some(_)) => HomeFeed::Following(id),
+        (user, _) => HomeFeed::Global(user),
     }
 }
 
-pub async fn feed(user_id: Option<UserId>, source: Source, page: Option<PageNumber>) -> Task<Html> {
+#[derive(Drop)]
+pub enum Source {
+    Home(HomeFeed, Option<String>),
+    Profile(Option<UserId>, Username, Tab),
+}
+
+pub async fn feed(source: Source, page: Option<PageNumber>) -> Task<Html> {
     let (author, favorites, tag, following, user_id) = match source {
-        Source::Global(tag) => (None, false, tag, false, user_id),
-        Source::Following(id, tag) => (None, false, tag, true, Some(id)),
-        Source::Profile(name, tab) => (Some(name), matches!(tab, Tab::Favorites), None, false, user_id),
+        Source::Home(HomeFeed::Global(viewer), tag) => (None, false, tag, false, viewer),
+        Source::Home(HomeFeed::Following(id), tag) => (None, false, tag, true, Some(id)),
+        Source::Profile(viewer, name, tab) => (Some(name), matches!(tab, Tab::Favorites), None, false, viewer),
     };
     let tag = tag.unwrap_or_default();
     let offset = match &page { Some(n) => page_offset(n), None => 0 };

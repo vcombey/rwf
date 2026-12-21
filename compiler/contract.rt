@@ -73,19 +73,15 @@ impl Value {
             }
         }
     }
-    #[total]
     pub fn at(&self, k: &str) -> &Value {
         self.get(k).unwrap_or(&Value::Null)
     }
-    #[total]
     pub fn s(&self, k: &str) -> &str {
         self.at(k).text().unwrap_or("")
     }
-    #[total]
     pub fn yes(&self, k: &str) -> bool {
         matches!(self.get(k), Some(Value::Bool(true)))
     }
-    #[total]
     pub fn has(&self, k: &str) -> bool {
         self.get(k).is_some()
     }

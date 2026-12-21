@@ -10,6 +10,6 @@ pub async fn action(ctx: Context, username: Username, page: Option<PageNumber>, 
     ").await?;
     crate::refresh::profile(&None, &profile.id, favorites.unwrap_or(false));
     let tab = if favorites.unwrap_or(false) { Tab::Favorites } else { Tab::Published };
-    let posts = feed(ctx.user, Source::Profile(username, tab), page).await?;
+    let posts = feed(Source::Profile(ctx.user, username, tab), page).await?;
     Ok(ProfileFeedResponse::Status200(posts))
 }

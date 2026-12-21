@@ -164,7 +164,6 @@ impl Value {
     pub fn text(&self) -> Parse<&str> {
         if let Value::Text(s) = self { Ok(s) } else { Err(INVALID) }
     }
-    #[total]
     pub fn get(&self, name: &str) -> Option<&Value> {
         self.object().ok()?.get(name)
     }

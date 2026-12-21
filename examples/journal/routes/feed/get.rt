@@ -4,9 +4,8 @@ use crate::components::feed::{feed, home, Source};
 use crate::generated::*;
 
 pub async fn action(ctx: Visitor, tag: Option<String>, filter: Option<FeedFilter>, page: Option<PageNumber>) -> Action<FeedResponse> {
-    let source = home(&ctx.user, filter, tag.clone());
-    let following = matches!(&source, Source::Following(..));
-    crate::refresh::home(&ctx.user, following, &tag, false);
-    let posts = feed(ctx.user, source, page).await?;
+    let selection = home(ctx.user, filter);
+    crate::refresh::home(&selection, &tag, false);
+    let posts = feed(Source::Home(selection, tag), page).await?;
     Ok(FeedResponse::Status200(posts))
 }
