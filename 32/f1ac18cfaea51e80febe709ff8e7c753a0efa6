@@ -1,0 +1,65 @@
+compiler/contract.rt
+  s_739b895c1f34bf::t_90076b980cb8de 76,80,84,88,101,606,726,774-782,830-879,881-883,889,906,916
+compiler/main.rt
+  s_739b895c1f34bf::t_a03853ba948475 115
+compiler/messages.rt
+  s_739b895c1f34bf::t_f80c2eb8c7d0aa 107
+compiler/routes.rt
+  s_739b895c1f34bf::t_2b84272c73a60b 451,453-456,467,523,759,767-768,775,778,781,836
+examples/journal/components/feed.rt
+  s_739b895c1f34bf::t_6a2db56dcbcf6a 5-6,51-61,65-68,136
+examples/journal/components/profile.rt
+  s_739b895c1f34bf::t_37c90f2106b9a6 4,25,39
+examples/journal/components/social.rt
+  s_739b895c1f34bf::t_3e83d9ffb823df 25-44,46-63,65-81,86-102,104-112,114-131,133-150
+examples/journal/model/account.rt
+  s_739b895c1f34bf::t_06b5eb45afab39 24,31-43,46-52
+examples/journal/model/draft.rt
+  s_739b895c1f34bf::t_11d5fb8bf177da 4
+examples/journal/routes/article/_slug/comments/post.rt
+  s_739b895c1f34bf::t_3079ca3c3575f8 9
+examples/journal/routes/article/_slug/get.rt
+  s_739b895c1f34bf::t_ac54e9a142de03 4,152,154
+examples/journal/routes/articles/post.rt
+  s_739b895c1f34bf::t_562961ba90007d 15
+examples/journal/routes/editor/_slug/post.rt
+  s_739b895c1f34bf::t_cb4dfc0f35f534 15
+examples/journal/routes/feed/get.rt
+  s_739b895c1f34bf::t_2b5067ee4417ff 3,7-8,10
+examples/journal/routes/get.rt
+  s_739b895c1f34bf::t_113022686b9aeb 3,8-9,47
+examples/journal/routes/login/post.rt
+  s_739b895c1f34bf::t_efa795f0885d53 5
+examples/journal/routes/profile/_username/feed/get.rt
+  s_739b895c1f34bf::t_c53c364dfcc565 5,12-13
+examples/journal/routes/register/post.rt
+  s_739b895c1f34bf::t_4d5db925e3847e 13,23,28-35,48-49
+examples/journal/routes/settings/post.rt
+  s_739b895c1f34bf::t_2b2b8459b8d975 15,25-32,56-57
+examples/journal/specs/policy.rt
+  s_739b895c1f34bf::t_26fb077f8c5919 1-2
+native/postgres.rt
+  s_739b895c1f34bf::t_59b28cf4f15993 377-387,401-402
+src/bindings.rt
+  s_739b895c1f34bf::t_f25728c862c29b 9,11,28
+src/json.rt
+  s_739b895c1f34bf::t_5278c5a89b6499 159,163,167,171,175,278,297
+src/rwf.rt
+  s_739b895c1f34bf::t_9cb553e00e9954 21,23,25,98,181,186,192,194,199,204,208,241,250,257
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "32f1ac18cfaea51e80febe709ff8e7c753a0efa6",
+  "prompts": {},
+  "sessions": {
+    "s_739b895c1f34bf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29a4e-1f27-71e2-b85d-55d4df64688f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    }
+  }
+}
