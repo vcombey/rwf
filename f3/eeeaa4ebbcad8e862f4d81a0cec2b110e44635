@@ -1,0 +1,52 @@
+DESIGN.md
+  h_cd624aa1b247f2 31,33
+compiler/contract.rt
+  h_cd624aa1b247f2 556,559-565,606,609-617,737-741,781-793,795,841-915,921-927,929-959,963-1005,1010-1016,1021-1428,1436,1438-1441,1453-1598,1618-1745,1747-1754,1763-1767,1769-1772,1781-1782,1792-1818
+examples/journal/components/feed.rt
+  h_cd624aa1b247f2 31-36,38,40
+native/proofs/Invariants.antt
+  h_cd624aa1b247f2 1-93
+native/proofs/Lib.antt
+  h_cd624aa1b247f2 1-57
+native/rules.rt
+  h_cd624aa1b247f2 2-6,44-469
+native/specs/Lib.antt
+  h_cd624aa1b247f2 1-54
+src/bindings.rt
+  h_cd624aa1b247f2 76-177
+src/json.rt
+  h_cd624aa1b247f2 290-293,329-450
+src/pattern.rt
+  h_cd624aa1b247f2 3-7,9,11-12,14-28,33,35,37-40,44-45,49-58,62-90,92-94,97-108,111,114,117-130,132-138,140-201,203,206-225,227,231-238,242-246,249-258,260,263,267-600
+src/rows.rt
+  h_cd624aa1b247f2 36-42
+src/schema.rt
+  h_cd624aa1b247f2 4,8-13,31,33,35,37-38,40,42-43,47-49,61-70,75,82-84,86,89-101,104-108,110-112,114,116-117,120,122,124,129,131,133-134,151-154,164-172,175,177-178,183-190,196,202-210,214-215,218-221
+src/wire.rt
+  h_cd624aa1b247f2 24
+tests/openapi.sh
+  h_cd624aa1b247f2 26-31,37,92-97,177-195
+tests/openapi/README.md
+  h_cd624aa1b247f2 43-44
+tests/openapi/refinements.jq
+  h_cd624aa1b247f2 1-64
+tests/openapi/refinements.rt
+  h_cd624aa1b247f2 1-71,75-77,82,84,87,90-105,107-174,177-224,232-320,323-398
+tests/openapi/requests/routes/amounts/post.rt
+  h_cd624aa1b247f2 5
+tests/pagination.sh
+  h_cd624aa1b247f2 2-3,12-14,22,50-83
+tools/stage.sh
+  h_cd624aa1b247f2 51,53-55,61,84,92,96
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f3eeeaa4ebbcad8e862f4d81a0cec2b110e44635",
+  "prompts": {},
+  "humans": {
+    "h_cd624aa1b247f2": {
+      "author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    }
+  }
+}
