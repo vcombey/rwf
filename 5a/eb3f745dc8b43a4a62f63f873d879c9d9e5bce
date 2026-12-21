@@ -1,0 +1,43 @@
+DESIGN.md
+  s_739b895c1f34bf::t_11e0bfbae47ddd 10,24,27-34
+README.md
+  s_739b895c1f34bf::t_597aee32ddd95c 30
+compiler/contract.rt
+  s_739b895c1f34bf::t_709d4412d45264 771-773,775-779,862,873,886-888
+examples/journal/README.md
+  s_739b895c1f34bf::t_fdadba40e27ee7 37-39,45
+examples/verified-delete/database.rt
+  s_739b895c1f34bf::t_962f48ab29a92c 3
+examples/verified-delete/src/policy.rt
+  s_739b895c1f34bf::t_897bbf2c1683be 1-2
+examples/verified-delete/test.sh
+  s_739b895c1f34bf::t_a4a598d21477b4 8-12,75
+site/guide.json
+  s_739b895c1f34bf::t_b75d68350ffc17 403-404,764-765,828-843
+tests/compile.sh
+  s_739b895c1f34bf::t_0c6a24b354a7f7 19,22,25-26,28
+tests/negative.sh
+  s_739b895c1f34bf::t_a9e740624fe0f1 20-21
+tests/openapi.sh
+  s_739b895c1f34bf::t_8e562b4d3fd249 39
+tests/openapi/refinements.rt
+  s_739b895c1f34bf::t_32a605e5630a43 18-20
+tests/pagination.sh
+  s_739b895c1f34bf::t_e8e164cf4614e4 2,25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5aeb3f745dc8b43a4a62f63f873d879c9d9e5bce",
+  "prompts": {},
+  "sessions": {
+    "s_739b895c1f34bf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29a4e-1f27-71e2-b85d-55d4df64688f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    }
+  }
+}
