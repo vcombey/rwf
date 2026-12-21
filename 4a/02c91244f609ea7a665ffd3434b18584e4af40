@@ -1,0 +1,19 @@
+benchmarks/compilation/measure.py
+  s_c387083e8c827d::t_1d1e37216b187d 21,102,109,122,138-156,160-163,191,210-211,336-339
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4a02c91244f609ea7a665ffd3434b18584e4af40",
+  "prompts": {},
+  "sessions": {
+    "s_c387083e8c827d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29a55-a0ec-7db1-a32f-9f08c2d24f08",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    }
+  }
+}
