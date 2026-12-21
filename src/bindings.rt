@@ -4,25 +4,34 @@
 // bindings, statement signatures and JSON codecs from those declarations.
 macro_rules! domain {
     ($name:ident, $base:ty, $spec:literal) => {
-        pub struct $name($base);
+        pub struct $name { value: $base }
+        impl $name {
+            fn from_validated(value: $base) -> $crate::json::Parse<Self> { Ok(Self { value }) }
+            pub fn into_inner(self) -> $base { self.value }
+        }
+        domain_impl!($name, $base, $spec);
+    }
+}
+
+macro_rules! domain_impl {
+    ($name:ident, $base:ty, $spec:literal) => {
         impl $name {
             pub fn new(value: $base) -> $crate::json::Parse<Self> {
                 let raw = $crate::json::parse(&value.encode())?;
                 $crate::schema::validate(&$crate::json::parse($spec)?, &raw)?;
-                Ok(Self(value))
+                Self::from_validated(value)
             }
-            pub fn into_inner(self) -> $base { self.0 }
         }
         impl Clone for $name {
-            fn clone(&self) -> Self { Self(self.0.clone()) }
+            fn clone(&self) -> Self { Self { value: self.value.clone() } }
         }
         impl $crate::rwf::Encode for $name {
-            fn encode(&self) -> String { self.0.encode() }
+            fn encode(&self) -> String { self.value.encode() }
         }
         impl $crate::json::Decode for $name {
             fn decode(value: &$crate::json::Value) -> $crate::json::Parse<Self> {
                 $crate::schema::validate(&$crate::json::parse($spec)?, value)?;
-                Ok(Self($crate::json::Decode::decode(value)?))
+                Self::from_validated($crate::json::Decode::decode(value)?)
             }
         }
         impl $crate::rows::Column for $name {
@@ -31,14 +40,14 @@ macro_rules! domain {
             }
         }
         impl $crate::wire::Parameter for $name {
-            fn parameter(&self) -> Option<String> { Some(self.0.to_string()) }
+            fn parameter(&self) -> Option<String> { Some(self.value.to_string()) }
         }
         impl $crate::rwf::Bind<$base> for $name {}
         impl $crate::rwf::Bind<$base> for Option<$name> {}
         impl $crate::rwf::Bind<Vec<$base>> for Vec<$name> {}
         impl std::ops::Deref for $name {
             type Target = $base;
-            fn deref(&self) -> &$base { &self.0 }
+            fn deref(&self) -> &$base { &self.value }
         }
     }
 }

@@ -21,10 +21,26 @@ Open http://127.0.0.1:8000 and sign in with the public fixture `camille@example.
 
 [OpenAPI](openapi.yaml) describes the HTTP surface. Explore the [article page](routes/article/_slug/get.rt), [comment action](routes/article/_slug/comments/post.rt) and [MCP tool selection](mcp.rt). The stylesheet in `static/` is precompiled.
 
+## What Rattle checks in the feed
+
+Journal's routes, components and models use `#![dialect(Rattle)]`. The RWF host and generator retain their Rust dialect. The [feed](components/feed.rt) uses a zero-based page number and ten articles per page.
+
+```rattle
+#[total]
+fn page_offset(page: &PageNumber) -> i32 {
+    page.value() * 10
+}
+```
+
+[OpenAPI](openapi.yaml) bounds `PageNumber` from 0 to 99,999. The generator emits ghost fields for those bounds and postconditions on `value()` and `into_inner()`. The constructor and decoder check the input before building the value. The proof can then use the bounds without parsing the schema again. The largest offset is 999,990.
+
+The same mechanism carries the minimum of 1 from `CommentId` to the database type `ArticleCommentId`. It covers representable integer literals in `minimum` and `maximum` on named integer domains. String lengths, patterns and other schema rules still use runtime validation.
+
 ## Tests
 
 Run from the repository root. These tests write to the database. Use fresh disposable databases for independent runs.
 
+- `bash tests/pagination.sh --prepare "$tmp"` followed by `bash tests/pagination.sh "$tmp"` verifies Journal and checks that raising only the maximum to 214,748,365 breaks the offset proof. Use an empty temporary directory with an absolute path, a prepared Rattle workspace and a local database with the Journal schema.
 - `bash tests/policies.sh` verifies the [three decision functions](specs/policy.rt) against their [specification](specs/Lib.antt) and rejects a change to each law. See the [proofs](proofs/Lib.antt). This check needs the Rattle workspace only.
 - `bash tests/native.sh` checks generation, HTTP responses, notifications, JSON and the starter offline. Its fast test binaries skip proofs and never serve requests.
 - `./rwf generate --app examples/journal --out ../modules` followed by `bash tests/negative.sh ../modules` exercises invalid programs and URL encoding.

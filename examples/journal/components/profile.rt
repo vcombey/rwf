@@ -1,9 +1,10 @@
-#![dialect(Rust)]
+#![dialect(Rattle)]
 use crate::rwf::*;
 use crate::generated::*;
 use crate::components::social::follow;
 use crate::components::feed::{feed, Source};
 
+#[derive(Drop)]
 pub enum Tab { Published, Favorites }
 
 pub async fn profile(ctx: Context, username: Username, page: Option<PageNumber>, tab: Tab) -> Task<Html> {

@@ -29,7 +29,7 @@ reject '.components.securitySchemes.Session.name="wrong_cookie"' 'invalid sessio
 reject '.components.schemas.Missing={"$ref":"#/components/schemas/Absent"}' 'unresolved JSON pointer'
 reject '.components.schemas.Loop={"$ref":"#/components/schemas/Loop"}' 'cyclic OpenAPI reference'
 reject '.components.schemas.Pattern={type:"string",pattern:"(?=unsupported)"}' 'unsupported pattern'
-reject '.["routes/article/_slug/get.rt"] |= sub("a[.]title AS";"a.missing_column AS")' 'routes/article/_slug/get.rt:15:13: sql!' source.json
+reject '.["routes/article/_slug/get.rt"] |= sub("a[.]title AS";"a.missing_column AS")' 'routes/article/_slug/get.rt:16:13: sql!' source.json
 reject '.["routes/articles/post.rt"] |= sub("RETURNING slug";"RETURNING title AS slug")' 'wrong origin' source.json
 reject '.articles.author="missing_id"' 'refresh.json: unknown column articles.missing_id' refresh.input.json
 reject '.locales.fr.too_short |= sub("minimum";"other")' 'too_short: inconsistent arguments' messages.input.json
@@ -39,6 +39,11 @@ reject '.paths["/"].get.operationId="Feed"' 'generated response collision betwee
 reject '.["routes/loading.rt"] |= sub("pub fn loading";"pub async fn loading")' 'routes/loading.rt: expected pub fn loading' source.json
 reject '.["routes/article/loading.rt"] |= sub("locale: &str";"locale: String")' 'routes/article/loading.rt: expected pub fn loading' source.json
 echo 'PASS native OpenAPI, loading views and TypedSQL rejections'
+cp source.json original
+jq 'del(.["routes/healthz/get.rt"])' original >source.json
+"$generator" --sync
+jq -e '.["routes/healthz/get.rt"] | startswith("#![dialect(Rattle)]")' missing.json >/dev/null
+mv original source.json
 "$generator"
 bash "$root/tools/assets.sh" "$PWD/static" "$journal"
 grep -q 'pub type SessionUser = UserId;' generated.rt
