@@ -1,6 +1,9 @@
 import { marked } from './marked.mjs';
 import DOMPurify from './purify.mjs';
 
+// Back and forward bypass hx-sync. Cancel the outstanding page link first.
+window.addEventListener('popstate', () => window.htmx.trigger(document.body, 'htmx:abort'), true);
+
 function renderMarkdown() {
   for (const article of document.querySelectorAll('[data-markdown="true"].whitespace-pre-wrap')) {
     const markdown = marked.parse(article.textContent);

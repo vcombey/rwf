@@ -2,7 +2,7 @@
 
 // Preserve byte offsets into the original module. Never discover an action or
 // SQL invocation inside a comment, a quoted literal or a macro definition.
-pub struct Token { pub start: usize, pub end: usize, pub text: String, pub component: bool }
+pub struct Token { pub start: usize, pub end: usize, pub text: String, pub component: bool, pub opening: bool }
 
 fn quoted(src: &str, i: usize, delimiter: u8) -> usize {
     let mut j = i + 1;
@@ -38,6 +38,7 @@ pub fn tokens(src: &str) -> Vec<Token> {
     while i < b.len() {
         let start = i;
         let mut component = false;
+        let mut opening = false;
         if mode == 'm' {
             let next = src[i..].trim_start();
             let first = src.len()-next.len();
@@ -56,12 +57,13 @@ pub fn tokens(src: &str) -> Vec<Token> {
                     // two inline siblings on the same line is significant.
                     if n > 0 || (!src[start..i].contains('\n') && !next.starts_with('}')
                         && start > 0 && b[start-1] != b'{') {
-                        out.push(Token { start, end:i, text:TEXT.to_string(), component:false });
+                        out.push(Token { start, end:i, text:TEXT.to_string(), component:false, opening:false });
                     }
                     continue;
                 }
                 if b[i] == b'<' {
                     component = src[i+1..].trim_start_matches('/').as_bytes().first().map(|c| c.is_ascii_uppercase()).unwrap_or(false);
+                    opening = !component && !src[i+1..].starts_with('/');
                     mode = 't';
                 }
             }
@@ -108,7 +110,7 @@ pub fn tokens(src: &str) -> Vec<Token> {
         } else if word == "}" {
             mode = parents.pop().unwrap_or('r');
         } else if mode == 't' && word == ">" { mode = 'm'; }
-        out.push(Token { start, end:i, text:word.to_string(), component });
+        out.push(Token { start, end:i, text:word.to_string(), component, opening });
     }
     out
 }

@@ -334,10 +334,10 @@ fn url_type(t: &str) -> String {
         _ => format!("$crate::generated::{t}"),
     }
 }
-fn url(c: &Contract, r: &Route, qualified:bool) -> String {
+fn url(c: &Contract, r: &Route, kind:&str, plain:&str) -> String {
     let mut pattern = r.path.clone();
     let mut template = pattern.clone();
-    if qualified {pattern=format!("{} {pattern}",r.method);}
+    pattern=format!("{} {pattern}",r.method);
     let mut args = String::new();
     let mut fields = String::new();
     let mut defaults = String::new();
@@ -390,6 +390,9 @@ fn url(c: &Contract, r: &Route, qualified:bool) -> String {
         }
     }
     let mut rules = String::new();
+    if !required && !fields.is_empty() && kind != plain {
+        rules.push_str(&format!("({pattern})=>{{{{$crate::rwf::RouteUrl::<{plain}>::from_route(format!({template:?}{args}),Vec::new())}}}};\n"));
+    }
     let mut init = String::new();
     if !fields.is_empty() {
         let entries = if required {
@@ -405,7 +408,7 @@ fn url(c: &Contract, r: &Route, qualified:bool) -> String {
         };
         init = format!("#[derive(Drop)] struct Query{{{fields}}} let q=Query{{{entries} ..Query{{{defaults}}}}};");
     }
-    format!("{rules}({pattern})=>{{{{let path=format!({template:?}{args});let mut params=Vec::new();{init}{pushes}$crate::rwf::Url::from_route(path,params)}}}};\n")
+    format!("{rules}({pattern})=>{{{{let path=format!({template:?}{args});let mut params=Vec::new();{init}{pushes}$crate::rwf::RouteUrl::<{kind}>::from_route(path,params)}}}};\n")
 }
 
 fn header_field(wire:&str) -> String {
@@ -617,6 +620,7 @@ pub fn emit(
         out.push_str("pub fn login_url()->Option<Url>{None}\n");
     }
     let mut urls = Strings::new();
+    let mut kinds = Strings::new();
     let mut arms = String::new();
     let mut registry = String::new();
     let mut views = Strings::new();
@@ -645,14 +649,16 @@ pub fn emit(
         let access = &r.access;
         let credentials=&r.credentials;
         let session = r.session;
-        // The shorthand selects GET when available. Other methods may
-        // declare unrelated query arguments on the very same path.
+        let siblings:Vec<_> = routes.iter().filter(|other| other.path==*path).collect();
+        let same:Vec<_> = siblings.iter().copied().filter(|other| links::same_arguments(r,other,true)).collect();
+        let bare:Vec<_> = siblings.iter().copied().filter(|other| links::same_arguments(r,other,false)
+            && !other.params.iter().any(|p|p.kind=="query" && p.required)).collect();
+        let plain=links::marker(c,&bare,&mut kinds);
+        let kind=if r.params.iter().any(|p|p.kind=="query") {links::marker(c,&same,&mut kinds)} else {plain.clone()};
         if method=="GET" || !urls.contains_key(path) {
-            urls.insert(path.clone(),url(c,r,false));
+            urls.insert(path.clone(),links::shorthand(r,&siblings));
         }
-        if routes.iter().any(|other| other.path==*path && other.method!=*method) {
-            urls.insert(format!("{method} {path}"),url(c,r,true));
-        }
+        urls.insert(format!("{method} {path}"),url(c,r,&kind,&plain));
         let mut reads = String::new();
         let mut params = String::new();
         let mut header_fields = String::new();
@@ -848,6 +854,11 @@ pub fn emit(
     out.push_str("pub async fn dispatch(input:crate::channel::Incoming){let name=&input.name;let Ok(user)=<Option<SessionUser> as crate::rows::Column>::column(input.user.clone()) else {return;};let fragment=input.fragment;let json=input.json;let ctx=Context{user,locale:input.locale.clone()};let locale=ctx.locale.clone();let signed=ctx.user.is_some();match name.as_str(){");
     out.push_str(&arms);
     out.push_str("_=>reply(404,\"error\",String::new())}}\n");
+    out.push_str("pub mod destinations {\n");
+    for (name,traits) in kinds {
+        out.push_str(&format!("pub struct {name};\n{traits}"));
+    }
+    out.push_str("}\n");
     let mut result = String::from("macro_rules! url {\n");
     for (_, v) in urls {
         result.push_str(&v);

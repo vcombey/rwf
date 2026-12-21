@@ -38,7 +38,11 @@ pub async fn action(ctx: Visitor, tag: Option<String>, filter: Option<FeedFilter
       </header>
       <div class="grid items-start gap-6 md:grid-cols-[minmax(0,1fr)_12rem]">
         <section>
-          <nav class="flex flex-wrap items-center gap-2" aria-label="Article feeds">
+          <nav
+            hx-sync="body:replace"
+            class="flex flex-wrap items-center gap-2"
+            aria-label="Article feeds"
+          >
             <ui-button><a data-slot="button" href={url!(/)}>{"Global feed"}</a></ui-button>
             {subscriptions}
             <strong class="empty:hidden">{active}</strong>

@@ -56,6 +56,22 @@ fn preview(title: &str, author: &str) -> Html {
 
 Inside an element, `{expr}` escapes text and inserts an `Html` fragment directly. Plain text and explicit strings can share a line, as in `<p>Hello,{" "}{name}!</p>`. Use explicit strings for literal braces or a less-than sign. When migrating older views, replace `@{page}` with `{page}`. Ordinary function calls such as `{tags(items)}` still work. See the [component design](docs/adr/0001-view-component-calls.md) for examples.
 
+### Typed HTML and HTMX destinations
+
+Write the HTTP method once, on the element that sends the request. Given Journal's routes, a link and a form can share the same destination.
+
+```rust
+let login = url!(/login);
+html! {
+    <a href={login.clone()}>Sign in</a>
+    <form method="post" action={login}><input name="email" /></form>
+}
+```
+
+A button with `hx-delete={url!(/login)}` fails to compile. RWF checks the operation's path and query arguments and requires an HTML response or redirect for a default swap. Use `hx-swap="none"` for a mutation that returns 204. Keep `method` and `action` on forms to retain validation and native submission.
+
+A reusable component can accept `action: RouteUrl<R>` with `R: Supports<method::POST>` for form submission or `R: Fragment<method::POST>` for an HTML selection. Use `.page()` when passing a multi-method destination to an API expecting a page-only `Url`. The generator checks simple ID selectors against declarations in application sources. Test dynamic selectors, conditional content and the resulting DOM in a browser. See [the comparison and tests in French](docs/htmx-typing.md).
+
 ## Start a project
 
 ```sh
@@ -110,6 +126,8 @@ A `layout.rt` wraps pages in its directory and subdirectories. Put the child whe
 On a boosted page link, RWF uses `HX-Current-URL` to skip shared layouts on the server and `HX-Retarget` to update the deepest shared layout's child. For example, a layout in `routes/profile/_username/` persists across Alice's tabs and reruns when opening Bob's profile. Query parameters do not change layout identity. Opening a URL directly or signing in loads the full document.
 
 An explicit `hx-get` or a boosted link targeting a local element receives the action's HTML without route layouts. If a local update uses `hx-push-url`, keep the new URL consistent with the layouts on screen. See the [navigation decision](docs/adr/0004-shared-layout-navigation.md).
+
+The starter and Journal put `hx-sync="body:replace"` on navigation links or their navigation menu. A second click cancels the previous request. Back and forward cancel it with `htmx:abort`. Keep forms and independent previews outside that group. Use `hx-push-url="false"` for a boosted preview that should leave the address bar unchanged.
 
 ## Async execution
 
