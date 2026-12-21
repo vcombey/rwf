@@ -1,4 +1,4 @@
-import {layoutKeys, updateElement} from './rwf-layout.mjs';
+import {sharedOutlet} from './rwf-layout.mjs';
 import morphdom from './morphdom.mjs';
 
 const textInputTypes = new Set(['text', 'search', 'email', 'tel', 'url', 'password']);
@@ -157,29 +157,17 @@ function swapValidationForm(detail) {
   window.htmx.process(form);
 }
 
-// Let HTMX handle history, titles, focus and events. Only change the body swap.
-function installLayouts() {
-  const root = document.documentElement;
-  if (!root.hasAttribute('data-rwf-root') || !window.htmx) return;
-  root.setAttribute('hx-ext', [root.getAttribute('hx-ext') || root.dataset.hxExt, 'rwf-layout'].filter(Boolean).join(','));
-  window.htmx.defineExtension('rwf-layout', {
-    handleSwap(style, target, fragment) {
-      if (style !== 'rwf-layout' || target !== document.body) return false;
-      const body = document.createElement('body');
-      body.append(fragment);
-      // Page markers own a subscription bound to the outgoing URL.
-      for (const node of target.querySelectorAll('[data-rwf-page], meta[name="rwf-auto-refresh"]')) node.remove();
-      morphdom(target, body, {
-        childrenOnly: true,
-        getNodeKey: layoutKeys(target, body),
-        onBeforeElUpdated: updateElement,
-      });
-      return [target];
-    },
-  });
-}
-if (window.htmx) installLayouts();
-else document.addEventListener('DOMContentLoaded', installLayouts, {once: true});
+// A stale URL (for example after hx-push-url) can identify a layout that
+// is no longer mounted. Recover by loading the destination as a document.
+document.addEventListener('htmx:beforeOnLoad', event => {
+  const {xhr, requestConfig} = event.detail;
+  const selector = xhr.getResponseHeader('HX-Retarget');
+  if (requestConfig.verb === 'get' && selector?.startsWith('[data-rwf-outlet=') &&
+      !document.querySelector(selector)) {
+    event.preventDefault();
+    location.assign(xhr.responseURL);
+  }
+});
 
 const layoutHead = 'link[rel="stylesheet"], meta[name="description"], meta[name="theme-color"]';
 const csrfMeta = 'meta[name="rwf-csrf"]';
@@ -241,7 +229,16 @@ function restoreLayout({detail}) {
     location.replace(detail.xhr?.responseURL || location.href);
     return;
   }
-  if (page.documentElement.hasAttribute('data-rwf-root')) detail.swapSpec.swapStyle = 'rwf-layout';
+  if (detail.item) page.body.innerHTML = detail.item.content;
+  const outlet = sharedOutlet(document.body, page.body);
+  if (outlet) {
+    detail.historyElt = outlet.current;
+    if (detail.item) detail.item.content = outlet.next.innerHTML;
+    else {
+      detail.response = outlet.next.innerHTML;
+      document.title = page.title;
+    }
+  }
   applyPageLayout(page, Boolean(detail.item));
 }
 document.addEventListener('htmx:historyCacheHit', restoreLayout);
@@ -275,6 +272,16 @@ document.addEventListener('htmx:beforeSwap', ({ detail }) => {
   }
   swapValidationForm(detail);
   const { boosted, requestConfig, target, xhr } = detail;
+  if (target?.hasAttribute('data-rwf-outlet') && xhr.getResponseHeader('HX-Retarget')?.startsWith('[data-rwf-outlet=')) {
+    // HTMX strips <head> from partial responses. Apply page metadata after
+    // HTMX has saved the outgoing history entry. Keep root assets in place.
+    const head = detail.serverResponse.match(/^<head>[\s\S]*?<\/head>/)?.[0] || '<head></head>';
+    const layout = target.closest('[data-rwf-head]');
+    const inherited = layout?.dataset.rwfHead || '';
+    const markup = head.replace('</head>', inherited + '</head>');
+    requestConfig.rwfHead = new DOMParser().parseFromString(markup, 'text/html').head;
+    return;
+  }
   if (target !== document.body) return;
   if (boosted && requestConfig.verb === 'get' && detail.isError) {
     const mediaType = responseMediaType(xhr);
@@ -300,8 +307,6 @@ document.addEventListener('htmx:beforeSwap', ({ detail }) => {
     const url = new URL(xhr.responseURL);
     if (detail.pathInfo.anchor) url.hash = detail.pathInfo.anchor;
     location.assign(url);
-  } else if (page.documentElement.hasAttribute('data-rwf-root')) {
-    detail.swapOverride = style ? style.replace(/^innerHTML/, 'rwf-layout') : 'rwf-layout';
   }
 });
 
@@ -329,7 +334,17 @@ document.addEventListener('htmx:afterSwap', ({ detail: { requestConfig } }) => {
 // HTMX saves the outgoing page to history before swapping. Apply the new
 // layout afterwards so its history policy never affects the outgoing page.
 document.addEventListener('htmx:afterSwap', ({detail}) => {
-  if (detail.target === document.body) applyPageLayout(detail.requestConfig?.rwfPage);
+  const head = detail.requestConfig?.rwfHead;
+  if (head) {
+    const title = head.querySelector('title')?.textContent ?? document.querySelector('meta[name="rwf-default-title"]')?.content;
+    if (title !== undefined) document.title = title;
+    for (const selector of ['meta[name="description"]', 'meta[name="theme-color"]', csrfMeta]) {
+      const meta = head.querySelector(selector);
+      if (!meta && selector === csrfMeta) continue;
+      document.head.querySelector(selector)?.remove();
+      if (meta) document.head.append(meta);
+    }
+  } else if (detail.target === document.body) applyPageLayout(detail.requestConfig?.rwfPage);
 }, true);
 
 function mountSwagger() {
@@ -344,6 +359,12 @@ document.addEventListener('htmx:configRequest', ({ detail }) => {
   // HX-Location and live page refreshes issue a GET from body via htmx.ajax.
   if (detail.verb === 'get' && detail.elt === document.body && detail.target === document.body) {
     detail.headers['HX-Boosted'] = 'true';
+  }
+  // HX-Target carries an id, not the effective element. A body with an id
+  // is still a page navigation and a local target without one is a fragment.
+  if (detail.verb === 'get' && detail.headers['HX-Boosted'] === 'true') {
+    if (detail.target === document.body) delete detail.headers['HX-Target'];
+    else if (!detail.target?.id) delete detail.headers['HX-Boosted'];
   }
   if (!['post', 'put', 'patch', 'delete'].includes(detail.verb.toLowerCase())) return;
   let url;

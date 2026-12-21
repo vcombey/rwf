@@ -1,4 +1,4 @@
-import {layoutKeys, updateElement} from './rwf-layout.mjs';
+import {layoutKeys, sharedOutlet, updateElement} from './rwf-layout.mjs';
 import morphdom from './morphdom.mjs';
 
 const scopes = new Map();
@@ -21,7 +21,7 @@ function localUrl(value) {
 }
 
 function patch(scope, html) {
-  const {target, kind} = scope;
+  let {target, kind} = scope;
   let next, getNodeKey;
   if (kind === 'page') {
     const doc = new DOMParser().parseFromString(html, 'text/html');
@@ -31,7 +31,11 @@ function patch(scope, html) {
     }
     document.title = doc.title;
     next = doc.body;
-    if (doc.documentElement.hasAttribute('data-rwf-root')) getNodeKey = layoutKeys(target, next);
+    if (doc.documentElement.hasAttribute('data-rwf-root')) {
+      const outlet = sharedOutlet(target, next);
+      if (outlet) ({current: target, next} = outlet);
+      getNodeKey = layoutKeys(target, next);
+    }
   } else {
     const template = document.createElement('template');
     template.innerHTML = html;
@@ -45,6 +49,7 @@ function patch(scope, html) {
   }
   next.querySelectorAll('script').forEach(node => node.remove());
   morphdom(target, next, {
+    childrenOnly: target !== scope.target,
     getNodeKey,
     onBeforeElUpdated(from, to) {
       // A preserved HTMX fragment owns its contents between refreshes of its parent.

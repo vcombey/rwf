@@ -72,6 +72,27 @@ request PUT /login 405 '' ''
 [[ $(header Allow) == 'GET, HEAD, POST' ]]
 for uri in '/?page=2&page=3' '/?page=%FF' '/?page=1%00' '/?feed=wrong' '/?page=-1'; do get "$uri" 400; done
 for key in HX-Boosted HX-History-Restore-Request; do get / 200 "$hx" "$key: true"; contains '<html'; done
+boosted() { get "$1" 200 "$hx" 'HX-Boosted: true' "HX-Current-URL: $2" "${@:3}"; }
+boosted /register 'https://localhost/login?next=1'
+[[ $(header HX-Retarget) == '[data-rwf-outlet="1"]' ]]
+contains 'data-rwf-outlet="2"'
+contains 'data-rwf-layout="/register|/register"'
+if grep -q '<html' "$tmp/body"; then fail 'shared root rendered'; fi
+boosted /register 'http://localhost/register#form'
+[[ $(header HX-Retarget) == '[data-rwf-outlet="2"]' ]]
+contains 'data-rwf-page=""'
+if grep -q 'data-rwf-layout=' "$tmp/body"; then fail 'shared registration layout rendered'; fi
+for url in 'https://elsewhere.test/register' 'http://localhost/unknown' 'broken'; do
+    boosted /register "$url"
+    contains '<html'
+    [[ -z $(header HX-Retarget) ]]
+done
+boosted /register 'http://localhost/' 'HX-Target: preview'
+[[ -z $(header HX-Retarget) ]]
+contains '<form'
+if grep -Eq '<html|data-rwf-(page|layout|outlet)=' "$tmp/body"; then fail 'fragment rendered layouts'; fi
+boosted /register 'http://localhost/register' 'HX-History-Restore-Request: true'
+contains '<html'
 get /unknown 404 "$json"
 check '.message=="Not found"'
 get /unknown 404
@@ -150,6 +171,9 @@ get "$article" 200 "$json"
 get "$article" 200 'Accept-Language: en;q=0.3, fr-CA;q=0.8'
 contains 'lang="fr"'
 get "$article" 406 'Accept: text/html;q=0, application/json;q=0, */*;q=1'
+boosted "$article" 'http://localhost/'
+contains 'rwf-auto-refresh'
+[[ $(header HX-Retarget) == '[data-rwf-outlet="1"]' ]]
 get "$article" 200 "$hx"
 if grep -q '<html' "$tmp/body"; then fail layout; fi
 api QUERY /articles 200 "{\"authors\":[\"$name\"]}"
@@ -260,4 +284,9 @@ if grep -q incorrect-login-test "$tmp/body"; then fail 'password echoed'; fi
 post /login 303 "email=$name@example.com&password=$password"
 get /settings
 contains hello
+post /logout 200 '' "$hx"
+[[ $(header HX-Redirect) == / && -z $(header HX-Location) ]]
+get /login
+post /login 200 "email=$name@example.com&password=$password" "$hx"
+[[ $(header HX-Redirect) == / && -z $(header HX-Location) ]]
 echo "PASS $count native HTTP requests through the Journal executable"

@@ -1,5 +1,6 @@
 #![dialect(Rust)]
 pub struct Route {
+    pub layouts: &'static [&'static str],
     pub name: &'static str,
     pub method: &'static str,
     pub path: &'static str,
@@ -184,7 +185,39 @@ pub fn language(h: &Map) -> String {
     }
     result
 }
-const HX: &str = "HX-Request, HX-History-Restore-Request, HX-Boosted, HX-Target";
+const HX: &str = "HX-Request, HX-History-Restore-Request, HX-Boosted, HX-Target, HX-Current-URL";
+
+// Count path levels through the deepest common layout (root = 1).
+// The current URL only optimizes rendering. Destination access is checked as usual.
+fn shared_layouts(routes: &[Route], dest: &Route, path: &str, h: &Map) -> Option<usize> {
+    if dest.layouts.first() != Some(&"") { return None; }
+    let url = get(h, "hx-current-url");
+    let rest = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"))?;
+    let (authority, tail) = rest.split_once('/')?;
+    if authority.is_empty() || !authority.eq_ignore_ascii_case(get(h, "host")) { return None; }
+    let current = format!("/{}", tail.split(['?', '#']).next()?);
+    if current.starts_with("//") || current.contains('\\') { return None; }
+    let from = routes.iter().find(|r| r.method == "GET" && matches(&current, r.path))?;
+    if !from.html { return None; }
+    let mut common = 0;
+    let mut parts = path.split('/');
+    for (i, segment) in current.split('/').enumerate() {
+        let value = crate::transport::component(segment, false).ok()?;
+        if i == common {
+            if let Some(other) = parts.next() {
+                if value == crate::transport::component(other, false).ok()? { common += 1; }
+            }
+        }
+    }
+    let mut shared = 0;
+    for (a, b) in from.layouts.iter().zip(dest.layouts.iter()) {
+        let depth = a.split('/').count();
+        if a != b || depth > common { break; }
+        shared = depth;
+    }
+    Some(shared)
+}
+
 // Form feedback and MCP re-enter dispatch. Erase only those two futures,
 // keeping the ordinary HTTP path statically dispatched.
 pub fn nested<'a>(method:&'a str,url:&'a str,h:&'a Map,body:&'a str,fields:&'a Map,expected:&'a str)
@@ -210,9 +243,9 @@ pub async fn dispatch(
     let json = score(accept, "application/json");
     let html = score(accept, "text/html");
     let locale = language(h);
-    let hx = get(h, "hx-request") == "true"
-        && get(h, "hx-history-restore-request") != "true"
-        && !(method == "GET" && get(h, "hx-boosted") == "true" && !h.contains_key("hx-target"));
+    let htmx = get(h, "hx-request") == "true" && get(h, "hx-history-restore-request") != "true";
+    let navigation = htmx && method == "GET" && get(h, "hx-boosted") == "true" && !h.contains_key("hx-target");
+    let hx = htmx && !navigation;
     let media = get(h, "content-type")
         .split(';')
         .next()
@@ -256,6 +289,9 @@ pub async fn dispatch(
         if preview.is_some() && !r.preview_html {
             api = true;
         }
+        let shared = if navigation && r.html && !api {
+            shared_layouts(&routes, r, path, h).unwrap_or(0)
+        } else { 0 };
         let mut res =
             if (preview.is_some() || r.negotiate) && (if api { json.0 } else { html.0 }) == 0 {
                 Response::new(406)
@@ -271,6 +307,7 @@ pub async fn dispatch(
                     preview,
                     api,
                     hx && !api,
+                    shared,
                     fields,
                 ).await
                 .unwrap_or_else(|_| Response::new(500))
@@ -362,6 +399,7 @@ async fn run(
     preview: Option<&str>,
     api: bool,
     hx: bool,
+    shared: usize,
     fields: &Map,
 ) -> postgres::Result<Response> {
     let mutation = !matches!(r.method, "GET" | "QUERY" | "OPTIONS");
@@ -384,6 +422,7 @@ async fn run(
         return Ok(Response::new(415));
     }
     let mut a = Action::new(r.name, &user, hx && r.html, api, locale, h);
+    a.shared = shared;
     a.csrf = csrf.clone();
     a.login = login;
     a.path = path.to_string();
@@ -427,7 +466,7 @@ async fn run(
                 res.header("Set-Cookie", &set);
             }
             if hx {
-                res.header("HX-Location", &target);
+                res.header(if a.kind == "location" { "HX-Location" } else { "HX-Redirect" }, &target);
                 res.status = 200;
             } else {
                 res.header("Location", &target);
@@ -441,6 +480,9 @@ async fn run(
                 res.header("Set-Cookie", &set);
             }
             res.header("Content-Type", "text/html");
+            if shared > 0 && !res.body.starts_with("<html>") && !res.body.starts_with("<html ") {
+                res.header("HX-Retarget", &format!("[data-rwf-outlet=\"{shared}\"]"));
+            }
             res.body = crate::forms::decorate(&res.body, &csrf);
         }
         "json" => res.header("Content-Type", "application/json"),

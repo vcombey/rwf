@@ -11,3 +11,7 @@ _Avoid_: Journal, demo site
 **Journal**:
 The example publishing application that demonstrates RWF features together.
 _Avoid_: Starter
+
+**Shared layout**:
+The part of the page that surrounds the changing content and belongs to both the current route and the destination route.
+_Avoid_: Page content
