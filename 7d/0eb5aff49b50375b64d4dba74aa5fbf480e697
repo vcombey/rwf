@@ -1,0 +1,49 @@
+GLOSSARY.md
+  s_152d4af937a472::t_a4f8b31e52cc37 14-17
+README.md
+  s_152d4af937a472::t_e1c64040a4760a 83-90
+browser/rwf-auto-refresh.mjs
+  s_152d4af937a472::t_902ee820b6d64e 1,24,34-38,52
+browser/rwf-htmx.mjs
+  s_152d4af937a472::t_72dd3a871c6dd2 1,160-170,232-241,275-284,337-347,363-368
+browser/rwf-layout.mjs
+  s_152d4af937a472::t_dc50d3e3e54d98 1-12
+compiler/routes.rt
+  s_152d4af937a472::t_90b39921449096 249-251,254-255,259-268,718-719
+docs/adr/0004-shared-layout-navigation.md
+  s_152d4af937a472::t_a8b193f2529b10 1-17
+host/channel.rt
+  s_152d4af937a472::t_6621ea3565a96c 13,32
+host/host.rt
+  s_152d4af937a472::t_0278271a4cf0d8 3,188-220,246-248,292-294,310,402,425,469,483-485
+host/live.rt
+  s_152d4af937a472::t_10b647c7baa779 38-42,56
+src/rwf.rt
+  s_152d4af937a472::t_446c31fab1716e 36-40,42-50,58-69,71-88
+src/transport.rt
+  s_152d4af937a472::t_128ab030846c8e 12
+tests/contracts.sh
+  s_152d4af937a472::t_1a03249518f434 44-53,76-85
+tests/native_browser.sh
+  s_152d4af937a472::t_42c8e5953aa070 35-45
+tests/native_forms.rt
+  s_152d4af937a472::t_964c290f191c7d 32,35,38-41
+tests/native_host.sh
+  s_152d4af937a472::t_ab71b454df9068 75-95,174-176,287-291
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7d0eb5aff49b50375b64d4dba74aa5fbf480e697",
+  "prompts": {},
+  "sessions": {
+    "s_152d4af937a472": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a294c0-3a15-7dc0-a653-4ef8cd954d0c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    }
+  }
+}
