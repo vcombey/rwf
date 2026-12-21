@@ -1,0 +1,46 @@
+#![dialect(Rust)]
+use crate::rwf::*;
+fn submit<R: Supports<method::POST>>(target: RouteUrl<R>) -> Html {
+    html! { <button hx-post={target} hx-swap="none"></button> }
+}
+pub fn test() -> Html {
+    let destination = url!(/login);
+    let force = true;
+    let page = 2_i32;
+    let removal = url!(/items?{force});
+    let fallback: Url = destination.clone().page();
+    assert_eq!(removal.as_str(), "/items?force=true");
+    html! {
+        <a href={destination.clone()}></a>
+        {submit(destination)}
+        <a href={fallback}></a>
+        <button hx-delete={removal} hx-swap="none"></button>
+        <button hx-delete={url!(/article/{2_i32})}></button>
+        <button hx-delete={url!(/items?{force})} hx-swap="none"></button>
+        <button hx-get={url!(/items?{page})}></button>
+        <button hx-put={url!(/items)} hx-swap="none"></button>
+        <button hx-swap="none" hx-patch={url!(/items)}></button>
+        <button hx-get={url!(/api)} hx-swap="none"></button>
+        <button hx-get={url!(/api)} hx-select=".unused" hx-swap="none"></button>
+        <button hx-swap="none" hx-select=".unused" hx-get={url!(/api)}></button>
+        <form hx-post={url!(/login)} hx-swap="none"><input name="email" /></form>
+    }
+}
+
+pub fn controls() {
+    let output = test().into_string();
+    assert_eq!(output.matches("hx-delete=\"/items?force=true\"").count(),2);
+    assert!(output.contains("hx-get=\"/items?page=2\""));
+    assert!(output.contains("hx-delete=\"/article/2\""));
+    let forms = html! {
+        <form method="post" action={url!(/login)} hx-boost={false}><input name="email" /></form>
+        <form method="post" action={url!(/login)} hx-boost={true}><input name="email" /></form>
+        <form hx-post={url!(/login)} hx-swap="none"><input name="email" /></form>
+    }.into_string();
+    assert_eq!(forms.matches("data-rwf-fields=").count(), 2);
+    assert_eq!(forms.matches(" required=").count(), 2);
+    assert_eq!(crate::forms::decorate(&forms, "token").matches("name=\"_csrf\"").count(), 2);
+    let name = String::from("a/b");
+    let links = html! { <a href={url!(/hello/{name})} hx-get={url!(/hello/{name})}></a> };
+    assert_eq!(links.into_string(), "<a href=\"/hello/a%2Fb\" hx-get=\"/hello/a%2Fb\"></a>");
+}

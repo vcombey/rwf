@@ -3,6 +3,7 @@ mod cardinality;
 mod contract;
 mod graph;
 mod messages;
+mod links;
 mod refresh;
 mod encoding;
 mod json;
@@ -81,6 +82,7 @@ fn main() {
         write("missing.json",&routes::missing(&contract,&routes,&source).encode());
         return;
     }
+    links::check(&routes,source.object().unwrap());
     contract.models(&mut code);
     refresh::emit(&contract,&subscriptions,&mut code);
     let mut index = 0;

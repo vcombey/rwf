@@ -28,5 +28,5 @@ pub async fn action<F: RedirectOrJson<PublishedArticle>>(user: SignedIn, input: 
       VALUES (journal_slug({input.title}), {user.id}, {input.title}, {input.description}, {input.body}, journal_tags(coalesce({input.tags}, '')))
       RETURNING slug
     ").await?;
-    Ok(CreateArticleResponse::Success(F::select(row, |a| url!(/article/{a.slug}))))
+    Ok(CreateArticleResponse::Success(F::select(row, |a| url!(/article/{a.slug}).page())))
 }

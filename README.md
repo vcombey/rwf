@@ -74,6 +74,22 @@ The closest loading file above the destination GET wins. Keep it synchronous and
 
 On a direct visit or reload, the server can stream the layout and placeholder while the action runs. JavaScript applies the final document from the same response. Authentication runs first. Routes with dynamic response headers or possible redirects wait for a complete response. Once streaming starts, the HTTP status stays 200 even if the action later fails. RWF shows the error page, marks it `noindex` and logs the action status. JSON and HTMX requests retain their HTTP status.
 
+### Typed HTML and HTMX destinations
+
+Write the HTTP method once, on the element that sends the request. Given Journal's routes, a link and a form can share the same destination.
+
+```rust
+let login = url!(/login);
+html! {
+    <a href={login.clone()}>Sign in</a>
+    <form method="post" action={login}><input name="email" /></form>
+}
+```
+
+A button with `hx-delete={url!(/login)}` fails to compile. RWF checks the operation's path and query arguments and requires an HTML response or redirect for a default swap. Use `hx-swap="none"` for a mutation that returns 204. Keep `method` and `action` on forms to retain validation and native submission.
+
+A reusable component can accept `action: RouteUrl<R>` with `R: Supports<method::POST>` for form submission or `R: Fragment<method::POST>` for an HTML selection. Use `.page()` when passing a multi-method destination to an API expecting a page-only `Url`. The generator checks simple ID selectors against declarations in application sources. Test dynamic selectors, conditional content and the resulting DOM in a browser. See [the comparison and tests in French](docs/htmx-typing.md).
+
 ## Start a project
 
 ```sh
