@@ -4,7 +4,10 @@ use crate::rwf::*;
 pub fn layout(page: Html, _locale: &str, _signed: bool) -> Html {
     html! {
       <html>
-        <head><title>{"Hello RWF"}</title></head>
+        <head>
+          <title>{"Hello RWF"}</title>
+          <script type="module" src="/static/navigation.mjs"></script>
+        </head>
         <body><main>{page}</main></body>
       </html>
     }

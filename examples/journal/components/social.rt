@@ -11,6 +11,7 @@ pub fn tags(items: Vec<String>) -> Html {
             <a
               data-slot="button"
               class="max-w-full whitespace-normal wrap-anywhere"
+              hx-sync="body:replace"
               href={url!(/?{tag})}
             >
               {tag}
@@ -26,7 +27,12 @@ pub fn favorite(slug: &ArticleSlug, count: i32, mine: bool, signed: bool) -> Htm
     if !signed {
         html! {
           <ui-button>
-            <a data-slot="button" href={url!(/login)} aria-label="Sign in to favorite">
+            <a
+              data-slot="button"
+              hx-sync="body:replace"
+              href={url!(/login)}
+              aria-label="Sign in to favorite"
+            >
               {format!("♡ {count}")}
             </a>
           </ui-button>
@@ -72,12 +78,16 @@ pub fn favorite(slug: &ArticleSlug, count: i32, mine: bool, signed: bool) -> Htm
 pub fn follow(name: &Username, following: bool, owner: bool, signed: bool) -> Html {
     if owner {
         html! {
-          <ui-button><a data-slot="button" href={url!(/settings)}>{"Edit profile"}</a></ui-button>
+          <ui-button>
+            <a data-slot="button" hx-sync="body:replace" href={url!(/settings)}>
+              {"Edit profile"}
+            </a>
+          </ui-button>
         }
     } else if !signed {
         html! {
           <ui-button>
-            <a data-slot="button" href={url!(/login)}>
+            <a data-slot="button" hx-sync="body:replace" href={url!(/login)}>
               {"Follow "}
               {name}
             </a>

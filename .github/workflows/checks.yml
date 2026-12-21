@@ -11,6 +11,8 @@ jobs:
           persist-credentials: false
       - name: Check launcher and project discovery
         run: bash tests/cli.sh
+      - name: Check shared layouts in Chromium
+        run: bash tests/layouts.sh
       - name: Test migrations and fixtures on a private socket
         run: bash tests/db.sh
       - name: Test the formatter
