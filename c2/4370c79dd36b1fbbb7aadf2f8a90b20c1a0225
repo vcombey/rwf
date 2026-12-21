@@ -1,0 +1,33 @@
+examples/journal/components/feed.rt
+  s_739b895c1f34bf::t_0c38dc18157bf4 51-53,57,59-60,64-70,72-74
+examples/journal/components/profile.rt
+  s_739b895c1f34bf::t_aa53f8814fa57d 25
+examples/journal/model/account.rt
+  s_739b895c1f34bf::t_1bdedc06c0b128 8-11,16,20-23,29,55-57
+examples/journal/refresh.rt
+  s_739b895c1f34bf::t_aaaec2d0acc50f 3,6,9
+examples/journal/routes/feed/get.rt
+  s_739b895c1f34bf::t_8198f09b9243f1 7-9
+examples/journal/routes/get.rt
+  s_739b895c1f34bf::t_200397f9d7f371 8-9,50
+examples/journal/routes/profile/_username/feed/get.rt
+  s_739b895c1f34bf::t_dd4fe481a5d8e5 13
+tests/urls.rt
+  s_739b895c1f34bf::t_d5302de0926b77 2-27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c24370c79dd36b1fbbb7aadf2f8a90b20c1a0225",
+  "prompts": {},
+  "sessions": {
+    "s_739b895c1f34bf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29a4e-1f27-71e2-b85d-55d4df64688f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    }
+  }
+}
