@@ -4,6 +4,7 @@ mod contract;
 mod graph;
 mod incremental;
 mod messages;
+mod links;
 mod refresh;
 mod encoding;
 mod json;
@@ -82,6 +83,7 @@ fn main() {
         write("missing.json",&routes::missing(&contract,&routes,&source).encode());
         return;
     }
+    links::check(&routes,source.object().unwrap());
     contract.models(&mut code);
     refresh::emit(&contract,&subscriptions,&mut code);
     let mut index = 0;
@@ -95,7 +97,7 @@ fn main() {
     for (path, text) in source.object().unwrap() {
         let src = text.text().unwrap();
         assert!(
-            src.starts_with("#![dialect(Rust)]"),
+            src.starts_with("#![dialect(Rust)]") || src.starts_with("#![dialect(Rattle)]"),
             "missing dialect in {path}"
         );
         let name = if let Some(module) = modules.get(path) {

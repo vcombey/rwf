@@ -267,6 +267,8 @@ fn preview(c:&Contract,r:&Route,routes:&[Route])->(bool,bool,bool) {
 
 pub fn missing(c:&Contract,routes:&[Route],src:&Value) -> Value {
     let mut files=Value::map();
+    let dialect = if !src.entries().is_empty() && src.entries().iter().all(|(_,v)|
+        v.text().unwrap().starts_with("#![dialect(Rattle)]")) { "Rattle" } else { "Rust" };
     for r in routes {
         if src.has(&r.file) { continue; }
         let name=title(&r.name);
@@ -291,7 +293,7 @@ pub fn missing(c:&Contract,routes:&[Route],src:&Value) -> Value {
         let preview = preview(c,r,routes).0;
         let (generic,_,_,bound)=response(c,r,preview,&mut String::new());
         let variable=if generic {"<F>"} else {""};
-        let action=format!("#![dialect(Rust)]\nuse crate::rwf::*;\nuse crate::generated::*;\n\npub async fn action{bound}({}) -> Action<{name}Response{variable}> {{\n    Err(Failure::Unimplemented)\n}}\n",args.join(", "));
+        let action=format!("#![dialect({dialect})]\nuse crate::rwf::*;\nuse crate::generated::*;\n\npub async fn action{bound}({}) -> Action<{name}Response{variable}> {{\n    Err(Failure::Unimplemented)\n}}\n",args.join(", "));
         files.put(&r.file,Value::Text(action));
     }
     files
@@ -337,10 +339,10 @@ fn url_type(t: &str) -> String {
         _ => format!("$crate::generated::{t}"),
     }
 }
-fn url(c: &Contract, r: &Route, qualified:bool) -> String {
+fn url(c: &Contract, r: &Route, kind:&str, plain:&str) -> String {
     let mut pattern = r.path.clone();
     let mut template = pattern.clone();
-    if qualified {pattern=format!("{} {pattern}",r.method);}
+    pattern=format!("{} {pattern}",r.method);
     let mut args = String::new();
     let mut fields = String::new();
     let mut defaults = String::new();
@@ -393,6 +395,9 @@ fn url(c: &Contract, r: &Route, qualified:bool) -> String {
         }
     }
     let mut rules = String::new();
+    if !required && !fields.is_empty() && kind != plain {
+        rules.push_str(&format!("({pattern})=>{{{{$crate::rwf::RouteUrl::<{plain}>::from_route(format!({template:?}{args}),Vec::new())}}}};\n"));
+    }
     let mut init = String::new();
     if !fields.is_empty() {
         let entries = if required {
@@ -406,9 +411,9 @@ fn url(c: &Contract, r: &Route, qualified:bool) -> String {
             pattern.push_str(" $(? $($k:ident = {$v:expr})&+)?");
             "$($($k:($v).to_owned().into(),)+)?"
         };
-        init = format!("struct Query{{{fields}}} let q=Query{{{entries} ..Query{{{defaults}}}}};");
+        init = format!("#[derive(Drop)] struct Query{{{fields}}} let q=Query{{{entries} ..Query{{{defaults}}}}};");
     }
-    format!("{rules}({pattern})=>{{{{let path=format!({template:?}{args});let mut params=Vec::new();{init}{pushes}$crate::rwf::Url::from_route(path,params)}}}};\n")
+    format!("{rules}({pattern})=>{{{{let path=format!({template:?}{args});let mut params=Vec::new();{init}{pushes}$crate::rwf::RouteUrl::<{kind}>::from_route(path,params)}}}};\n")
 }
 
 fn header_field(wire:&str) -> String {
@@ -620,6 +625,7 @@ pub fn emit(
         out.push_str("pub fn login_url()->Option<Url>{None}\n");
     }
     let mut urls = Strings::new();
+    let mut kinds = Strings::new();
     let mut arms = String::new();
     let mut registry = String::new();
     let mut views = Strings::new();
@@ -639,11 +645,9 @@ pub fn emit(
             arms.push_str(&format!("\"@{n}\" if crate::host::under(&input.path,{dir:?})=>reply({n},\"html\",({expr}).into_string()),"));
         }
     }
-    let mut methods = Strings::new();
+    let mut by_path: BTreeMap<&str, Vec<&Route>> = BTreeMap::new();
     for route in routes {
-        if methods.insert(route.path.clone(),route.method.clone()).is_some() {
-            methods.insert(route.path.clone(),String::new());
-        }
+        by_path.entry(route.path.as_str()).or_default().push(route);
     }
     for r in routes {
         let name = &r.name;
@@ -654,14 +658,16 @@ pub fn emit(
         let access = &r.access;
         let credentials=&r.credentials;
         let session = r.session;
-        // The shorthand selects GET when available. Other methods may
-        // declare unrelated query arguments on the very same path.
+        let siblings = by_path.get(path.as_str()).unwrap();
+        let same:Vec<_> = siblings.iter().copied().filter(|other| links::same_arguments(r,other,true)).collect();
+        let bare:Vec<_> = siblings.iter().copied().filter(|other| links::same_arguments(r,other,false)
+            && !other.params.iter().any(|p|p.kind=="query" && p.required)).collect();
+        let plain=links::marker(c,&bare,&mut kinds);
+        let kind=if r.params.iter().any(|p|p.kind=="query") {links::marker(c,&same,&mut kinds)} else {plain.clone()};
         if method=="GET" || !urls.contains_key(path) {
-            urls.insert(path.clone(),url(c,r,false));
+            urls.insert(path.clone(),links::shorthand(r,siblings));
         }
-        if methods.get(path).unwrap().is_empty() {
-            urls.insert(format!("{method} {path}"),url(c,r,true));
-        }
+        urls.insert(format!("{method} {path}"),url(c,r,&kind,&plain));
         let mut reads = String::new();
         let mut params = String::new();
         let mut header_fields = String::new();
@@ -857,6 +863,11 @@ pub fn emit(
     out.push_str("pub async fn dispatch(input:crate::channel::Incoming){let name=&input.name;let Ok(user)=<Option<SessionUser> as crate::rows::Column>::column(input.user.clone()) else {return;};let fragment=input.fragment;let json=input.json;let ctx=Context{user,locale:input.locale.clone()};let locale=ctx.locale.clone();let signed=ctx.user.is_some();match name.as_str(){");
     out.push_str(&arms);
     out.push_str("_=>reply(404,\"error\",String::new())}}\n");
+    out.push_str("pub mod destinations {\n");
+    for (name,traits) in kinds {
+        out.push_str(&format!("pub struct {name};\n{traits}"));
+    }
+    out.push_str("}\n");
     let mut result = String::from("macro_rules! url {\n");
     for (_, v) in urls {
         result.push_str(&v);

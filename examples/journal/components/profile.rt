@@ -1,9 +1,10 @@
-#![dialect(Rust)]
+#![dialect(Rattle)]
 use crate::rwf::*;
 use crate::generated::*;
 use crate::components::social::follow;
 use crate::components::feed::{feed, Source};
 
+#[derive(Drop)]
 pub enum Tab { Published, Favorites }
 
 pub async fn profile(ctx: Context, username: Username, page: Option<PageNumber>, tab: Tab) -> Task<Html> {
@@ -37,7 +38,7 @@ pub async fn profile(ctx: Context, username: Username, page: Option<PageNumber>,
         <p>{user.bio}</p>
         <Follow name={&user.username} following={user.following} owner={user.owner} {signed} />
       </header>
-      <nav class="flex flex-wrap gap-2" aria-label="Profile feeds">
+      <nav hx-sync="body:replace" class="flex flex-wrap gap-2" aria-label="Profile feeds">
         <ui-button>
           <a data-slot="button" href={url!(/profile/{user.username})}>{"Published articles"}</a>
         </ui-button>

@@ -1,4 +1,4 @@
-#![dialect(Rust)]
+#![dialect(Rattle)]
 use crate::rwf::*;
 use crate::generated::*;
 use crate::components::fields::*;
@@ -9,7 +9,9 @@ pub async fn action(ctx: Context, form: LoginView) -> Action<AccountResponse> {
       <head><title>{msg_sign_in(locale)}</title></head>
       <section class="mx-auto grid w-full max-w-sm gap-4">
         <h1 class="text-3xl font-semibold">{msg_sign_in(locale)}</h1>
-        <p><a href={url!(/register)}>{msg_create_account(locale)}</a></p>
+        <p>
+          <a hx-sync="body:replace" href={url!(/register)}>{msg_create_account(locale)}</a>
+        </p>
         <form method="post" action={url!(/login)} data-rwf-form-error="journal-form-error">
           <section class="grid gap-4">
             <AccountField

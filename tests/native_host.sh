@@ -70,7 +70,9 @@ get /article/.. 400
 get /article/x 406 'Accept: application/xml'
 request PUT /login 405 '' ''
 [[ $(header Allow) == 'GET, HEAD, POST' ]]
-for uri in '/?page=2&page=3' '/?page=%FF' '/?page=1%00' '/?feed=wrong' '/?page=-1'; do get "$uri" 400; done
+for uri in '/?page=2&page=3' '/?page=%FF' '/?page=1%00' '/?feed=wrong' '/?page=-1' '/?page=100000'; do get "$uri" 400; done
+get '/?page=0'
+get '/?page=99999'
 for key in HX-Boosted HX-History-Restore-Request; do get / 200 "$hx" "$key: true"; contains '<html'; done
 boosted() { get "$1" 200 "$hx" 'HX-Boosted: true' "HX-Current-URL: $2" "${@:3}"; }
 boosted /register 'https://localhost/login?next=1'

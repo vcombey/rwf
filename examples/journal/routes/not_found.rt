@@ -1,4 +1,4 @@
-#![dialect(Rust)]
+#![dialect(Rattle)]
 use crate::rwf::*;
 use crate::generated::*;
 
@@ -7,7 +7,7 @@ pub fn not_found() -> Html {
       <head><title>{"Page not found · Journal"}</title></head>
       <section class="grid gap-3">
         <h1 class="text-3xl font-semibold">{"Page not found"}</h1>
-        <a href={url!(/)}>{"Back to the Journal"}</a>
+        <a hx-sync="body:replace" href={url!(/)}>{"Back to the Journal"}</a>
       </section>
     }
 }
