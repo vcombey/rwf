@@ -7,7 +7,9 @@ pub fn layout(body: Html, locale: &str, _signed: bool) -> Html {
       <head><title>{msg_registration_title(locale)}</title></head>
       <section class="mx-auto grid w-full max-w-sm gap-4">
         <h1 class="text-3xl font-semibold">{msg_registration_title(locale)}</h1>
-        <p><a href={url!(/login)}>{msg_already_registered(locale)}</a></p>
+        <p>
+          <a hx-sync="body:replace" href={url!(/login)}>{msg_already_registered(locale)}</a>
+        </p>
         {body}
       </section>
     }

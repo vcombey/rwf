@@ -111,6 +111,8 @@ On a boosted page link, RWF uses `HX-Current-URL` to skip shared layouts on the 
 
 An explicit `hx-get` or a boosted link targeting a local element receives the action's HTML without route layouts. If a local update uses `hx-push-url`, keep the new URL consistent with the layouts on screen. See the [navigation decision](docs/adr/0004-shared-layout-navigation.md).
 
+The starter and Journal put `hx-sync="body:replace"` on navigation links or their navigation menu. A second click cancels the previous request. Back and forward cancel it with `htmx:abort`. Keep forms and independent previews outside that group. Use `hx-push-url="false"` for a boosted preview that should leave the address bar unchanged.
+
 ## Async execution
 
 Actions and validation hooks use `pub async fn`. A `sql!` invocation produces a future. Write `.await?` for a required result or `.await.optional()?` to handle a missing row. The macro never inserts an await. Await transaction blocks explicitly too, for example `transaction(async { save().await?; Ok(()) }).await?`.

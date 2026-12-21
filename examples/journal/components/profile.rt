@@ -37,7 +37,7 @@ pub async fn profile(ctx: Context, username: Username, page: Option<PageNumber>,
         <p>{user.bio}</p>
         <Follow name={&user.username} following={user.following} owner={user.owner} {signed} />
       </header>
-      <nav class="flex flex-wrap gap-2" aria-label="Profile feeds">
+      <nav hx-sync="body:replace" class="flex flex-wrap gap-2" aria-label="Profile feeds">
         <ui-button>
           <a data-slot="button" href={url!(/profile/{user.username})}>{"Published articles"}</a>
         </ui-button>

@@ -60,7 +60,11 @@ pub async fn action<F: Format<ArticleDetails>>(ctx: Context, slug: ArticleSlug) 
         let signed = ctx.user.is_some();
         let edit = if a.owner {
             html! {
-              <ui-button><a data-slot="button" href={url!(/editor/{slug})}>{"Edit article"}</a></ui-button>
+              <ui-button>
+                <a data-slot="button" hx-sync="body:replace" href={url!(/editor/{slug})}>
+                  {"Edit article"}
+                </a>
+              </ui-button>
               <ui-button>
                 <button
                   data-slot="button"
@@ -92,9 +96,9 @@ pub async fn action<F: Format<ArticleDetails>>(ctx: Context, slug: ArticleSlug) 
         } else {
             html! {
               <p>
-                <a href={url!(/login)}>Sign in</a>
+                <a hx-sync="body:replace" href={url!(/login)}>Sign in</a>
                 {" or "}
-                <a href={url!(/register)}>create an account</a>
+                <a hx-sync="body:replace" href={url!(/register)}>create an account</a>
                 {" to leave a comment."}
               </p>
             }
@@ -107,7 +111,7 @@ pub async fn action<F: Format<ArticleDetails>>(ctx: Context, slug: ArticleSlug) 
                 class="flex flex-wrap items-center justify-between gap-2 text-sm text-(--ui-muted-foreground)"
               >
                 <div>
-                  <a href={url!(/profile/{c.username})}>{c.username}</a>
+                  <a hx-sync="body:replace" href={url!(/profile/{c.username})}>{c.username}</a>
                   <small class="ms-2">{c.published}</small>
                 </div>
                 {if c.owner {
@@ -142,7 +146,9 @@ pub async fn action<F: Format<ArticleDetails>>(ctx: Context, slug: ArticleSlug) 
             <p>{post.description}</p>
             <div class="flex flex-wrap items-center gap-2">
               <div>
-                <a href={url!(/profile/{post.author.username})}>{post.author.username}</a>
+                <a hx-sync="body:replace" href={url!(/profile/{post.author.username})}>
+                  {post.author.username}
+                </a>
                 <small class="ms-2">{a.published}</small>
               </div>
               {edit}
