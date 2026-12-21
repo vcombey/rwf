@@ -1,0 +1,160 @@
+.github/workflows/checks.yml
+  h_cd624aa1b247f2 14-15,24-25,45-46,53-54,62,64-70,72,77-78
+DESIGN.md
+  h_cd624aa1b247f2 78
+GLOSSARY.md
+  h_cd624aa1b247f2 22-25
+README.md
+  h_cd624aa1b247f2 59-74,132-133
+browser/rwf-htmx.mjs
+  h_cd624aa1b247f2 160-176,178,180-187,189-191,255
+browser/rwf-layout.mjs
+  h_cd624aa1b247f2 3,8
+compiler/contract.rt
+  h_cd624aa1b247f2 754,760,768,816-863
+compiler/links.rt
+  h_cd624aa1b247f2 1-184
+compiler/main.rt
+  h_cd624aa1b247f2 7,86,100
+compiler/routes.rt
+  h_cd624aa1b247f2 270-271,296,342,345,398-400,414,416,628,648,650,661-666,668,670,866-870
+compiler/source.rt
+  h_cd624aa1b247f2 5,41,60,66,113
+docs/adr/0005-infer-url-method.md
+  h_cd624aa1b247f2 1-3
+docs/adr/0006-check-html-representations.md
+  h_cd624aa1b247f2 1-3
+docs/htmx-typing.md
+  h_cd624aa1b247f2 1-105
+examples/journal/README.md
+  h_cd624aa1b247f2 24-38,43
+examples/journal/auth.rt
+  h_cd624aa1b247f2 1,5
+examples/journal/components/editor.rt
+  h_cd624aa1b247f2 1,25
+examples/journal/components/feed.rt
+  h_cd624aa1b247f2 1-2,7,9,16,30-31,44-49,61,120-122,134,147
+examples/journal/components/fields.rt
+  h_cd624aa1b247f2 1,57
+examples/journal/components/profile.rt
+  h_cd624aa1b247f2 1,7,41
+examples/journal/components/social.rt
+  h_cd624aa1b247f2 1,14,30-35,81-85,90
+examples/journal/mcp.rt
+  h_cd624aa1b247f2 1
+examples/journal/model/account.rt
+  h_cd624aa1b247f2 1
+examples/journal/model/draft.rt
+  h_cd624aa1b247f2 1,5
+examples/journal/refresh.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/article/_slug/comments/_comment/delete.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/article/_slug/comments/get.rt
+  h_cd624aa1b247f2 1,8
+examples/journal/routes/article/_slug/comments/post.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/article/_slug/delete.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/article/_slug/favorite/delete.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/article/_slug/favorite/post.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/article/_slug/get.rt
+  h_cd624aa1b247f2 1,6,64-68,100,102,115,150-152
+examples/journal/routes/articles/post.rt
+  h_cd624aa1b247f2 1,31
+examples/journal/routes/articles/query.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/docs/get.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/editor/_slug/get.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/editor/_slug/post.rt
+  h_cd624aa1b247f2 1,38
+examples/journal/routes/editor/get.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/error.rt
+  h_cd624aa1b247f2 1,16
+examples/journal/routes/feed/get.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/get.rt
+  h_cd624aa1b247f2 1,41-45
+examples/journal/routes/healthz/get.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/layout.rt
+  h_cd624aa1b247f2 1,27
+examples/journal/routes/login/get.rt
+  h_cd624aa1b247f2 1,12-14
+examples/journal/routes/login/post.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/logout/post.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/not_found.rt
+  h_cd624aa1b247f2 1,10
+examples/journal/routes/profile/_username/favorites/get.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/profile/_username/feed/get.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/profile/_username/follow/delete.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/profile/_username/follow/post.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/profile/_username/get.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/register/get.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/register/layout.rt
+  h_cd624aa1b247f2 1,10-12
+examples/journal/routes/register/post.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/settings/get.rt
+  h_cd624aa1b247f2 1
+examples/journal/routes/settings/post.rt
+  h_cd624aa1b247f2 1
+examples/journal/static/journal.mjs
+  h_cd624aa1b247f2 4-6
+src/bindings.rt
+  h_cd624aa1b247f2 7-17,22,26,29,34,43,50
+src/rwf.rt
+  h_cd624aa1b247f2 92-114,118,299-306,309-343,345,348-356,359,364-370,413,420,468,504,509
+starter/routes/get.rt
+  h_cd624aa1b247f2 9
+starter/routes/layout.rt
+  h_cd624aa1b247f2 7-10
+starter/static/navigation.mjs
+  h_cd624aa1b247f2 1-2
+tests/htmx.rt
+  h_cd624aa1b247f2 1-46
+tests/htmx.sh
+  h_cd624aa1b247f2 1-149
+tests/htmx_browser.sh
+  h_cd624aa1b247f2 1-93
+tests/htmx_inference.rt
+  h_cd624aa1b247f2 1-68
+tests/htmx_inference.sh
+  h_cd624aa1b247f2 1-52
+tests/layout-server.mjs
+  h_cd624aa1b247f2 1-53
+tests/layouts.sh
+  h_cd624aa1b247f2 1-149
+tests/native.sh
+  h_cd624aa1b247f2 32,40-44
+tests/native_host.sh
+  h_cd624aa1b247f2 73-75
+tests/negative.tsv
+  h_cd624aa1b247f2 25
+tests/pagination.sh
+  h_cd624aa1b247f2 1-33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e7d836d4593aff0b9cf207b4df37905feb782ce0",
+  "prompts": {},
+  "humans": {
+    "h_cd624aa1b247f2": {
+      "author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    }
+  }
+}
