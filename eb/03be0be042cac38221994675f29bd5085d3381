@@ -1,0 +1,73 @@
+DESIGN.md
+  s_323bf4acccd724::t_695c3e21d375af 71,74,76-78
+compiler/contract.rt
+  s_323bf4acccd724::t_c7c9f97ce464b6 121,139-140,148-155,158,199,205,225,265-324,342-349,360-363,387-395,415-427,506-519,526-541,559,640-652,654-664,672-673,685,691,694-695,705,709-714,721-725,728,774,777-779,816-818,827
+compiler/graph.rt
+  s_323bf4acccd724::t_74539d71664059 1-54
+compiler/main.rt
+  s_323bf4acccd724::t_7aa6c3f84a6d79 4,9
+compiler/routes.rt
+  s_323bf4acccd724::t_ffdf4a20b6e9a2 143-145,166-171,179,190,212-213,215,235-236,280-282,313-315,328,331,348,350,359-361,375-377,379,440,464-465,487-512,514,639-645,732-734,780-787
+host/channel.rt
+  s_323bf4acccd724::t_3740a0c8feef46 21,34,189-196
+host/host.rt
+  s_323bf4acccd724::t_15c5b263c5e538 35,46,231-234,255-258,307,338,399,433-436
+host/http.rt
+  s_323bf4acccd724::t_011a3cdbb8449f 19,74,80,100,107,196
+host/modules.txt
+  s_323bf4acccd724::t_c5fbe8a52ccc3c 11
+src/bindings.rt
+  s_323bf4acccd724::t_ff4e4882886b88 52-65,121-122,124,129-133,145-153
+src/input.rt
+  s_323bf4acccd724::t_a76c9c2d6769a1 25-37
+src/json.rt
+  s_323bf4acccd724::t_824b8e7829365c 298-319
+src/pattern.rt
+  s_323bf4acccd724::t_b204b37929466d 1-148
+src/rwf.rt
+  s_323bf4acccd724::t_84ab82e3a0adf9 110,389-393
+src/schema.rt
+  s_323bf4acccd724::t_c338bdaa440f6b 74-85,92-95,107-109,114-116,134-148,165,189,208,211,213
+tests/native_live.rt
+  s_323bf4acccd724::t_ed82434829e4ff 39
+tests/openapi.sh
+  s_323bf4acccd724::t_e539f8a8e01e51 8-12,24-25,27,51-77,84-85,145
+tests/openapi/replay.sh
+  s_323bf4acccd724::t_50677f85ea9887 42-55,61-80,86
+tests/openapi/requests.jq
+  s_323bf4acccd724::t_3ef66496b0e957 15-23,40-57,64-65
+tests/openapi/requests.json
+  s_323bf4acccd724::t_81c0942df1f40c 30-96,105-107,127-129,133-144,164-169,179-181,192-240,250-286,483-550
+tests/openapi/requests/routes/pdf/get.rt
+  s_323bf4acccd724::t_5be59885b2c1cf 1-9
+tests/openapi/requests/routes/pdf/post.rt
+  s_323bf4acccd724::t_e2486b64843cd8 1-8
+tools/stage.sh
+  s_323bf4acccd724::t_17b52a842e85fe 9
+tests/openapi/README.md
+  s_d9989eb87798ea::t_99cf1836afcc49 9,13-23,40-42,44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "eb03be0be042cac38221994675f29bd5085d3381",
+  "prompts": {},
+  "sessions": {
+    "s_323bf4acccd724": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28db6-cb53-7a63-a974-de9257774f77",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    },
+    "s_d9989eb87798ea": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29820-168b-7901-ad53-6f7d8ca2b509",
+        "model": "unknown"
+      },
+      "human_author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    }
+  }
+}
