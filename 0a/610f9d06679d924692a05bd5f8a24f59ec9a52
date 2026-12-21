@@ -1,0 +1,67 @@
+DESIGN.md
+  s_323bf4acccd724::t_c41b703fb59555 75-78
+compiler/contract.rt
+  s_323bf4acccd724::t_4b2ab14c63c081 25-31,63-74,306,309-320,329-351,357,378-405,410-417,419-426,449,453,462,465-466,469,474-475,525,534-542,550-551,558,620,668-669
+compiler/main.rt
+  s_323bf4acccd724::t_a81d02f37d3d9c 24
+compiler/routes.rt
+  s_a17070b059bc38::t_fa08929ad668d9 10-11,22,30,46,52-59,63,66,77-90,159-160,162-166,170,182-185,191,211-212,215,227,307-309,311,345-350,595,617-622,686-687,698,762-763
+host/crypto.rt
+  s_323bf4acccd724::t_49e6067199a893 247-250,253-257
+host/host.rt
+  s_323bf4acccd724::t_6945f49539f2da 7,195-220,265
+src/bindings.rt
+  s_323bf4acccd724::t_2095d7c0ba87fc 52-86,109-111
+src/input.rt
+  s_a17070b059bc38::t_13bc90fe08917b 15,90-96,165-228
+src/json.rt
+  s_323bf4acccd724::t_4cb166c05cbc49 20-29,233-237,267-297
+src/rpc.rt
+  s_323bf4acccd724::t_cbd371d69bc69f 37,50,55
+src/rwf.rt
+  s_a17070b059bc38::t_549297e196f3a7 62,65,70,75-96,110
+src/schema.rt
+  s_323bf4acccd724::t_85b8d3b8918d93 76-79,90-114,116-133,141-147,166-167,190,198,201-238
+tests/openapi.sh
+  s_323bf4acccd724::t_4c6e805985c7ae 17,21-24,48,118-122
+tests/openapi/README.md
+  s_a17070b059bc38::t_940c93d0ea4dcf 8-9,11,28,30-32,35-40
+tests/openapi/refresh.sh
+  s_a17070b059bc38::t_84625778a33f87 22-25
+tests/openapi/replay.sh
+  s_a17070b059bc38::t_006865f007f813 1-52
+tests/openapi/requests.jq
+  s_a17070b059bc38::t_8e5d4fa0ab5ff3 1-44
+tests/openapi/requests.json
+  s_a17070b059bc38::t_fa348526d40826 1-339
+tests/openapi/requests/routes/amounts/post.rt
+  s_a17070b059bc38::t_e56a541a0d2ba6 1-7
+tests/openapi/requests/routes/filters/get.rt
+  s_a17070b059bc38::t_5429cf949bb8fa 1-11
+tests/openapi/requests/routes/values/post.rt
+  s_a17070b059bc38::t_39fde9a4450cd9 1-12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0a610f9d06679d924692a05bd5f8a24f59ec9a52",
+  "prompts": {},
+  "sessions": {
+    "s_323bf4acccd724": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28db6-cb53-7a63-a974-de9257774f77",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    },
+    "s_a17070b059bc38": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22d3f-92f6-7102-a54d-6623ee96c7bf",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    }
+  }
+}
