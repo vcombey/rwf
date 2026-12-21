@@ -246,18 +246,25 @@ pub fn missing(c:&Contract,routes:&[Route],src:&Value) -> Value {
     files
 }
 
-fn layout(file: &str, files: &Strings, initial: &str) -> String {
-    let mut expr = format!("({initial}).marked({:?})", " data-rwf-page=\"\"");
+// The same outer-to-inner list drives both route matching and HTML composition.
+fn layouts<'a>(file: &'a str, files: &Strings) -> Vec<&'a str> {
+    let mut result = Vec::new();
     let mut dir = file;
     while let Some((parent, _)) = dir.rsplit_once('/') {
-        if let Some(module) = files.get(&format!("{parent}/layout.rt")) {
-            let key = if parent=="routes" { String::new() } else {
-                let path = parent.trim_start_matches("routes");
-                format!("{path}|{path}")
-            };
-            expr = format!("({expr}).wrap(|child|crate::{module}::layout(child,&locale,signed),{key:?})");
+        if files.contains_key(&format!("{parent}/layout.rt")) {
+            result.push(parent.trim_start_matches("routes"));
         }
         dir = parent;
+    }
+    result.reverse();
+    result
+}
+
+fn layout(file: &str, files: &Strings, initial: &str) -> String {
+    let mut expr = format!("({initial}).marked({:?})", " data-rwf-page=\"\"");
+    for dir in layouts(file, files).into_iter().rev() {
+        let module = &files[&format!("routes{dir}/layout.rt")];
+        expr = format!("({expr}).wrap(|child|crate::{module}::layout(child,&locale,signed),{dir:?},&input.path,input.shared)");
     }
     expr
 }
@@ -708,7 +715,8 @@ pub fn emit(
         arms.push_str(&format!("{wire:?}=>{{let policy=crate::errors::Validation{{api:json,status:{status},array:{array}}};let Some(request)=crate::transport::Request::read({path:?},&input) else {{return;}};{reads} let layout=|page:Html|if fragment{{page}}else{{{page}}};let ctx={ctx};{dispatch}}},\n"));
         let media = &r.media;
         let negotiate = res.has("406") || generic;
-        registry.push_str(&format!("Route{{name:{wire:?},path:{path:?},method:{method:?},access:{access:?},session:{session},html:{html},api:{api},negotiate:{negotiate},media:&{media:?},optional_json:{optional_json},pages:&{pages:?},preview:{preview},preview_json:{live_json},preview_html:{live_html},schema:{:?}}},\n",body.encode()));
+        let chain = layouts(&r.file, files);
+        registry.push_str(&format!("Route{{layouts:&{chain:?},name:{wire:?},path:{path:?},method:{method:?},access:{access:?},session:{session},html:{html},api:{api},negotiate:{negotiate},media:&{media:?},optional_json:{optional_json},pages:&{pages:?},preview:{preview},preview_json:{live_json},preview_html:{live_html},schema:{:?}}},\n",body.encode()));
         if api && !r.params.iter().any(|p|p.kind=="header") && files.contains_key("mcp.rt") {
             let v = title(name);
             tools.push_str(&format!("{v},"));

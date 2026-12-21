@@ -103,6 +103,14 @@ sql!("
 ").await?;
 ```
 
+## Shared layouts
+
+A `layout.rt` wraps pages in its directory and subdirectories. Put the child where the page should appear, as in [Journal's layout](examples/journal/routes/layout.rt). A dedicated parent such as `<main>{content}</main>` lets HTMX update that element directly. When the child has siblings, RWF wraps it in a `<rwf-slot>` with `display: contents` to keep those siblings in place.
+
+On a boosted page link, RWF uses `HX-Current-URL` to skip shared layouts on the server and `HX-Retarget` to update the deepest shared layout's child. For example, a layout in `routes/profile/_username/` persists across Alice's tabs and reruns when opening Bob's profile. Query parameters do not change layout identity. Opening a URL directly or signing in loads the full document.
+
+An explicit `hx-get` or a boosted link targeting a local element receives the action's HTML without route layouts. If a local update uses `hx-push-url`, keep the new URL consistent with the layouts on screen. See the [navigation decision](docs/adr/0004-shared-layout-navigation.md).
+
 ## Async execution
 
 Actions and validation hooks use `pub async fn`. A `sql!` invocation produces a future. Write `.await?` for a required result or `.await.optional()?` to handle a missing row. The macro never inserts an await. Await transaction blocks explicitly too, for example `transaction(async { save().await?; Ok(()) }).await?`.

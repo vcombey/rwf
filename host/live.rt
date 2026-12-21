@@ -35,7 +35,11 @@ fn mark(html: &str, key: &str, frag: bool) -> String {
         return html.replacen(' ', &format!(" data-rwf-refresh=\"outer\" {attrs} "), 1);
     }
     let mut result = html.to_string();
-    if let Some(i) = html.find("<body") {
+    // Keep the subscription inside the page outlet so a partial navigation
+    // removes the old marker even when the surrounding layout stays mounted.
+    if let Some(i) = html.find(" data-rwf-page=").and_then(|pos|html[..pos].rfind('<')) {
+        result.insert_str(i, &format!("<meta name=\"rwf-auto-refresh\" {attrs}>"));
+    } else if let Some(i) = html.find("<body") {
         if let Some(j) = html[i..].find('>') {
             result.insert_str(
                 i + j + 1,
@@ -49,7 +53,7 @@ pub fn capture(req: &http::Request, r: &mut Response) {
     if r.watches.is_empty() || r.status != 200 || get(&r.headers, "Content-Type") != "text/html" {
         return;
     }
-    let frag = !r.body.contains("<head>");
+    let frag = !r.headers.contains_key("HX-Retarget") && !r.body.contains("<head>");
     if frag
         && (get(&req.h, "hx-request") != "true"
             || !r.body.split('>').next().unwrap().contains(" id=\""))

@@ -15,3 +15,7 @@ _Avoid_: Starter
 **View component**:
 A reusable part of a page whose inputs are the parameters of an ordinary function that returns HTML.
 _Avoid_: Web Component
+
+**Shared layout**:
+The part of the page that surrounds the changing content and belongs to both the current route and the destination route.
+_Avoid_: Page content
