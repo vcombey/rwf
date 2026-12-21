@@ -20,6 +20,10 @@ _Avoid_: Web Component
 The part of the page that surrounds the changing content and belongs to both the current route and the destination route.
 _Avoid_: Page content
 
+**Route loading view**:
+The temporary view of a destination page while its content is pending, whether the reader opens it directly, reloads it or follows a link.
+_Avoid_: Component loading indicator
+
 **Route URL**:
 A destination built from a declared route and its parameters. A link and a form can share the same destination while requesting different operations.
 _Avoid_: Operation

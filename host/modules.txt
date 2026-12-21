@@ -18,3 +18,4 @@ mod crypto;
 mod forms;
 mod http;
 mod live;
+mod loading;

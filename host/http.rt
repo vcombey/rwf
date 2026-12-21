@@ -145,7 +145,7 @@ pub fn write(out: &mut impl Write, mut r: Response, head: bool, bytes: Option<Ve
     }
     let _ = out.flush();
 }
-pub async fn respond(req: Request, out: &mut impl Write) {
+pub async fn respond(req: Request, out: &mut impl Write, socket: Option<&coil::TcpStream>) {
     let start=std::time::Instant::now();
     let head = req.method == "HEAD";
     let path = req.url.split('?').next().unwrap();
@@ -193,12 +193,21 @@ pub async fn respond(req: Request, out: &mut impl Write) {
             return;
         }
     }
-    let mut r = dispatch_bytes(&req.method, &req.url, &req.h, &req.body, &Map::new(), "").await;
+    let mut delivery = socket.filter(|_| req.method=="GET" && !req.h.contains_key("hx-request")
+        && !req.h.contains_key("hx-history-restore-request") && !req.h.contains_key("rwf-validate"))
+        .map(|socket| crate::loading::Stream { socket,start,id:String::new(),cookie:String::new() });
+    let mut r = dispatch_bytes(&req.method, &req.url, &req.h, &req.body, &Map::new(), "", delivery.as_mut()).await;
+    if let Some(stream) = &delivery {
+        if !stream.cookie.is_empty() { r.header("Set-Cookie",&stream.cookie); }
+    }
     if !head && req.method == "GET" {
         crate::live::capture(&req, &mut r);
     }
     if path=="/mcp" { r.operation="mcp"; }
     r.elapsed_ms=start.elapsed().as_millis();
+    if let Some(stream) = delivery {
+        if !stream.id.is_empty() { return stream.finish(out,r); }
+    }
     write(out, r, head, None);
 }
 use std::time::Duration;
@@ -217,7 +226,7 @@ async fn client(stream: coil::TcpStream, slot: Option<Permit>) {
             drop(slot);
             return crate::live::socket(req,stream).await;
         }
-        Some(Ok(req)) => respond(req,&mut out).await,
+        Some(Ok(req)) => respond(req,&mut out,Some(&stream)).await,
         Some(Err(n)) => write(&mut out,Response::new(n),false,None),
     }
     let _ = h.timeout(Duration::from_secs(30),stream.write_all(&out)).await;
@@ -244,7 +253,7 @@ pub fn main() {
     if mode == "--request" {
         let mut out = std::io::stdout();
         match read(&mut std::io::stdin()) {
-            Ok(req) => run(respond(req, &mut out)),
+            Ok(req) => run(respond(req, &mut out,None)),
             Err(n) => write(&mut out, Response::new(n), false, None),
         }
     } else if mode == "--serve" {

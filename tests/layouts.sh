@@ -47,6 +47,7 @@ start() {
       window.draft=document.querySelector("#draft"); draft.value="local";
       window.click=(path, attrs={})=>{
         const link=document.createElement("a"); link.href=path;
+        if (path.endsWith("/slow")) link.dataset.rwfLoading="slow";
         if (!attrs["hx-target"] && !document.querySelector("nav[hx-sync]")) link.setAttribute("hx-sync","body:replace");
         for (const [k,v] of Object.entries(attrs)) link.setAttribute(k,v);
         document.querySelector(attrs["hx-target"] ? "aside" : "nav").append(link); htmx.process(link); link.click();
@@ -112,13 +113,20 @@ check_events
 start '?journal'
 evaluate 'click("/Ada/slow")'
 wait_for_pending
+wait_for 'document.querySelector("main [role=status]") && !document.querySelector("main h1").getClientRects().length'
 evaluate 'click("/Bob/home",{"hx-target":"#preview","hx-push-url":"false"})'
 wait_for 'document.querySelector("#preview h1")'
 expect '!slowFinished && matchesPage("Ada","home") && draft.isConnected'
 evaluate 'click("/Bob/posts")'
 wait_for 'location.pathname==="/Bob/posts"'
 release
-expect 'matchesPage("Bob","posts") && rootField.isConnected && !draft.isConnected && document.querySelector("#draft").value===""'
+expect '!document.querySelector("[role=status]") && matchesPage("Bob","posts") && rootField.isConnected && !draft.isConnected && document.querySelector("#draft").value===""'
+check_events
+
+# A typed HTML error response can target the same outlet as a successful page.
+start
+evaluate 'click("/Ada/missing")'
+wait_for 'matchesPage("Ada","missing") && draft.isConnected && rootField.isConnected'
 check_events
 
 # Back and forward use the browser history, outside the hx-sync group.
@@ -128,6 +136,7 @@ for app in "" "?journal"; do
     wait_for 'location.pathname==="/Bob/posts"'
     evaluate 'click("/Bob/slow")'
     wait_for_pending
+    wait_for 'document.querySelector("main [role=status]")'
     evaluate 'history.back()'
     wait_for 'location.pathname==="/Ada/home" && document.title==="Ada home"'
     release
