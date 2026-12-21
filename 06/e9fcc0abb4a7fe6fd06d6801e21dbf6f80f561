@@ -1,0 +1,41 @@
+compiler/contract.rt
+  s_739b895c1f34bf::t_f7aa1d788d59a6 727,846-858,876,883,891,901,903-910,912-916,935,938,952
+host/channel.rt
+  s_739b895c1f34bf::t_3bcca09bee524b 44
+native/postgres.rt
+  s_739b895c1f34bf::t_e258708ce4242b 10
+native/rules.rt
+  s_739b895c1f34bf::t_49b86c5746207d 1-38
+src/bindings.rt
+  s_739b895c1f34bf::t_d9e06b34e99ce5 19-33,42-50
+src/errors.rt
+  s_739b895c1f34bf::t_4ed6c53427d623 21
+tests/cli.sh
+  s_739b895c1f34bf::t_20113e14525ad7 115-116
+tests/compile.sh
+  s_739b895c1f34bf::t_e2d9d09382cfff 19-21,23,25
+tests/openapi.sh
+  s_739b895c1f34bf::t_ee66d3b6f823d2 31-40,168-178
+tests/openapi/refinements.rt
+  s_739b895c1f34bf::t_3d0f03613c2c19 1-28
+tests/pagination.sh
+  s_739b895c1f34bf::t_b4f228960da2bb 25-35
+tools/stage.sh
+  s_739b895c1f34bf::t_a44e34311c7267 50-52,58,82,88-93
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "06e9fcc0abb4a7fe6fd06d6801e21dbf6f80f561",
+  "prompts": {},
+  "sessions": {
+    "s_739b895c1f34bf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29a4e-1f27-71e2-b85d-55d4df64688f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    }
+  }
+}
