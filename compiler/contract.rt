@@ -751,13 +751,13 @@ impl Contract {
                     }
                 }
             }
-            out.push_str(&format!("domain!({domain},{},{:?});\n",base(column),spec.encode()));
+            emit_domain(out, domain, base(column), &spec);
         }
         for (key, raw) in self.schemas().entries() {
             let name = model(key);
             let schema = self.schema(raw);
             if self.refined(key, raw) {
-                out.push_str(&format!("domain!({name},{},{:?});\n",base(&schema),schema.encode()));
+                emit_domain(out, &name, base(&schema), &schema);
                 if let Some(target) = self.domains.get(schema.s("origin")) {
                     out.push_str(&format!("impl Bind<{target}> for {name} {{}} impl Bind<{target}> for Option<{name}> {{}}\n"));
                 }
@@ -765,7 +765,7 @@ impl Contract {
                     for item in items {
                         if let Ok(value) = item.text() {
                             let method = model(value);
-                            out.push_str(&format!("impl {name} {{ pub fn {method}() -> Self {{ Self(String::from({value:?})) }} }}\n"));
+                            out.push_str(&format!("impl {name} {{ pub fn {method}() -> Self {{ Self {{ value: String::from({value:?}) }} }} }}\n"));
                         }
                     }
                 }
@@ -811,6 +811,54 @@ impl Contract {
             _ => v.copy(),
         }
     }
+}
+
+// Only emit numeric literals parsed as integers. Other JSON Schema constraints
+// still go through the full validator, including decimal and exclusive limits.
+fn emit_domain(out: &mut String, name: &str, ty: &str, schema: &Value) {
+    let mut fields = String::new();
+    let mut checks = String::new();
+    let mut clauses = String::new();
+    if matches!(ty, "i32" | "i64" | "u32") {
+        for key in ["minimum", "maximum"] {
+            let Ok(n) = schema.at(key).integer() else { continue; };
+            if ty == "i32" && i32::try_from(n).is_err() { continue; }
+            if ty == "u32" && u32::try_from(n).is_err() { continue; }
+            let (op, bound) = if ty == "u32" {
+                ("≤", n.to_string())
+            } else if n < 0 {
+                ("≤ℤ", format!("(pos 0 -ℤ pos {})", n.unsigned_abs()))
+            } else {
+                ("≤ℤ", format!("pos {n}"))
+            };
+            let (test, fact, result) = if key == "minimum" {
+                (format!("value < {n}"), format!("{bound} {op} value"), format!("{bound} {op} result"))
+            } else {
+                (format!("value > {n}"), format!("value {op} {bound}"), format!("result {op} {bound}"))
+            };
+            fields.push_str(&format!("    ghost {key}: {{ {fact} }},\n"));
+            checks.push_str(&format!("        if {test} {{ return Err(crate::json::INVALID); }}\n"));
+            clauses.push_str(&format!("        ensures {{ {result} }}\n"));
+        }
+    }
+    let spec = schema.encode();
+    if fields.is_empty() {
+        out.push_str(&format!("domain!({name},{ty},{spec:?});\n"));
+        return;
+    }
+    out.push_str(&format!("pub struct {name} {{\n    value: {ty},\n{fields}}}
+impl {name} {{
+    fn from_validated(value: {ty}) -> crate::json::Parse<Self> {{
+{checks}        Ok(Self {{ value }})
+    }}
+    #[total]
+    pub fn value(&self) -> {ty}
+{clauses}    {{ self.value }}
+    #[total]
+    pub fn into_inner(self) -> {ty}
+{clauses}    {{ self.value }}
+}}
+domain_impl!({name},{ty},{spec:?});\n"));
 }
 
 fn impossible(spec:&Value) -> bool {
