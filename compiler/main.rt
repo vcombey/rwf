@@ -89,6 +89,7 @@ fn main() {
     let (components, shape) = views::index(source.object().unwrap(),incremental);
     let mut cache = incremental::Cache::new(incremental,shape);
     let mut queries = sqlgen::Queries::new();
+    let mut batch = sqlgen::Batch::new();
     let mut modules = Strings::new();
     for route in &routes { modules.insert(route.file.clone(),format!("route_{}",route.name)); }
     for (path, text) in source.object().unwrap() {
@@ -113,11 +114,14 @@ fn main() {
             panic!("module {name} declared by {other} and {path}");
         }
         let filename = format!("{name}.rt");
-        let expanded = sqlgen::scan(&mut queries, &mut db, &contract, src, path, &name, &mut statements, &mut code);
-        cache.view(&components,path,expanded,&filename);
+        batch.push(&queries, src, path, &name, filename);
+        if batch.full() {
+            batch.flush(&mut queries, &mut db, &contract, &mut statements, &mut code, &mut cache, &components);
+        }
         files.insert(path.clone(), name);
         index += 1;
     }
+    batch.flush(&mut queries, &mut db, &contract, &mut statements, &mut code, &mut cache, &components);
     code.push_str(
         "pub fn statement(key:&str)->Option<(&'static str,&'static str,crate::postgres::Cardinality)> { match key {\n",
     );

@@ -29,7 +29,39 @@ Les trois éditions à 30 routes vont de 0,257 à 0,304 s avant et de 0,194 à 0
 
 À 3 000 routes, une édition réutilise 3 001 expansions sur 3 002. Un seul essai ne permet pas de quantifier précisément le gain. Le diagnostic SQL arrive en 0,510 s.
 
-**Avec 300 requêtes différentes, aucun gain établi.** La variante `--distinct` ajoute une condition `AND t.id >= i` avec une constante propre à chaque route. Les cinq éditions vont de 1,275 à 2,289 s avant, de 1,923 à 7,847 s en génération complète optimisée et de 1,157 à 3,111 s en incrémental. La médiane sans changement augmente de 2,147 à 2,360 s. Les 300 textes restent vérifiés à chaque fois. Le diagnostic SQL arrive en 1,021 s.
+**Avec 300 requêtes différentes, aucun gain établi sur `d5a0b8a`.** La variante `--distinct` ajoute une condition `AND t.id >= i` avec une constante propre à chaque route. Les cinq éditions vont de 1,275 à 2,289 s avant, de 1,923 à 7,847 s en génération complète optimisée et de 1,157 à 3,111 s en incrémental. La médiane sans changement augmente de 2,147 à 2,360 s. Les 300 textes restent vérifiés à chaque fois. Le diagnostic SQL arrive en 1,021 s.
+
+## Vérifications PostgreSQL par lots (300 et 3 000 requêtes distinctes)
+
+La suite optimise directement les échanges PostgreSQL dans une même génération, sans rien mettre en cache entre deux exécutions. « Avant » correspond au commit local `d5a0b8a` (générateur incrémental avant regroupement SQL) ; « Après » inclut le regroupement par lots de 60 requêtes, le cache de catalogue limité à l’invocation et la lecture tamponnée. Chaque ligne donne la médiane de N passages appariés en ordre alterné (`--compare-sql`).
+
+| Routes | Textes SQL | Cas | N | Avant (`d5a0b8a`) | Après | Accélération |
+|---:|---:|---|---:|---:|---:|---:|
+| 300 | 300 | Froid | 1 | 1,237 | **0,401** | ×3,1 |
+| 300 | 300 | Identique | 5 | 2,092 | **0,697** | ×3,0 |
+| 300 | 300 | Titre modifié | 5 | 2,605 | **0,654** | ×4,0 |
+| 3 000 | 3 000 | Froid | 1 | 17,569 | **3,198** | ×5,5 |
+| 3 000 | 3 000 | Identique | 3 | 13,526 | **3,038** | ×4,5 |
+| 3 000 | 3 000 | Titre modifié | 3 | 13,986 | **2,991** | ×4,7 |
+
+Données individuelles pour [300 requêtes distinctes](results-sql-300.jsonl) et [3 000 requêtes distinctes](results-sql-3000.jsonl). Les 18 comparaisons appariées (11 à 300 routes, 7 à 3 000 routes) produisent des fichiers identiques octet par octet. Les deux tailles rejettent une base injoignable sur cache chaud et localisent la colonne absente sur `routes/board1/get.rt:8:16` (0,759 s contre 0,749 s à 300 routes ; 0,331 s contre 0,404 s à 3 000 routes).
+
+Les plages observées ne se chevauchent plus :
+- À 300 requêtes distinctes, les cinq éditions vont de 2,306 à 2,796 s avant contre **0,519 à 0,960 s** après ; les cinq passages identiques vont de 1,544 à 3,208 s avant contre **0,451 à 1,300 s** après.
+- À 3 000 requêtes distinctes, les trois éditions vont de 11,109 à 15,133 s avant contre **2,651 à 4,470 s** après ; les trois passages identiques vont de 12,591 à 20,150 s avant contre **2,943 à 3,972 s** après.
+
+### Ce qui a été optimisé sur PostgreSQL
+
+- [Protocole filaire](../../native/postgres.rt) : ajout de `prepare_batch` (pipelining `Parse` + `Describe` sous un seul `Sync`, sans exécution), de `batch` (pipelining `Parse` + `Bind` + `Execute` sous un seul `Sync`) et d’un tampon de lecture de 32 Kio pour éviter deux appels système et deux minuteurs Coil par trame.
+- [Collecte et vérification par lots](../../compiler/sqlgen.rt) : les requêtes SQL distinctes sont accumulées jusqu’à 60 requêtes (ou 128 Kio) puis vérifiées en bloc. En cas d’erreur en cours de lot, la transaction avortée est annulée et le lot est rejoué requête par requête afin de conserver exactement le diagnostic `{path}:{line}:{column}: sql! …` sur la première faute.
+- [Catalogue par invocation](../../compiler/postgres.rt) : les types de paramètres (`format_type`), origines de colonnes (`pg_attribute`), OID de `array_remove`, volatilité de fonctions (`pg_proc`) et clés uniques (`pg_index`) sont résolus par lots et mémorisés uniquement en mémoire pendant l’invocation courante. Rien n’est écrit dans `.rwf-next` ni réutilisé entre deux exécutions.
+- [Analyse d’arbres de requêtes](../../compiler/cardinality.rt) : jusqu’à 60 `CREATE FUNCTION pg_temp.rwf_<tag>_<seq>_<i>(...) BEGIN ATOMIC … END`, un seul `SELECT proname, prosqlbody::text` et le `ROLLBACK` passent dans une même transaction et un seul aller-retour. Les préfixes uniques par lot évitent de reparcourir les tuples morts de `pg_proc_proname_args_nsp_index` entre lots et entre passages. L’analyseur d’arbre emprunte directement `&str` sans allouer un `String` par jeton.
+- [Protocole de benchmark](run.py) : pour soutenir 14 passages successifs de 3 000 `CREATE FUNCTION` + `ROLLBACK` (42 000 fonctions temporaires annulées dans la même instance PostgreSQL), le conteneur PostgreSQL du benchmark borne le WAL (`max_wal_size=64MB`, `min_wal_size=32MB`) sur un tmpfs de 256 Mio (`--memory=512m`, `--cpus=0.5` inchangé). Le conteneur compilateur reste inchangé (`--cpus=1`, `2 800 Mio`).
+
+### Garanties supplémentaires vérifiées
+
+- [Tests natifs de cardinalité et protocole](../../tests/native_cardinality.rt) réussis : ordre des résultats de `batch` et `prepare_batch`, `NoData`, rejet multi-commandes, échec en milieu de lot et reprise après `ROLLBACK`, isolation des tâches et annulation.
+- Sur une application jetable à 76 requêtes distinctes (2 lots de 60 + 16) avec cache chaud : faute injectée en milieu du premier lot (`board35`) et dans le second lot (`board70`) localisées exactement ; `ALTER TABLE … DROP NOT NULL` détecté en `Option<String>` (identique octet par octet au mode complet) ; suppression de clé primaire détectée (`AtMostOne` → `Many`, identique octet par octet) ; suppression de colonne rejetée sur `routes/board1/get.rt:8:16` ; restauration du schéma produisant les octets initiaux.
 
 La préparation hôte passe de 0,560 à 0,156 s à 30 routes, de 1,890 à 0,312 s à 300 et de 19,577 à 1,585 s à 3 000 (une mesure par taille, SQL commun). Elle est chronométrée séparément.
 
@@ -89,5 +121,7 @@ Le commit de référence doit être disponible localement, en plus des [prérequ
 python3 -B benchmarks/compilation/run.py --offline --compare 30 300 > paire.jsonl
 python3 -B benchmarks/compilation/run.py --offline --compare --generation-only --rounds 1 3000 > grande.jsonl
 python3 -B benchmarks/compilation/run.py --offline --compare --generation-only --rounds 5 --distinct 300 > distinctes.jsonl
-python3 -B benchmarks/compilation/summary.py paire.jsonl grande.jsonl distinctes.jsonl
+python3 -B benchmarks/compilation/run.py --offline --compare-sql --rounds 5 300 > sql-300.jsonl
+python3 -B benchmarks/compilation/run.py --offline --compare-sql --rounds 3 3000 > sql-3000.jsonl
+python3 -B benchmarks/compilation/summary.py paire.jsonl grande.jsonl distinctes.jsonl sql-300.jsonl sql-3000.jsonl
 ```

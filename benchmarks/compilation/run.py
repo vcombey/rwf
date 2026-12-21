@@ -15,7 +15,11 @@ def run(*args, **kwargs):
     return sp.run(args, check=True, **kwargs)
 
 
-def stage(work, sizes, compare, distinct):
+ORIGINAL = "419d449cb78e380c81edf692bf4132280b99bd2e"
+BEFORE_SQL = "d5a0b8a29b7aeee61eb542b1ad8145c855ee4fb2"
+
+
+def stage(work, sizes, compare, distinct, baseline=ORIGINAL):
     os.environ["RWF_ASSET_CACHE"] = str(work / "cache")
     # Our fixture emits JSON, a YAML subset. Avoid a dependency on yq.
     converter = work / "yaml2json"
@@ -32,7 +36,7 @@ def stage(work, sizes, compare, distinct):
             "-C",
             ROOT,
             "archive",
-            "419d449cb78e380c81edf692bf4132280b99bd2e",
+            baseline,
             "compiler",
             "native",
             "tools",
@@ -79,11 +83,21 @@ def main(work):
         action="store_true",
         help="also measure the original generator and check byte parity",
     )
+    parser.add_argument(
+        "--compare-sql",
+        action="store_true",
+        help="compare incremental generation before/after PostgreSQL batching on distinct SQL",
+    )
     parser.add_argument("--generation-only", action="store_true")
     parser.add_argument("--distinct", action="store_true", help="vary the SQL predicate per route")
     parser.add_argument("--rounds", type=int, default=3)
     parser.add_argument("sizes", type=int, nargs="+")
     args = parser.parse_args()
+    if args.compare_sql:
+        if args.compare:
+            parser.error("select either --compare or --compare-sql")
+        args.compare = args.distinct = args.generation_only = True
+    baseline = BEFORE_SQL if args.compare_sql else ORIGINAL
     if not (1 <= args.rounds <= 30 and all(1 <= n <= 3000 for n in args.sizes)):
         parser.error("expected 1..30 rounds and 1..3000 routes")
     if args.memory_mib < 512:
@@ -101,6 +115,8 @@ def main(work):
                 "memory_mib": args.memory_mib,
                 "distinct": args.distinct,
                 "compare": args.compare,
+                "baseline": baseline if args.compare else None,
+                "compare_sql": args.compare_sql,
                 "generation_only": args.generation_only,
             }
         ),
@@ -108,7 +124,7 @@ def main(work):
     )
     if (args.compare or args.generation_only) and not args.offline:
         parser.error("comparison and generation-only are offline tests")
-    stage(work, sizes, args.compare, args.distinct)
+    stage(work, sizes, args.compare, args.distinct, baseline)
     app = work / f"app{max(sizes)}"
     pg = run(
         "docker",
@@ -119,11 +135,11 @@ def main(work):
         "--platform",
         "linux/amd64",
         "--cpus=0.5",
-        "--memory=384m",
+        "--memory=512m",
         "--network",
         "none" if args.offline else "bridge",
         "--tmpfs",
-        "/var/lib/postgresql/data:size=128m",
+        "/var/lib/postgresql/data:size=256m",
         "-e",
         "POSTGRES_HOST_AUTH_METHOD=trust",
         "postgres:17-alpine",
@@ -131,6 +147,10 @@ def main(work):
         "listen_addresses=127.0.0.1",
         "-c",
         "shared_buffers=32MB",
+        "-c",
+        "max_wal_size=64MB",
+        "-c",
+        "min_wal_size=32MB",
         stdout=sp.PIPE,
         text=True,
     ).stdout.strip()
@@ -192,6 +212,8 @@ def main(work):
             "PGPORT=5432",
             "-e",
             "RWF_WORKERS=1",
+            "-e",
+            f"COMPARE_SQL={int(args.compare_sql)}",
             "-e",
             f"GENERATION_ONLY={int(args.generation_only)}",
             "-e",

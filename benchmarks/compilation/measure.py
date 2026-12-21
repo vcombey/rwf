@@ -18,6 +18,7 @@ mode, count, *sizes = sys.argv[1:]
 if mode not in ("verified", "offline"):
     raise SystemExit("unknown measurement mode")
 offline = mode == "offline"
+compare_sql = os.environ.get("COMPARE_SQL") == "1"
 
 
 def elapsed(start):
@@ -98,14 +99,14 @@ def replay(pkg, marker):
     return elapsed(start)
 
 
-def sql_error(pkg, original):
+def sql_error(pkg, original, tool, case="sql_error"):
     sources = json.loads(original)
     path = "routes/board1/get.rt"
     sources[path] = sources[path].replace("SELECT t.title", "SELECT t.absent")
     (pkg / "source.json").write_text(json.dumps(sources, separators=(",", ":")))
     start = clock()
     with sp.Popen(
-        ["timeout", "180", generator, "--incremental"],
+        ["timeout", "180", tool, "--incremental"],
         cwd=pkg,
         stderr=sp.PIPE,
         text=True,
@@ -118,7 +119,7 @@ def sql_error(pkg, original):
                 diagnostic = line.strip()
         if proc.wait() in (0, 124) or first is None:
             raise RuntimeError("expected SQL diagnostic")
-        emit(routes=n, case="sql_error", first_s=first, diagnostic=diagnostic)
+        emit(routes=n, case=case, first_s=first, diagnostic=diagnostic)
 
 
 def alarm(*_):
@@ -134,9 +135,32 @@ def snapshot(pkg):
     }
 
 
+def incremental(tool, pkg):
+    start = clock()
+    result = sp.run(
+        ["timeout", "180", tool, "--incremental"],
+        cwd=pkg,
+        stdout=sp.PIPE,
+        text=True,
+        check=True,
+    )
+    (pkg / ".rwf-next").replace(pkg / ".rwf-previous")
+    duration = elapsed(start)
+    report = re.search(r"([0-9]+) modules reused, ([0-9]+) distinct SQL", result.stdout)
+    if not report:
+        raise RuntimeError("missing incremental counters")
+    if compare_sql and int(report[2]) != n:
+        raise RuntimeError("expected one distinct SQL statement per route")
+    return duration, int(report[1]), int(report[2])
+
+
 def compare_full(source, key):
     before = root / ("old" + str(n))
     shutil.copyfile(source, before / "source.json")
+    if compare_sql:
+        baseline, hits, texts = incremental(old_generator, before)
+        emit(**key, baseline_s=baseline, baseline_reused=hits, baseline_distinct_sql=texts)
+        return snapshot(before)
     baseline = timed([old_generator], before, stdout=sys.stderr)
     reference = snapshot(before)
     complete = timed([generator], before, stdout=sys.stderr)
@@ -164,18 +188,7 @@ def measure(pkg, rows):
                 reference = compare_full(source, key)
             start = clock()
             try:
-                result = sp.run(
-                    ["timeout", "180", generator, "--incremental"],
-                    cwd=pkg,
-                    stdout=sp.PIPE,
-                    text=True,
-                    check=True,
-                )
-                (pkg / ".rwf-next").replace(pkg / ".rwf-previous")
-                duration = elapsed(start)
-                report = re.search(r"([0-9]+) modules reused, ([0-9]+) distinct SQL", result.stdout)
-                if not report:
-                    raise RuntimeError("missing incremental counters")
+                duration, reused, distinct = incremental(generator, pkg)
             except sp.CalledProcessError as err:
                 emit(
                     routes=n,
@@ -194,8 +207,8 @@ def measure(pkg, rows):
                 **key,
                 generation_s=duration,
                 generated_bytes=len(code),
-                reused=int(report[1]),
-                distinct_sql=int(report[2]),
+                reused=reused,
+                distinct_sql=distinct,
             )
             if os.environ.get("GENERATION_ONLY") == "1":
                 pass
@@ -320,7 +333,10 @@ for size in sizes:
         failed = True
     # An SQL rejection is measurable even when the application compiler fails.
     try:
-        sql_error(pkg, (Path("/input/pkg" + size) / "source.json").read_text())
+        original = (Path("/input/pkg" + size) / "source.json").read_text()
+        if compare_sql:
+            sql_error(root / ("old" + size), original, old_generator, "baseline_sql_error")
+        sql_error(pkg, original, generator)
     except (RuntimeError, sp.SubprocessError, TimeoutError) as err:
         emit(routes=n, case="sql_error", failure=str(err))
         failed = True

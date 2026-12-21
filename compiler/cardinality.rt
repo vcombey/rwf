@@ -2,7 +2,7 @@
 
 // PostgreSQL's analyzed query records resolved relations, operators and casts.
 // Inspect a SQL-standard function body without executing the query.
-use crate::postgres::{Cardinality, Database, Description, Result};
+use crate::postgres::{Cardinality, Database, Description, Metadata, Result};
 use Cardinality::{ExactlyOne, AtMostOne, Many};
 
 // A parameter acquires a column identity only through a direct comparison
@@ -13,19 +13,19 @@ pub struct Analysis {
     pub nullable: Vec<bool>,
     pub dense: Vec<bool>,
 }
-fn relation(q: &Node, n: &str) -> String {
+fn relation<'a>(q: &Node<'a>, n: &str) -> &'a str {
     let i = n.parse::<usize>().unwrap_or(0);
-    if i == 0 { return String::new(); }
+    if i == 0 { return ""; }
     match q.field(":rtable").children.get(i-1) {
-        Some(rel) => rel.get(":relid").to_string(),
-        None => String::new(),
+        Some(rel) => rel.get(":relid"),
+        None => "",
     }
 }
-fn parameter(mut expr: &Node) -> &Node {
+fn parameter<'a, 'b>(mut expr: &'b Node<'a>) -> &'b Node<'a> {
     while expr.tag == "RELABELTYPE" { expr = expr.field(":arg"); }
     if expr.tag == "PARAM" && expr.get(":paramkind") == "0" { expr } else { &EMPTY }
 }
-fn bind(info: &mut Analysis, param: &Node, relation: &str, att: &str, c: &crate::Contract) -> Result<()> {
+fn bind(info: &mut Analysis, param: &Node<'_>, relation: &str, att: &str, c: &crate::Contract) -> Result<()> {
     let Some(origin) = c.attributes.get(&format!("{relation}/{att}")) else { return Ok(()); };
     let Some(domain) = c.domains.get(origin) else { return Ok(()); };
     let Ok(id) = param.get(":paramid").parse::<usize>() else { return Ok(()); };
@@ -36,7 +36,7 @@ fn bind(info: &mut Analysis, param: &Node, relation: &str, att: &str, c: &crate:
     } else { *slot = Some(domain.clone()); }
     Ok(())
 }
-fn inspect(q: &Node, node: &Node, info: &mut Analysis, c: &crate::Contract) -> Result<()> {
+fn inspect(q: &Node<'_>, node: &Node<'_>, info: &mut Analysis, c: &crate::Contract) -> Result<()> {
     let scope = if node.tag == "QUERY" { node } else { q };
     if node.tag == "QUERY" && matches!(node.get(":commandType"), "2" | "3") {
         let target = relation(node, node.get(":resultRelation"));
@@ -54,16 +54,16 @@ fn inspect(q: &Node, node: &Node, info: &mut Analysis, c: &crate::Contract) -> R
                     }
                 }
             }
-            bind(info, p, &target, entry.get(":resno"), c)?;
+            bind(info, p, target, entry.get(":resno"), c)?;
         }
     }
-    if matches!(node.tag.as_str(), "OPEXPR" | "DISTINCTEXPR") {
+    if matches!(node.tag, "OPEXPR" | "DISTINCTEXPR") {
         let args = &node.field(":args").children;
         if args.len() == 2 {
             for i in 0..2 {
                 let var = &args[i];
                 if var.tag == "VAR" && var.get(":varlevelsup") == "0" && var.get(":vartype") == args[1-i].get(":paramtype") {
-                    bind(info, parameter(&args[1-i]), &relation(scope, var.get(":varno")), var.get(":varattno"), c)?;
+                    bind(info, parameter(&args[1-i]), relation(scope, var.get(":varno")), var.get(":varattno"), c)?;
                 }
             }
         }
@@ -74,7 +74,7 @@ fn inspect(q: &Node, node: &Node, info: &mut Analysis, c: &crate::Contract) -> R
     Ok(())
 }
 
-fn outer(join: &Node, index: &str, optional: bool) -> bool {
+fn outer(join: &Node<'_>, index: &str, optional: bool) -> bool {
     if join.tag == "RANGETBLREF" { return optional && join.get(":rtindex") == index; }
     if join.tag == "JOINEXPR" {
         let kind = join.get(":jointype");
@@ -83,40 +83,106 @@ fn outer(join: &Node, index: &str, optional: bool) -> bool {
     }
     join.tag == "(" && join.children.iter().any(|item| outer(item,index,optional))
 }
-fn possibly_null(q: &Node, expr: &Node) -> bool {
-    match expr.tag.as_str() {
+fn possibly_null(q: &Node<'_>, expr: &Node<'_>) -> bool {
+    match expr.tag {
         "CONST" => expr.get(":constisnull") == "true",
         "VAR" => expr.field(":varnullingrels").children.len() > 1 || outer(q.field(":jointree").field(":fromlist"),expr.get(":varno"),false),
         "RELABELTYPE" => possibly_null(q,expr.field(":arg")),
         "CASEEXPR" => possibly_null(q,expr.field(":defresult"))
             || expr.field(":args").children.iter().any(|arm| possibly_null(q,arm.field(":result"))),
         "COALESCEEXPR" => expr.field(":args").children.iter().all(|arg| {
-            !matches!(arg.tag.as_str(),"CONST"|"COALESCEEXPR"|"RELABELTYPE") || possibly_null(q,arg)
+            !matches!(arg.tag,"CONST"|"COALESCEEXPR"|"RELABELTYPE") || possibly_null(q,arg)
         }),
         "NULLIFEXPR" => true,
         _ => false,
     }
 }
 
-pub fn infer(db: &mut Database, sql: &str, desc: &Description, c: &crate::Contract) -> Result<Analysis> {
-    db.query("BEGIN", &[])?;
-    let result = analyze(db, sql, desc, c);
-    db.query("ROLLBACK", &[])?;
-    result
+// Analyze up to 60 distinct SQL statements in one rolled-back transaction and
+// one pipelined wire exchange. Each statement is compiled into its own
+// temporary function body without executing it.
+pub fn fetch_trees_batch(db: &mut Database, sqls: &[&str], meta: &[Metadata]) -> Result<Vec<String>> {
+    if sqls.is_empty() {
+        return Ok(Vec::new());
+    }
+    if sqls.len() > 60 || sqls.len() != meta.len() {
+        return Err("invalid PostgreSQL analysis batch");
+    }
+    let prefix = db.next_prefix();
+    let mut creates = Vec::with_capacity(sqls.len());
+    for (i, (&sql, m)) in sqls.iter().zip(meta.iter()).enumerate() {
+        creates.push(format!(
+            "CREATE FUNCTION pg_temp.{prefix}{i}({}) RETURNS SETOF record LANGUAGE SQL BEGIN ATOMIC\n{sql}\n; END",
+            m.args
+        ));
+    }
+    let select = format!(
+        "SELECT proname, prosqlbody::text FROM pg_catalog.pg_proc
+         WHERE pronamespace = pg_catalog.pg_my_temp_schema() AND proname LIKE '{prefix}%'"
+    );
+    let mut commands = Vec::with_capacity(sqls.len() + 4);
+    commands.push(("BEGIN ISOLATION LEVEL REPEATABLE READ", Vec::new(), 0));
+    commands.push(("SET LOCAL check_function_bodies = off", Vec::new(), 0));
+    for create in &creates {
+        commands.push((create.as_str(), Vec::new(), 0));
+    }
+    commands.push((select.as_str(), Vec::new(), 2));
+    commands.push(("ROLLBACK", Vec::new(), 0));
+    let results = match db.batch(&commands) {
+        Ok(results) => results,
+        Err(why) => {
+            let _ = db.rollback_if_in_tx();
+            return Err(why);
+        }
+    };
+    let rows = &results[2 + sqls.len()];
+    let mut trees: Vec<Option<String>> = vec![None; sqls.len()];
+    for row in rows {
+        let name = row[0].as_deref().ok_or("missing query tree")?;
+        let idx = name
+            .strip_prefix(prefix.as_str())
+            .and_then(|s| s.parse::<usize>().ok())
+            .ok_or("unexpected query tree")?;
+        if idx >= trees.len() || trees[idx].is_some() {
+            return Err("unexpected query tree");
+        }
+        trees[idx] = Some(row[1].clone().ok_or("missing query tree")?);
+    }
+    let mut out = Vec::with_capacity(sqls.len());
+    for tree in trees {
+        out.push(tree.ok_or("missing query tree")?);
+    }
+    Ok(out)
 }
 
-fn analyze(db: &mut Database, sql: &str, desc: &Description, c: &crate::Contract) -> Result<Analysis> {
-    let mut types = Vec::new();
-    for oid in &desc.params {
-        let rows = db.query("SELECT pg_catalog.format_type($1::oid, NULL)", &[Some(oid.to_string())])?;
-        types.push(rows[0][0].clone().ok_or("unknown parameter type")?);
-    }
-    db.query("SET LOCAL check_function_bodies = off", &[])?;
-    let args = types.join(",");
-    db.query(&format!("CREATE FUNCTION pg_temp.rwf_query({args}) RETURNS SETOF record LANGUAGE SQL BEGIN ATOMIC\n{sql}\n; END"), &[])?;
-    let rows = db.query("SELECT prosqlbody::text FROM pg_catalog.pg_proc
-        WHERE pronamespace = pg_catalog.pg_my_temp_schema() AND proname = 'rwf_query'", &[])?;
-    let tree = rows.first().ok_or("missing query tree")?[0].as_deref().ok_or("missing query tree")?;
+pub fn fetch_tree_one(db: &mut Database, sql: &str, args: &str) -> Result<String> {
+    let prefix = db.next_prefix();
+    let create = format!("CREATE FUNCTION pg_temp.{prefix}0({args}) RETURNS SETOF record LANGUAGE SQL BEGIN ATOMIC\n{sql}\n; END");
+    let select = format!(
+        "SELECT prosqlbody::text FROM pg_catalog.pg_proc
+         WHERE pronamespace = pg_catalog.pg_my_temp_schema() AND proname = '{prefix}0'"
+    );
+    let results = match db.batch(&[
+        ("BEGIN ISOLATION LEVEL REPEATABLE READ", Vec::new(), 0),
+        ("SET LOCAL check_function_bodies = off", Vec::new(), 0),
+        (&create, Vec::new(), 0),
+        (&select, Vec::new(), 1),
+        ("ROLLBACK", Vec::new(), 0),
+    ]) {
+        Ok(results) => results,
+        Err(why) => {
+            let _ = db.rollback_if_in_tx();
+            return Err(why);
+        }
+    };
+    let rows = &results[3];
+    rows.first()
+        .ok_or("missing query tree")?[0]
+        .clone()
+        .ok_or("missing query tree")
+}
+
+pub fn analyze_tree(db: &mut Database, tree: &str, desc: &Description, c: &crate::Contract) -> Result<Analysis> {
     let mut input = tree;
     let root = parse(&mut input, 0)?;
     let query = root.only().only();
@@ -125,45 +191,55 @@ fn analyze(db: &mut Database, sql: &str, desc: &Description, c: &crate::Contract
     let mut info = Analysis { count, inputs: vec![None; desc.params.len()], nullable: Vec::new(), dense: Vec::new() };
     inspect(query, query, &mut info, c)?;
     let outputs = if query.get(":commandType") == "1" { ":targetList" } else { ":returningList" };
-    let remove = if desc.fields.iter().any(|f|f.oid==1009) {
-        let rows=db.query("SELECT 'pg_catalog.array_remove(anycompatiblearray,anycompatible)'::regprocedure::oid", &[])?;
-        rows[0][0].clone().ok_or("missing array_remove")?
+    let remove = if desc.fields.iter().any(|f| f.oid == 1009) {
+        if let Some(oid) = &db.catalog.array_remove {
+            oid.clone()
+        } else {
+            let rows = db.batch(&[(crate::postgres::ARRAY_REMOVE, Vec::new(), 1)])?;
+            let oid = rows[0]
+                .first()
+                .ok_or("missing array_remove")?[0]
+                .clone()
+                .ok_or("missing array_remove")?;
+            db.catalog.array_remove = Some(oid.clone());
+            oid
+        }
     } else { String::new() };
     for entry in &query.field(outputs).children {
         if entry.get(":resjunk") == "true" { continue; }
         let expr = entry.field(":expr");
         info.nullable.push(possibly_null(query, expr));
-        let args=&expr.field(":args").children;
-        info.dense.push(expr.tag=="FUNCEXPR" && expr.get(":funcid")==remove &&
-            args.len()==2 && args[1].tag=="CONST" && args[1].get(":constisnull")=="true");
+        let args = &expr.field(":args").children;
+        info.dense.push(expr.tag == "FUNCEXPR" && expr.get(":funcid") == remove &&
+            args.len() == 2 && args[1].tag == "CONST" && args[1].get(":constisnull") == "true");
     }
     Ok(info)
 }
 
 // nodeToString emits nested nodes, lists and constant byte arrays. Only
 // direct children count: a LIMIT or aggregate in a subquery cannot bound its parent.
-struct Node {
-    tag: String,
-    children: Vec<Node>,
+struct Node<'a> {
+    tag: &'a str,
+    children: Vec<Node<'a>>,
 }
 
-static EMPTY: Node = Node { tag: String::new(), children: Vec::new() };
+static EMPTY: Node<'static> = Node { tag: "", children: Vec::new() };
 
-impl Node {
-    fn only(&self) -> &Node {
+impl<'a> Node<'a> {
+    fn only(&self) -> &Node<'a> {
         if self.children.len() == 1 { &self.children[0] } else { &EMPTY }
     }
-    fn field(&self, name: &str) -> &Node {
+    fn field(&self, name: &str) -> &Node<'a> {
         for (i, child) in self.children.iter().enumerate() {
             if child.tag == name { return self.children.get(i + 1).unwrap_or(&EMPTY); }
         }
         &EMPTY
     }
-    fn get(&self, name: &str) -> &str { &self.field(name).tag }
+    fn get(&self, name: &str) -> &'a str { self.field(name).tag }
     fn present(&self, name: &str) -> bool { !matches!(self.get(name), "" | "<>") }
 }
 
-fn parse(input: &mut &str, depth: usize) -> Result<Node> {
+fn parse<'a>(input: &mut &'a str, depth: usize) -> Result<Node<'a>> {
     if depth > 128 { return Err("PostgreSQL query nested too deeply"); }
     let s = input.trim_start();
     let first = s.as_bytes().first().copied().ok_or("truncated query tree")?;
@@ -178,10 +254,10 @@ fn parse(input: &mut &str, depth: usize) -> Result<Node> {
         }
         if n == 0 || n > s.len() { return Err("invalid query token"); }
         *input = &s[n..];
-        return Ok(Node { tag: s[..n].to_string(), children: Vec::new() });
+        return Ok(Node { tag: &s[..n], children: Vec::new() });
     }
     *input = &s[1..];
-    let tag = if first == b'{' { parse(input, depth + 1)?.tag } else { s[..1].to_string() };
+    let tag = if first == b'{' { parse(input, depth + 1)?.tag } else { &s[..1] };
     let mut children = Vec::new();
     loop {
         *input = input.trim_start();
@@ -193,7 +269,7 @@ fn parse(input: &mut &str, depth: usize) -> Result<Node> {
     }
 }
 
-fn small_limit(expr: &Node) -> bool {
+fn small_limit(expr: &Node<'_>) -> bool {
     // PostgreSQL widens integer literals to bigint via int8(int4).
     let n = if expr.tag == "FUNCEXPR" && expr.get(":funcid") == "481" {
         expr.field(":args").only()
@@ -203,30 +279,39 @@ fn small_limit(expr: &Node) -> bool {
     }
     for child in &n.children {
         if child.tag == "[" && child.children.len() == 8 {
-            return matches!(child.children[0].tag.as_str(), "0" | "1")
+            return matches!(child.children[0].tag, "0" | "1")
                 && child.children[1..].iter().all(|b| b.tag == "0");
         }
     }
     false
 }
 
-fn fixed(db: &mut Database, expr: &Node) -> Result<bool> {
-    match expr.tag.as_str() {
+fn fixed(db: &mut Database, expr: &Node<'_>) -> Result<bool> {
+    match expr.tag {
         "PARAM" | "CONST" => Ok(true),
         "RELABELTYPE" => fixed(db, expr.field(":arg")),
         "FUNCEXPR" => {
             for arg in &expr.field(":args").children {
                 if !fixed(db, arg)? { return Ok(false); }
             }
-            let rows = db.query("SELECT 1 FROM pg_catalog.pg_proc WHERE oid=$1::oid AND provolatile IN ('i','s') AND NOT proretset",
-                &[Some(expr.get(":funcid").to_string())])?;
-            Ok(!rows.is_empty())
+            let funcid = expr.get(":funcid");
+            if let Some(&cached) = db.catalog.fixed.get(funcid) {
+                return Ok(cached);
+            }
+            let rows = db.batch(&[(
+                "SELECT 1 FROM pg_catalog.pg_proc WHERE oid=$1::oid AND provolatile IN ('i','s') AND NOT proretset",
+                vec![Some(funcid.to_string())],
+                1,
+            )])?;
+            let ok = !rows[0].is_empty();
+            db.catalog.fixed.insert(funcid.to_string(), ok);
+            Ok(ok)
         }
         _ => Ok(false),
     }
 }
 
-fn unique(db: &mut Database, rel: &Node, index: &str, condition: &Node) -> Result<bool> {
+fn unique(db: &mut Database, rel: &Node<'_>, index: &str, condition: &Node<'_>) -> Result<bool> {
     let args = &condition.field(":args").children;
     if condition.tag == "BOOLEXPR" && condition.get(":boolop") == "and" {
         for arg in args {
@@ -240,22 +325,37 @@ fn unique(db: &mut Database, rel: &Node, index: &str, condition: &Node) -> Resul
             || !fixed(db, &args[1-i])? { continue; }
         // Match the actual btree equality operator and collation. Partial,
         // deferred and inherited keys cannot guarantee a single visible row.
-        let rows = db.query("SELECT 1 FROM pg_catalog.pg_index i
-            JOIN pg_catalog.pg_opclass c ON c.oid=i.indclass[0]
-            JOIN pg_catalog.pg_am a ON a.oid=c.opcmethod AND a.amname='btree'
-            JOIN pg_catalog.pg_amop o ON o.amopfamily=c.opcfamily AND o.amopstrategy=3
-            WHERE i.indrelid=$1::oid AND i.indnkeyatts=1 AND i.indkey[0]=$2::smallint
-              AND i.indisunique AND i.indisvalid AND i.indimmediate AND i.indpred IS NULL
-              AND i.indcollation[0]=$3::oid AND o.amopopr=$4::oid
-              AND NOT EXISTS (SELECT FROM pg_catalog.pg_inherits WHERE inhparent=i.indrelid)",
-            &[Some(rel.get(":relid").to_string()), Some(col.get(":varattno").to_string()),
-              Some(condition.get(":inputcollid").to_string()), Some(condition.get(":opno").to_string())])?;
-        if !rows.is_empty() { return Ok(true); }
+        let key = (
+            rel.get(":relid").to_string(),
+            col.get(":varattno").to_string(),
+            condition.get(":inputcollid").to_string(),
+            condition.get(":opno").to_string(),
+        );
+        let found = if let Some(&cached) = db.catalog.unique.get(&key) {
+            cached
+        } else {
+            let rows = db.batch(&[(
+                "SELECT 1 FROM pg_catalog.pg_index i
+                    JOIN pg_catalog.pg_opclass c ON c.oid=i.indclass[0]
+                    JOIN pg_catalog.pg_am a ON a.oid=c.opcmethod AND a.amname='btree'
+                    JOIN pg_catalog.pg_amop o ON o.amopfamily=c.opcfamily AND o.amopstrategy=3
+                    WHERE i.indrelid=$1::oid AND i.indnkeyatts=1 AND i.indkey[0]=$2::smallint
+                      AND i.indisunique AND i.indisvalid AND i.indimmediate AND i.indpred IS NULL
+                      AND i.indcollation[0]=$3::oid AND o.amopopr=$4::oid
+                      AND NOT EXISTS (SELECT FROM pg_catalog.pg_inherits WHERE inhparent=i.indrelid)",
+                vec![Some(key.0.clone()), Some(key.1.clone()), Some(key.2.clone()), Some(key.3.clone())],
+                1,
+            )])?;
+            let ok = !rows[0].is_empty();
+            db.catalog.unique.insert(key, ok);
+            ok
+        };
+        if found { return Ok(true); }
     }
     Ok(false)
 }
 
-fn cardinality(db: &mut Database, q: &Node) -> Result<Cardinality> {
+fn cardinality(db: &mut Database, q: &Node<'_>) -> Result<Cardinality> {
     if q.get(":limitOption") == "0" && small_limit(q.field(":limitCount")) { return Ok(AtMostOne); }
     if q.get(":hasTargetSRFs") != "false" || q.present(":setOperations") || q.present(":groupingSets") {
         return Ok(Many);
