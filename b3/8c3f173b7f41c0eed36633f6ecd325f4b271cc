@@ -1,0 +1,71 @@
+GLOSSARY.md
+  s_b65d79ac96e8de::t_1e6948b5905e2e 22-25
+README.md
+  s_b65d79ac96e8de::t_bfa2b412302c25 59-76
+browser/rwf-htmx.mjs
+  s_b65d79ac96e8de::t_ea4bcb4c2811e2 1,195,236-255,319-322,388
+browser/rwf-loading.mjs
+  s_b65d79ac96e8de::t_b25d91add96d06 1-92
+compiler/loading.rt
+  s_b65d79ac96e8de::t_468e5d7b8aaa14 1-53
+compiler/main.rt
+  s_b65d79ac96e8de::t_e8cdadc2e4cd59 13
+compiler/routes.rt
+  s_b65d79ac96e8de::t_bdba7eb7441d7d 310-313,317,339,410,621,651,655,658
+docs/adr/0002-route-loading-scope.md
+  s_b65d79ac96e8de::t_14b2e6da2cea34 1-22
+docs/adr/0003-route-loading-delivery.md
+  s_b65d79ac96e8de::t_6b54026cd72d5f 1-25
+examples/journal/README.md
+  s_b65d79ac96e8de::t_7b011d44a00145 34
+examples/journal/messages.mf2.json
+  s_b65d79ac96e8de::t_e12ad2276791b8 5,43
+examples/journal/routes/article/loading.rt
+  s_b65d79ac96e8de::t_e1cf5c6401f7fe 1-16
+examples/journal/routes/layout.rt
+  s_b65d79ac96e8de::t_79f9acd73ed95c 14
+examples/journal/routes/loading.rt
+  s_b65d79ac96e8de::t_040eef04344484 1-12
+examples/journal/static/loading.css
+  s_b65d79ac96e8de::t_4b1ffe91df1955 1-21
+host/host.rt
+  s_b65d79ac96e8de::t_ed42e5992105e6 264,267,351,407,446,481-500,542-544
+host/http.rt
+  s_b65d79ac96e8de::t_9e303f96a00b36 148,196-202,208-210,229,256
+host/live.rt
+  s_b65d79ac96e8de::t_4e00bfc247176a 52-53,65-78
+host/loading.rt
+  s_b65d79ac96e8de::t_fe39cd8eeab9bf 1-64
+host/modules.txt
+  s_b65d79ac96e8de::t_305769571d7e70 21
+site/build.sh
+  s_b65d79ac96e8de::t_0f796417810529 13
+site/guide.json
+  s_b65d79ac96e8de::t_ed2f4e503fcfed 321-332
+src/rwf.rt
+  s_b65d79ac96e8de::t_b0143c287691e7 92-93,96,98,281
+tests/layout-server.mjs
+  s_b65d79ac96e8de::t_3e8e69a80fce0f 6,20,46-47,51
+tests/layouts.sh
+  s_b65d79ac96e8de::t_6d63c34d0cc2f6 50,116,123-129,139
+tests/loading.sh
+  s_b65d79ac96e8de::t_1b83bc7200ad43 1-126
+tests/native.sh
+  s_b65d79ac96e8de::t_66d11402e64e5f 39-41,81
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b38c3f173b7f41c0eed36633f6ecd325f4b271cc",
+  "prompts": {},
+  "sessions": {
+    "s_b65d79ac96e8de": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2950a-13ec-7210-bd68-6d035754d428",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    }
+  }
+}
