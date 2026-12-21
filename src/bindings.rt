@@ -16,6 +16,21 @@ macro_rules! domain {
 }
 
 macro_rules! domain_impl {
+    // All validation for this domain is expressible by the generated checks.
+    ($name:ident, $base:ty, direct) => {
+        impl $name {
+            #[total]
+            pub fn new(value: $base) -> $crate::json::Parse<Self> {
+                Self::from_validated(value)
+            }
+        }
+        impl $crate::json::Decode for $name {
+            fn decode(value: &$crate::json::Value) -> $crate::json::Parse<Self> {
+                Self::new($crate::json::Decode::decode(value)?)
+            }
+        }
+        domain_impl!($name, $base);
+    };
     ($name:ident, $base:ty, $spec:literal) => {
         impl $name {
             pub fn new(value: $base) -> $crate::json::Parse<Self> {
@@ -24,18 +39,21 @@ macro_rules! domain_impl {
                 Self::from_validated(value)
             }
         }
+        impl $crate::json::Decode for $name {
+            fn decode(value: &$crate::json::Value) -> $crate::json::Parse<Self> {
+                $crate::schema::validate(&$crate::json::parse($spec)?, value)?;
+                Self::from_validated($crate::json::Decode::decode(value)?)
+            }
+        }
+        domain_impl!($name, $base);
+    };
+    ($name:ident, $base:ty) => {
         impl Clone for $name {
             #[total]
             fn clone(&self) -> Self { Self { value: self.value.clone() } }
         }
         impl $crate::rwf::Encode for $name {
             fn encode(&self) -> String { self.value.encode() }
-        }
-        impl $crate::json::Decode for $name {
-            fn decode(value: &$crate::json::Value) -> $crate::json::Parse<Self> {
-                $crate::schema::validate(&$crate::json::parse($spec)?, value)?;
-                Self::from_validated($crate::json::Decode::decode(value)?)
-            }
         }
         impl $crate::rows::Column for $name {
             fn column(raw: Option<String>) -> $crate::rwf::Task<Self> {

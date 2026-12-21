@@ -7,7 +7,7 @@ use std::time::Duration;
 pub type Result<T> = std::result::Result<T, &'static str>;
 pub type Cell = Option<String>;
 pub type Rows = Vec<Vec<Cell>>;
-pub enum Cardinality { ExactlyOne, AtMostOne, Many }
+pub use rwf_rules::Cardinality;
 const LIMIT: usize = 16777216;
 
 pub struct Field {
@@ -372,17 +372,6 @@ pub async fn signature(db: &mut Database, desc: &Description) -> Result<String> 
         sig.push_str(&format!("|{}:{}:{}:{}", f.name, f.oid, source, nullable));
     }
     Ok(sig)
-}
-
-impl Cardinality {
-    #[total]
-    fn check(self, rows: usize) -> Result<()> {
-        match self {
-            Self::ExactlyOne if rows != 1 => Err("expected exactly one row"),
-            Self::AtMostOne if rows > 1 => Err("expected at most one row"),
-            _ => Ok(()),
-        }
-    }
 }
 
 impl Database {

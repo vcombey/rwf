@@ -1,0 +1,28 @@
+// Compiled against the generator's actual models, including all input paths.
+fn main() {
+    use generated::*;
+    use rows::Column;
+    assert_eq!(Temperature::new(-10).unwrap().value(), -10);
+    assert_eq!(Temperature::new(4).unwrap().clone().into_inner(), 4);
+    assert!(Temperature::new(-11).is_err());
+    assert!(Temperature::new(5).is_err());
+    assert!(Rank::new(0).is_err());
+    assert_eq!(Rank::new(10).unwrap().value(), 10);
+    assert!(Rank::new(11).is_err());
+    assert!(Counter::new(2147483648).is_err());
+    assert_eq!(Counter::new(2147483649).unwrap().value(), 2147483649);
+    assert!(MixedRule::new(3).is_err());
+    assert!(MixedRule::new(4).is_ok());
+    assert!(PartialRange::new(0).is_err());
+    assert!(PartialRange::new(1).is_ok());
+    assert!(Initials::new("é".to_string()).is_err());
+    assert_eq!(Initials::new("é🐈".to_string()).unwrap().clone().into_inner(), "é🐈");
+    assert!(Initials::new("a\0b".to_string()).is_err());
+    assert!(Initials::column(Some("🐈🐈🐈".to_string())).is_ok());
+    assert!(Initials::column(Some("🐈🐈🐈🐈".to_string())).is_err());
+    assert!(read_json_Initials(r#""é🐈""#).is_ok());
+    assert!(read_json_Initials(r#""é""#).is_err());
+    assert!(Latin::new("éé".to_string()).is_err());
+    assert!(Latin::new("ab".to_string()).is_ok());
+    println!("PASS signed and unsigned bounds, Unicode lengths, SQL columns and residual validation");
+}

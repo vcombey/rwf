@@ -1,0 +1,38 @@
+#![total]
+
+// Pure decisions shared by the generator and the server. Keep IO and the
+// observation of the row count, session and token outside this library.
+#[derive(Drop)]
+pub enum Cardinality { ExactlyOne, AtMostOne, Many }
+
+impl Cardinality {
+    pub fn check(self, rows: usize) -> Result<(), &'static str> {
+        match self {
+            Self::ExactlyOne if !exactly_one(rows) => Err("expected exactly one row"),
+            Self::AtMostOne if !at_most_one(rows) => Err("expected at most one row"),
+            _ => Ok(()),
+        }
+    }
+}
+
+fn exactly_one(rows: usize) -> bool
+    ensures { result ≡ eqb rows 1 }
+{
+    rows == 1
+}
+
+fn at_most_one(rows: usize) -> bool
+    ensures { result ≡ ltb rows 2 }
+{
+    rows <= 1
+}
+
+pub fn csrf(valid: bool, login: bool) -> u32
+    ensures { valid ≡ false → result ≡ 403 }
+{
+    if !valid { 403 } else if login { 303 } else { 200 }
+}
+
+pub fn validation_status(preview: bool, failure: u32) -> u32 {
+    if preview { 200 } else { failure }
+}

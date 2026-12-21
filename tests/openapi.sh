@@ -28,7 +28,16 @@ prepare() {
     jq '.components.securitySchemes.basicAuth.scheme="digest" |
         .paths["/zen"].get = {operationId:"metaGetZen", responses:{"200":{description:"ok"}}}' "$fixtures/stripe.json" >"$tmp/secured"
     bash "$root/tools/stage.sh" app "$tmp/more" "$fixtures/requests" "$root/starter"
-    jq '.info.description=("x"*1048577)' "$fixtures/requests.json" >"$tmp/more/openapi.input.json"
+    jq '.info.description=("x"*1048577) |
+        .components.schemas += {
+            Temperature:{type:"integer", minimum:-10, exclusiveMaximum:5},
+            Rank:{type:"integer",format:"uint32",minimum:0,exclusiveMinimum:true,maximum:10},
+            Counter:{type:"integer",format:"int64",exclusiveMinimum:2147483648},
+            MixedRule:{type:"integer",minimum:1,maximum:9,enum:[2,4]},
+            PartialRange:{type:"integer",minimum:0.5,maximum:3},
+            Initials:{type:"string",minLength:2,maxLength:3},
+            Latin:{type:"string",minLength:1,maxLength:3,pattern:"^[a-z]+$"}
+        }' "$fixtures/requests.json" >"$tmp/more/openapi.input.json"
 }
 if [[ ${1:-} == --prepare ]]; then tmp=$2; prepare; exit; fi
 if [[ ${1:-} == --run ]]; then tmp=$2
@@ -156,3 +165,14 @@ cd "$tmp/more"
 "$gen"
 compile more
 bash "$fixtures/replay.sh" ./more
+grep -Fq 'ghost minLength:' generated.rt
+grep -Fq 'ghost maxLength:' generated.rt
+grep -Fq 'ghost minimum: { (pos 0 -ℤ pos 10) ≤ℤ value }' generated.rt
+grep -Fq 'ghost maximum: { value ≤ℤ pos 4 }' generated.rt
+grep -Fq 'ghost minimum: { 1 ≤ value }' generated.rt
+grep -Fq 'ghost minimum: { pos 2147483649 ≤ℤ value }' generated.rt
+sed '/^fn main() { host::main(); }$/d' main.rt >entry
+cat "$fixtures/refinements.rt" >>entry
+mv entry main.rt
+compile refinements
+./refinements

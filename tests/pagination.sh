@@ -22,6 +22,17 @@ generator=$PWD/bazel-bin/$pkg/gen/app
 generate() { (cd "$tmp/app" && "$generator"); }
 generate
 bazel build "//$pkg/app:app" "$@"
+# Corrupt only the title constructor. The field invariant must still prevent
+# construction of a value that the original schema would reject.
+file="$tmp/app/generated.rt"
+sed '/^impl ArticleFormTitle {$/,/^}$/s/if count > 200 /if count > 201 /' "$file" >"$tmp/bad"
+grep -q 'if count > 201 ' "$tmp/bad"
+mv "$tmp/bad" "$file"
+if bazel build "//$pkg/app:app" "$@" >"$tmp/log" 2>&1 || ! grep -q 'ArticleFormTitle.*from_validated' "$tmp/log"; then
+    tail -100 "$tmp/log" >&2
+    exit 1
+fi
+echo 'PASS the generated maxLength invariant rejects a weakened title check'
 cp "$inputs/wide.json" "$tmp/app/openapi.input.json"
 generate
 # 214748365 * 10 is the first offset above i32::MAX. The other page

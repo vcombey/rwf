@@ -41,8 +41,7 @@ impl Incoming {
     }
     pub fn csrf_status(&self, supplied: &str) -> u32 {
         let token = if supplied.is_empty() { crate::host::get(&self.headers, "x-csrf-token") } else { supplied };
-        if self.csrf.is_empty() || !crypto::equal(token, &self.csrf) { 403 }
-        else if self.login { 303 } else { 200 }
+        rwf_rules::csrf(!self.csrf.is_empty() && crypto::equal(token, &self.csrf), self.login)
     }
 }
 

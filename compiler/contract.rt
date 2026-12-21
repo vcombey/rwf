@@ -724,7 +724,7 @@ impl Contract {
     }
     pub fn models(&self, out: &mut String) {
         out.push_str("ghost { from Rattle.core.specs.Text.Utf8 use AreScalars, encode_all };\n");
-        out.push_str("pub fn schema_ref(key:&str)->Option<&'static str>{match key{\n");
+        out.push_str("#[total] pub fn schema_ref(key:&str)->Option<&'static str>{match key{\n");
         if !self.links.is_empty() {
             for (key,_) in self.schemas().entries() {
                 let name=model(key);
@@ -843,6 +843,19 @@ fn integer_bound(schema: &Value, lower: bool) -> Option<i64> {
     }
 }
 
+// Keep the full schema validator whenever a rule is not compiled here.
+// Whitelist metadata so a new validation keyword cannot be silently dropped.
+fn domain_validation(schema: &Value, direct: bool) -> String {
+    if direct && schema.entries().iter().all(|(k,_)| matches!(k.as_str(),
+        "type" | "description" | "origin" | "title" | "readOnly" | "writeOnly" | "example" | "default"
+    ) || match schema.s("type") {
+        "integer" => matches!(k.as_str(), "minimum" | "maximum" | "format" | "exclusiveMinimum" | "exclusiveMaximum"),
+        "string" => matches!(k.as_str(), "minLength" | "maxLength") ||
+            (k.as_str()=="format" && schema.s("format")=="password"),
+        _ => false,
+    }) { "direct".to_string() } else { format!("{:?}",schema.encode()) }
+}
+
 // String's mathematical model is UTF-8 bytes. Quantify over the scalar
 // sequence that encodes those bytes, just as core::str::Chars::count does.
 fn text_domain(out: &mut String, name: &str, schema: &Value) {
@@ -860,13 +873,14 @@ fn text_domain(out: &mut String, name: &str, schema: &Value) {
         checks.push_str(&format!("        if count {op} {n} {{ return Err({error:?}); }}\n"));
         clauses.push_str(&format!("        ensures {key} {{ {encoding} result ≡ encode_all chars → {fact} }}\n"));
     }
-    let spec = schema.encode();
+    let validator = domain_validation(schema,true);
     out.push_str(&format!("pub struct {name} {{
     value: String,
 {fields}}}
 impl {name} {{
     #[total]
     fn from_validated(value: String) -> crate::json::Parse<Self> {{
+        if value.as_str().contains('\\0') {{ return Err(crate::json::INVALID); }}
         let count = value.as_str().chars().count();
 {checks}        Ok(Self {{ value }})
     }}
@@ -874,7 +888,7 @@ impl {name} {{
     pub fn into_inner(self) -> String
 {clauses}    {{ self.value }}
 }}
-domain_impl!({name},String,{spec:?});\n"));
+domain_impl!({name},String,{validator});\n"));
 }
 
 fn emit_domain(out: &mut String, name: &str, ty: &str, schema: &Value) {
@@ -884,11 +898,22 @@ fn emit_domain(out: &mut String, name: &str, ty: &str, schema: &Value) {
     let mut fields = String::new();
     let mut checks = String::new();
     let mut clauses = String::new();
+    let mut direct = true;
     if matches!(ty, "i32" | "i64" | "u32") {
-        for key in ["minimum", "maximum"] {
+        for (key, strict) in [("minimum","exclusiveMinimum"), ("maximum","exclusiveMaximum")] {
+            if schema.has(key) && schema.at(key).integer().is_err() { direct = false; }
+            if let Some(raw) = schema.get(strict) {
+                if !matches!(raw,Value::Bool(_)) {
+                    let n = raw.integer().ok();
+                    if n.is_none() || n == Some(i64::MAX) || n == Some(i64::MIN) { direct = false; }
+                }
+            }
             let Some(n) = integer_bound(schema, key == "minimum") else { continue; };
-            if ty == "i32" && i32::try_from(n).is_err() { continue; }
-            if ty == "u32" && u32::try_from(n).is_err() { continue; }
+            if (ty == "i32" && i32::try_from(n).is_err()) ||
+                (ty == "u32" && u32::try_from(n).is_err()) {
+                direct = false;
+                continue;
+            }
             let (op, bound) = if ty == "u32" {
                 ("≤", n.to_string())
             } else if n < 0 {
@@ -906,11 +931,11 @@ fn emit_domain(out: &mut String, name: &str, ty: &str, schema: &Value) {
             clauses.push_str(&format!("        ensures {key} {{ {result} }}\n"));
         }
     }
-    let spec = schema.encode();
     if fields.is_empty() {
-        out.push_str(&format!("domain!({name},{ty},{spec:?});\n"));
+        out.push_str(&format!("domain!({name},{ty},{:?});\n",schema.encode()));
         return;
     }
+    let validator = domain_validation(schema,direct);
     out.push_str(&format!("pub struct {name} {{\n    value: {ty},\n{fields}}}
 impl {name} {{
     #[total]
@@ -924,7 +949,7 @@ impl {name} {{
     pub fn into_inner(self) -> {ty}
 {clauses}    {{ self.value }}
 }}
-domain_impl!({name},{ty},{spec:?});\n"));
+domain_impl!({name},{ty},{validator});\n"));
 }
 
 fn impossible(spec:&Value) -> bool {
