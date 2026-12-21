@@ -1,0 +1,75 @@
+README.md
+  s_c387083e8c827d::t_a88ad4385485ed 81-82
+benchmarks/compilation/README.md
+  s_c387083e8c827d::t_dfc2198c761c96 1-89
+benchmarks/compilation/bootstrap.log.txt
+  s_c387083e8c827d::t_5696eb877c9753 1-75
+benchmarks/compilation/bootstrap.sh
+  s_c387083e8c827d::t_18705cf2cf1070 1-21
+benchmarks/compilation/comparaison.md
+  s_c387083e8c827d::t_564460eec0e036 1-93
+benchmarks/compilation/essai-json.md
+  s_c387083e8c827d::t_b8765ca4452373 1-26
+benchmarks/compilation/fixture.py
+  s_c387083e8c827d::t_5bc97f07dead8b 1-81
+benchmarks/compilation/measure.py
+  s_c387083e8c827d::t_8456b73fa05e53 1-334
+benchmarks/compilation/results-3000.jsonl
+  s_c387083e8c827d::t_dbaea702673806 1-8
+benchmarks/compilation/results-distinct-repeat.jsonl
+  s_c387083e8c827d::t_3d01c056ee89f4 1-52
+benchmarks/compilation/results-distinct.jsonl
+  s_c387083e8c827d::t_f55b888560a7e1 1-28
+benchmarks/compilation/results-final-3000.jsonl
+  s_c387083e8c827d::t_990421e6dfb5af 1-16
+benchmarks/compilation/results-final-distinct.jsonl
+  s_c387083e8c827d::t_c50aae1dd67bd4 1-40
+benchmarks/compilation/results-final.jsonl
+  s_c387083e8c827d::t_8627a9e5adcdfa 1-80
+benchmarks/compilation/results-paired-3000.jsonl
+  s_c387083e8c827d::t_106db565fbd5b8 1-16
+benchmarks/compilation/results-paired.jsonl
+  s_c387083e8c827d::t_07b9751be550f8 1-78
+benchmarks/compilation/results.jsonl
+  s_c387083e8c827d::t_023e8225d5a5e9 1-48
+benchmarks/compilation/run.py
+  s_c387083e8c827d::t_595f32afebab59 1-221
+benchmarks/compilation/summary.py
+  s_c387083e8c827d::t_715589e47dd73b 1-35
+benchmarks/compilation/verified.py
+  s_c387083e8c827d::t_2b036e70b1edda 1-56
+compiler/incremental.rt
+  s_c387083e8c827d::t_06e10359e1a017 1-99
+compiler/main.rt
+  s_c387083e8c827d::t_19e327e1da5f9b 5,72,88-93,100-101,116-117,129,143
+compiler/routes.rt
+  s_c387083e8c827d::t_0a4c634fb3ce09 93-95,132,134-138,642-647,662
+compiler/sqlgen.rt
+  s_c387083e8c827d::t_003181da87bd57 132-142,144,210-223,236,239,245,253
+compiler/views.rt
+  s_c387083e8c827d::t_26e064a2e21742 7-10,14,16-22,26
+tests/cli.sh
+  s_c387083e8c827d::t_fc0c0cd159d345 28-42,92-96,146,174-176,178-189
+tests/views.sh
+  s_c387083e8c827d::t_9a011846a848c5 47-73
+tools/build.sh
+  s_c387083e8c827d::t_443a0696ed4b07 53-70,80-84
+tools/stage.sh
+  s_c387083e8c827d::t_53b2ced9cff013 18-33,35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d5a0b8a29b7aeee61eb542b1ad8145c855ee4fb2",
+  "prompts": {},
+  "sessions": {
+    "s_c387083e8c827d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29a55-a0ec-7db1-a32f-9f08c2d24f08",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    }
+  }
+}
