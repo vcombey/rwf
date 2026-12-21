@@ -1,0 +1,16 @@
+#![dialect(Rust)]
+use crate::rwf::*;
+use crate::generated::*;
+
+pub fn loading(locale: &str) -> Html {
+    html! {
+      <section role="status" class="journal-loading">
+        <div></div>
+        <p>{msg_loading_article(locale)}</p>
+        <div></div>
+        <div></div>
+        <div></div>
+        <div></div>
+      </section>
+    }
+}

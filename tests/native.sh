@@ -36,7 +36,9 @@ reject '.locales.fr.too_short |= sub("minimum";"other")' 'too_short: inconsisten
 reject '.locales.en.settings=".unknown"' 'settings: unsupported message' messages.input.json
 reject '.components.schemas.ArticleId={type:"object",properties:{}}' 'components/schemas/ArticleId collides with articles.id'
 reject '.paths["/"].get.operationId="Feed"' 'generated response collision between'
-echo 'PASS native OpenAPI and TypedSQL rejections'
+reject '.["routes/loading.rt"] |= sub("pub fn loading";"pub async fn loading")' 'routes/loading.rt: expected pub fn loading' source.json
+reject '.["routes/article/loading.rt"] |= sub("locale: &str";"locale: String")' 'routes/article/loading.rt: expected pub fn loading' source.json
+echo 'PASS native OpenAPI, loading views and TypedSQL rejections'
 "$generator"
 bash "$root/tools/assets.sh" "$PWD/static" "$journal"
 grep -q 'pub type SessionUser = UserId;' generated.rt
@@ -76,6 +78,7 @@ sed $'1,/^\r$/d' response | jq -e '. == {name:"Ada"}' >/dev/null
 printf 'GET / HTTP/1.1\r\n\r\n' | ./starter --request >response
 grep -q 'data-rwf-root="routes"' response
 grep -q 'data-rwf-page=""' response
+if grep -q 'data-rwf-loading=' response; then exit 1; fi
 bash "$root/tools/assets.sh" "$PWD/static" "$tmp/hello"
 [[ -s static/htmx.min.js && -s static/morphdom.mjs && ! -e static/ui-sdk && ! -e static/swagger-ui && ! -e static/marked.mjs ]]
 mkdir -p "$tmp/service/static" "$tmp/api"

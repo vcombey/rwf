@@ -56,6 +56,24 @@ fn preview(title: &str, author: &str) -> Html {
 
 Inside an element, `{expr}` escapes text and inserts an `Html` fragment directly. Plain text and explicit strings can share a line, as in `<p>Hello,{" "}{name}!</p>`. Use explicit strings for literal braces or a less-than sign. When migrating older views, replace `@{page}` with `{page}`. Ordinary function calls such as `{tags(items)}` still work. See the [component design](docs/adr/0001-view-component-calls.md) for examples.
 
+## Route loading views
+
+Add [`routes/loading.rt`](examples/journal/routes/loading.rt) to show a placeholder when opening a page takes longer than 150 ms. Use `pub fn loading() -> Html` for a language-independent skeleton. To translate the view, declare the locale as in [Journal's article view](examples/journal/routes/article/loading.rt).
+
+```rust
+#![dialect(Rust)]
+use crate::rwf::*;
+use crate::generated::*;
+
+pub fn loading(locale: &str) -> Html {
+    html! { <p role="status">{msg_loading_article(locale)}</p> }
+}
+```
+
+The closest loading file above the destination GET wins. Keep it synchronous and independent of user data. A boosted link with a typed `href={url!(...)}` uses a template already in the current document. Links sharing a loading file reuse the same template in the page language. Forms, fragment requests and Auto Refresh leave the page in place.
+
+On a direct visit or reload, the server can stream the layout and placeholder while the action runs. JavaScript applies the final document from the same response. Authentication runs first. Routes with dynamic response headers or possible redirects wait for a complete response. Once streaming starts, the HTTP status stays 200 even if the action later fails. RWF shows the error page, marks it `noindex` and logs the action status. JSON and HTMX requests retain their HTTP status.
+
 ## Start a project
 
 ```sh

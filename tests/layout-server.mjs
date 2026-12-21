@@ -3,7 +3,7 @@
 import {createServer} from 'node:http';
 import {readFileSync} from 'node:fs';
 
-const assets = new Map(['journal.mjs', 'marked.mjs', 'purify.mjs', 'navigation.mjs', 'htmx.min.js', 'morphdom.mjs', 'rwf-layout.mjs', 'rwf-htmx.mjs']
+const assets = new Map(['journal.mjs', 'marked.mjs', 'purify.mjs', 'navigation.mjs', 'htmx.min.js', 'morphdom.mjs', 'rwf-layout.mjs', 'rwf-loading.mjs', 'rwf-htmx.mjs']
   .map(name => ['/static/' + name, readFileSync('static/' + name)]));
 const pending = new Map();
 const server = createServer((req, res) => {
@@ -17,7 +17,7 @@ const server = createServer((req, res) => {
     return res.end();
   }
   if (path === '/pending') return res.end(String(pending.size));
-  const match = /^\/(Ada|%41da|Bob)\/(home|posts|slow)$/.exec(path);
+  const match = /^\/(Ada|%41da|Bob)\/(home|posts|slow|missing)$/.exec(path);
   if (!match) return res.writeHead(404).end();
   const [, name, tab] = match;
   const title = decodeURIComponent(name) + ' ' + tab;
@@ -43,10 +43,12 @@ const server = createServer((req, res) => {
         <script defer src="/static/htmx.min.js"></script><script type="module" src="/static/rwf-htmx.mjs"></script>
         <script type="module" src="/static/${journal ? 'journal' : 'navigation'}.mjs"></script></head>
         <body id="app"><nav ${journal ? 'hx-sync="body:replace"' : ''}>${h.cookie ? 'signed' : 'guest'}<input id="root"></nav>
+        <a href="/Ada/slow" data-rwf-loading="slow">Slow</a>
+        <template data-rwf-view="slow" lang="en"><p role="status">Loading</p></template>
         <main data-rwf-outlet="1" data-rwf-key="|">${body}</main><aside id="preview"></aside></body></html>`;
     }
   }
-  const send = () => res.writeHead(200, {'Content-Type':'text/html','Cache-Control':'no-store'}).end(body);
+  const send = () => res.writeHead(tab === 'missing' ? 404 : 200, {'Content-Type':'text/html','Cache-Control':'no-store'}).end(body);
   if (tab === 'slow') pending.set(res, send);
   else send();
 });

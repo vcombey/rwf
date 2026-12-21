@@ -10,6 +10,7 @@ mod pattern;
 mod pg;
 mod postgres;
 mod routes;
+mod loading;
 mod sqlgen;
 mod source;
 mod views;

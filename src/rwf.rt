@@ -89,13 +89,13 @@ impl Html {
     }
 }
 
-pub struct Url(String);
-impl Clone for Url { fn clone(&self) -> Self { Self(self.0.clone()) } }
+pub struct Url(String, &'static str);
+impl Clone for Url { fn clone(&self) -> Self { Self(self.0.clone(), self.1) } }
 impl Url {
     pub fn as_str(&self) -> &str { &self.0 }
-    pub(crate) fn from_route(path: String, pairs: Vec<(String,String)>) -> Self {
+    pub(crate) fn from_route(path: String, pairs: Vec<(String,String)>, loading: &'static str) -> Self {
         assert!(path.starts_with('/') && !path.starts_with("//") && !path.contains('\\'));
-        let mut url = Self(path);
+        let mut url = Self(path, loading);
         for (key,value) in pairs { url.push_query(&key, &value); }
         url
     }
@@ -278,6 +278,7 @@ pub fn attribute(out: &mut String, name: &str, value: &str) {
 }
 pub fn url_attribute(out: &mut String, name: &str, value: Url) {
     attribute(out, name, &value.0);
+    if name=="href" && !value.1.is_empty() { attribute(out,"data-rwf-loading",value.1); }
 }
 
 macro_rules! attr {

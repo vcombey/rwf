@@ -307,10 +307,14 @@ fn layouts<'a>(file: &'a str, files: &Strings) -> Vec<&'a str> {
 }
 
 fn layout(file: &str, files: &Strings, initial: &str) -> String {
+    wrap_layout(file,files,initial,"&input.path,input.shared")
+}
+
+pub fn wrap_layout(file: &str, files: &Strings, initial: &str, context: &str) -> String {
     let mut expr = format!("({initial}).marked({:?})", " data-rwf-page=\"\"");
     for dir in layouts(file, files).into_iter().rev() {
         let module = &files[&format!("routes{dir}/layout.rt")];
-        expr = format!("({expr}).wrap(|child|crate::{module}::layout(child,&locale,signed),{dir:?},&input.path,input.shared)");
+        expr = format!("({expr}).wrap(|child|crate::{module}::layout(child,&locale,signed),{dir:?},{context})");
     }
     expr
 }
@@ -332,7 +336,7 @@ fn url_type(t: &str) -> String {
         _ => format!("$crate::generated::{t}"),
     }
 }
-fn url(c: &Contract, r: &Route, qualified:bool) -> String {
+fn url(c: &Contract, r: &Route, qualified:bool, loading:&str) -> String {
     let mut pattern = r.path.clone();
     let mut template = pattern.clone();
     if qualified {pattern=format!("{} {pattern}",r.method);}
@@ -403,7 +407,7 @@ fn url(c: &Contract, r: &Route, qualified:bool) -> String {
         };
         init = format!("struct Query{{{fields}}} let q=Query{{{entries} ..Query{{{defaults}}}}};");
     }
-    format!("{rules}({pattern})=>{{{{let path=format!({template:?}{args});let mut params=Vec::new();{init}{pushes}$crate::rwf::Url::from_route(path,params)}}}};\n")
+    format!("{rules}({pattern})=>{{{{let path=format!({template:?}{args});let mut params=Vec::new();{init}{pushes}$crate::rwf::Url::from_route(path,params,{loading:?})}}}};\n")
 }
 
 fn header_field(wire:&str) -> String {
@@ -614,6 +618,7 @@ pub fn emit(
     } else {
         out.push_str("pub fn login_url()->Option<Url>{None}\n");
     }
+    let loading = crate::loading::emit(c,routes,src,files,out);
     let mut urls = Strings::new();
     let mut arms = String::new();
     let mut registry = String::new();
@@ -643,13 +648,14 @@ pub fn emit(
         let access = &r.access;
         let credentials=&r.credentials;
         let session = r.session;
+        let key = loading.get(path).map(|s|s.as_str()).unwrap_or("");
         // The shorthand selects GET when available. Other methods may
         // declare unrelated query arguments on the very same path.
         if method=="GET" || !urls.contains_key(path) {
-            urls.insert(path.clone(),url(c,r,false));
+            urls.insert(path.clone(),url(c,r,false,key));
         }
         if routes.iter().any(|other| other.path==*path && other.method!=*method) {
-            urls.insert(format!("{method} {path}"),url(c,r,true));
+            urls.insert(format!("{method} {path}"),url(c,r,true,key));
         }
         let mut reads = String::new();
         let mut params = String::new();

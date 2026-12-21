@@ -1,3 +1,4 @@
+import {installLoading} from './rwf-loading.mjs';
 import {sharedOutlet} from './rwf-layout.mjs';
 import morphdom from './morphdom.mjs';
 
@@ -191,7 +192,7 @@ document.addEventListener('htmx:beforeOnLoad', event => {
   location.assign(url);
 });
 
-const layoutHead = 'link[rel="stylesheet"], meta[name="description"], meta[name="theme-color"]';
+const layoutHead = 'link[rel="stylesheet"], meta[name="description"], meta[name="theme-color"], meta[name="robots"]';
 const csrfMeta = 'meta[name="rwf-csrf"]';
 // The root identifies the scripts loaded by the browser. A POST-only response
 // can update the body, but cannot load a new document without replaying the
@@ -231,6 +232,26 @@ function applyPageLayout(page, fromHistory = false) {
   }
   for (const el of previous) el.remove();
 }
+
+// Module scripts run after parsing. The first HTML chunk is already visible,
+// and the last one contains a complete, escaped result for this document.
+function finishStream() {
+  const result = document.querySelector('body > template[data-rwf-result]');
+  if (!result) return;
+  const page = new DOMParser().parseFromString(result.content.textContent, 'text/html');
+  page.querySelectorAll('script').forEach(node => node.remove());
+  if (Number(result.dataset.rwfResult) >= 400) {
+    const robots = document.createElement('meta');
+    robots.name = 'robots';
+    robots.content = 'noindex';
+    page.head.append(robots);
+  }
+  applyPageLayout(page);
+  document.title = page.title;
+  document.body.replaceChildren(...page.body.childNodes);
+}
+finishStream();
+installLoading();
 
 // HTMX caches body contents and title. Keep the public layout alongside them.
 // Session tokens stay in the live document and never enter this snapshot.
@@ -295,6 +316,10 @@ document.addEventListener('htmx:beforeSwap', ({ detail }) => {
   swapValidationForm(detail);
   const { boosted, requestConfig, target, xhr } = detail;
   if (target?.hasAttribute('data-rwf-outlet') && xhr.getResponseHeader('HX-Retarget')?.startsWith('[data-rwf-outlet=')) {
+    // A destination can return its own error view inside a shared layout.
+    if (boosted && requestConfig.verb === 'get' && detail.isError && responseMediaType(xhr) === 'text/html') {
+      detail.shouldSwap = true;
+    }
     // HTMX strips <head> from partial responses. Apply page metadata after
     // HTMX has saved the outgoing history entry. Keep root assets in place.
     const head = detail.serverResponse.match(/^<head>[\s\S]*?<\/head>/)?.[0] || '<head></head>';
@@ -360,7 +385,7 @@ document.addEventListener('htmx:afterSwap', ({detail}) => {
   if (head) {
     const title = head.querySelector('title')?.textContent ?? document.querySelector('meta[name="rwf-default-title"]')?.content;
     if (title !== undefined) document.title = title;
-    for (const selector of ['meta[name="description"]', 'meta[name="theme-color"]', csrfMeta]) {
+    for (const selector of ['meta[name="description"]', 'meta[name="theme-color"]', 'meta[name="robots"]', csrfMeta]) {
       const meta = head.querySelector(selector);
       if (!meta && selector === csrfMeta) continue;
       document.head.querySelector(selector)?.remove();

@@ -19,3 +19,7 @@ _Avoid_: Web Component
 **Shared layout**:
 The part of the page that surrounds the changing content and belongs to both the current route and the destination route.
 _Avoid_: Page content
+
+**Route loading view**:
+The temporary view of a destination page while its content is pending, whether the reader opens it directly, reloads it or follows a link.
+_Avoid_: Component loading indicator
