@@ -151,7 +151,11 @@ pub async fn action<F: Format<ArticleDetails>>(ctx: Context, slug: ArticleSlug) 
                 name={&post.author.username}
                 action={follow_action(signed, a.owner, post.author.following)}
               />
-              <Favorite slug={&slug} count={post.favoritesCount} action={favorite_action(signed, post.favorited)} />
+              <Favorite
+                slug={&slug}
+                count={post.favoritesCount}
+                action={favorite_action(signed, post.favorited)}
+              />
             </div>
           </header>
           <div class="grid max-w-2xl gap-6">
