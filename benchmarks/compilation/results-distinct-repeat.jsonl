@@ -1,0 +1,52 @@
+{"mode": "offline", "rounds": 7, "sizes": [300], "memory_mib": 2800, "distinct": true, "compare": true, "generation_only": true}
+{"routes": 300, "baseline_stage_s": 2.3672}
+{"routes": 300, "stage_host_s": 0.2815}
+{"generator_build_s": 7.6197, "actions_us": {}, "rev": "3237c1496bb7566637d2bacf51c67d8c984d4e56"}
+{"routes": 300, "case": "cold", "iteration": 0, "baseline_s": 4.082, "full_s": 1.9699}
+{"routes": 300, "case": "cold", "iteration": 0, "generation_s": 3.9112, "generated_bytes": 521198, "reused": 0, "distinct_sql": 300}
+{"routes": 300, "case": "cold", "iteration": 0, "byte_parity": true}
+{"routes": 300, "case": "unchanged", "iteration": 1, "generation_s": 7.854, "generated_bytes": 521198, "reused": 302, "distinct_sql": 300}
+{"routes": 300, "case": "unchanged", "iteration": 1, "baseline_s": 6.3826, "full_s": 3.7599}
+{"routes": 300, "case": "unchanged", "iteration": 1, "byte_parity": true}
+{"routes": 300, "case": "edit", "iteration": 2, "generation_s": 4.5148, "generated_bytes": 521198, "reused": 301, "distinct_sql": 300}
+{"routes": 300, "case": "edit", "iteration": 2, "baseline_s": 2.6547, "full_s": 2.7329}
+{"routes": 300, "case": "edit", "iteration": 2, "byte_parity": true}
+{"routes": 300, "case": "unchanged", "iteration": 3, "baseline_s": 2.9623, "full_s": 3.7664}
+{"routes": 300, "case": "unchanged", "iteration": 3, "generation_s": 2.0355, "generated_bytes": 521198, "reused": 302, "distinct_sql": 300}
+{"routes": 300, "case": "unchanged", "iteration": 3, "byte_parity": true}
+{"routes": 300, "case": "edit", "iteration": 4, "baseline_s": 3.1374, "full_s": 2.0601}
+{"routes": 300, "case": "edit", "iteration": 4, "generation_s": 2.1694, "generated_bytes": 521198, "reused": 301, "distinct_sql": 300}
+{"routes": 300, "case": "edit", "iteration": 4, "byte_parity": true}
+{"routes": 300, "case": "unchanged", "iteration": 5, "generation_s": 3.9635, "generated_bytes": 521198, "reused": 302, "distinct_sql": 300}
+{"routes": 300, "case": "unchanged", "iteration": 5, "baseline_s": 4.0981, "full_s": 6.3747}
+{"routes": 300, "case": "unchanged", "iteration": 5, "byte_parity": true}
+{"routes": 300, "case": "edit", "iteration": 6, "generation_s": 6.9003, "generated_bytes": 521198, "reused": 301, "distinct_sql": 300}
+{"routes": 300, "case": "edit", "iteration": 6, "baseline_s": 6.6144, "full_s": 5.3158}
+{"routes": 300, "case": "edit", "iteration": 6, "byte_parity": true}
+{"routes": 300, "case": "unchanged", "iteration": 7, "baseline_s": 8.1905, "full_s": 6.712}
+{"routes": 300, "case": "unchanged", "iteration": 7, "generation_s": 3.3319, "generated_bytes": 521198, "reused": 302, "distinct_sql": 300}
+{"routes": 300, "case": "unchanged", "iteration": 7, "byte_parity": true}
+{"routes": 300, "case": "edit", "iteration": 8, "baseline_s": 5.1771, "full_s": 3.1222}
+{"routes": 300, "case": "edit", "iteration": 8, "generation_s": 5.2012, "generated_bytes": 521198, "reused": 301, "distinct_sql": 300}
+{"routes": 300, "case": "edit", "iteration": 8, "byte_parity": true}
+{"routes": 300, "case": "unchanged", "iteration": 9, "generation_s": 11.6097, "generated_bytes": 521198, "reused": 302, "distinct_sql": 300}
+{"routes": 300, "case": "unchanged", "iteration": 9, "baseline_s": 7.5762, "full_s": 4.9968}
+{"routes": 300, "case": "unchanged", "iteration": 9, "byte_parity": true}
+{"routes": 300, "case": "edit", "iteration": 10, "generation_s": 3.2363, "generated_bytes": 521198, "reused": 301, "distinct_sql": 300}
+{"routes": 300, "case": "edit", "iteration": 10, "baseline_s": 2.9176, "full_s": 3.1822}
+{"routes": 300, "case": "edit", "iteration": 10, "byte_parity": true}
+{"routes": 300, "case": "unchanged", "iteration": 11, "baseline_s": 2.8231, "full_s": 2.5974}
+{"routes": 300, "case": "unchanged", "iteration": 11, "generation_s": 3.8598, "generated_bytes": 521198, "reused": 302, "distinct_sql": 300}
+{"routes": 300, "case": "unchanged", "iteration": 11, "byte_parity": true}
+{"routes": 300, "case": "edit", "iteration": 12, "baseline_s": 1.5666, "full_s": 1.4682}
+{"routes": 300, "case": "edit", "iteration": 12, "generation_s": 1.673, "generated_bytes": 521198, "reused": 301, "distinct_sql": 300}
+{"routes": 300, "case": "edit", "iteration": 12, "byte_parity": true}
+{"routes": 300, "case": "unchanged", "iteration": 13, "generation_s": 1.128, "generated_bytes": 521198, "reused": 302, "distinct_sql": 300}
+{"routes": 300, "case": "unchanged", "iteration": 13, "baseline_s": 1.2544, "full_s": 1.3394}
+{"routes": 300, "case": "unchanged", "iteration": 13, "byte_parity": true}
+{"routes": 300, "case": "edit", "iteration": 14, "generation_s": 1.4623, "generated_bytes": 521198, "reused": 301, "distinct_sql": 300}
+{"routes": 300, "case": "edit", "iteration": 14, "baseline_s": 1.7159, "full_s": 1.5481}
+{"routes": 300, "case": "edit", "iteration": 14, "byte_parity": true}
+{"routes": 300, "offline_database_rejected": true}
+{"routes": 300, "case": "sql_error", "first_s": 0.148, "diagnostic": "routes/board1/get.rt:8:16: sql! PostgreSQL prepare failed"}
+{"routes": 300, "cgroup_peak": 545615872, "memory_events": {"low": "0", "high": "0", "max": "0", "oom": "0", "oom_kill": "0", "oom_group_kill": "0", "sock_throttled": "0"}}

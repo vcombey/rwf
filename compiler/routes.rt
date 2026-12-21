@@ -90,6 +90,9 @@ fn deep_shape(spec:&Value) -> bool {
 
 pub fn discover(c: &Contract, sources: &Value, sync:bool) -> Vec<Route> {
     let mut routes = Vec::new();
+    let mut operations = Strings::new();
+    let mut locations = Strings::new();
+    let mut responses = Strings::new();
     for (path, methods) in c.document.at("paths").entries() {
         let mut folder = "routes".to_string();
         let mut slots = Vec::new();
@@ -126,11 +129,13 @@ pub fn discover(c: &Contract, sources: &Value, sync:bool) -> Vec<Route> {
             let name = wire.replace("/","_").replace("-","_").replace(".","_");
             checked(&name);
             assert!(!title(&name).is_empty(),"missing operation name for {method} {path}");
-            assert!(!routes.iter().any(|r: &Route| r.name == name),"operationId collision at {wire}");
+            assert!(operations.insert(name.clone(),String::new()).is_none(),"operationId collision at {wire}");
             let file = format!("{folder}/{method}.rt");
-            for other in &routes {
-                assert!(other.file!=file,"route collision in {file} for {} and {path}",other.path);
-                assert!(title(&other.name)!=title(&name),"generated response collision between {} and {name}",other.name);
+            if let Some(other) = locations.insert(file.clone(),path.clone()) {
+                panic!("route collision in {file} for {other} and {path}");
+            }
+            if let Some(other) = responses.insert(title(&name),name.clone()) {
+                panic!("generated response collision between {other} and {name}");
             }
             let src = sources
                 .at(&file)
@@ -634,6 +639,12 @@ pub fn emit(
             arms.push_str(&format!("\"@{n}\" if crate::host::under(&input.path,{dir:?})=>reply({n},\"html\",({expr}).into_string()),"));
         }
     }
+    let mut methods = Strings::new();
+    for route in routes {
+        if methods.insert(route.path.clone(),route.method.clone()).is_some() {
+            methods.insert(route.path.clone(),String::new());
+        }
+    }
     for r in routes {
         let name = &r.name;
         let wire = r.op.s("operationId");
@@ -648,7 +659,7 @@ pub fn emit(
         if method=="GET" || !urls.contains_key(path) {
             urls.insert(path.clone(),url(c,r,false));
         }
-        if routes.iter().any(|other| other.path==*path && other.method!=*method) {
+        if methods.get(path).unwrap().is_empty() {
             urls.insert(format!("{method} {path}"),url(c,r,true));
         }
         let mut reads = String::new();

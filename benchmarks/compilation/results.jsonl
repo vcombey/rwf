@@ -1,0 +1,48 @@
+{"mode": "offline", "rounds": 3, "sizes": [30, 300]}
+{"routes": 30, "stage_host_s": 1.4612}
+{"routes": 300, "stage_host_s": 6.5342}
+{"generator_build_s": 18.2852, "actions_us": {}, "rev": "3237c1496bb7566637d2bacf51c67d8c984d4e56"}
+{"routes": 30, "case": "cold", "iteration": 0, "generation_s": 1.6332, "generated_bytes": 52187}
+{"routes": 30, "case": "cold", "iteration": 0, "incremental_s": 15.5196, "replay_s": 0.8942, "to_replay_s": 18.0527}
+{"routes": 30, "case": "unchanged", "iteration": 1, "generation_s": 1.1432, "generated_bytes": 52187}
+{"routes": 30, "case": "unchanged", "iteration": 1, "incremental_s": 0.0227, "replay_s": 0.3716, "to_replay_s": 1.5402}
+{"routes": 30, "case": "edit", "iteration": 2, "generation_s": 0.7765, "generated_bytes": 52187}
+{"routes": 30, "case": "edit", "iteration": 2, "incremental_s": 0.4076, "replay_s": 0.4553, "to_replay_s": 1.6408}
+{"routes": 30, "case": "unchanged", "iteration": 3, "generation_s": 0.6638, "generated_bytes": 52187}
+{"routes": 30, "case": "unchanged", "iteration": 3, "incremental_s": 0.0172, "replay_s": 0.2532, "to_replay_s": 0.9364}
+{"routes": 30, "case": "edit", "iteration": 4, "generation_s": 1.0458, "generated_bytes": 52187}
+{"routes": 30, "case": "edit", "iteration": 4, "incremental_s": 0.3882, "replay_s": 0.5626, "to_replay_s": 1.9987}
+{"routes": 30, "case": "unchanged", "iteration": 5, "generation_s": 1.0305, "generated_bytes": 52187}
+{"routes": 30, "case": "unchanged", "iteration": 5, "incremental_s": 0.0261, "replay_s": 0.4452, "to_replay_s": 1.5036}
+{"routes": 30, "case": "edit", "iteration": 6, "generation_s": 0.8401, "generated_bytes": 52187}
+{"routes": 30, "case": "edit", "iteration": 6, "incremental_s": 0.7403, "replay_s": 0.5437, "to_replay_s": 2.1253}
+{"routes": 30, "case": "type_error", "first_s": 0.4531, "diagnostic": "error: expected `bool`, found `i32`"}
+{"routes": 30, "case": "repair", "incremental_s": 0.4443, "replay_s": 0.5452}
+{"routes": 30, "case": "type_error", "first_s": 0.1824, "diagnostic": "error: expected `bool`, found `i32`"}
+{"routes": 30, "case": "repair", "incremental_s": 0.7196, "replay_s": 1.0541}
+{"routes": 30, "case": "type_error", "first_s": 0.4477, "diagnostic": "error: expected `bool`, found `i32`"}
+{"routes": 30, "case": "repair", "incremental_s": 0.3832, "replay_s": 0.5003}
+{"routes": 30, "case": "sql_error", "first_s": 0.84, "diagnostic": "routes/board1/get.rt:8:16: sql! PostgreSQL prepare failed"}
+{"routes": 30, "cgroup_peak": 1100218368}
+{"routes": 300, "case": "cold", "iteration": 0, "generation_s": 8.324, "generated_bytes": 511814}
+{"routes": 300, "case": "cold", "iteration": 0, "incremental_s": 26.2182, "replay_s": 1.9965, "to_replay_s": 36.5614}
+{"routes": 300, "case": "unchanged", "iteration": 1, "generation_s": 4.9685, "generated_bytes": 511814}
+{"routes": 300, "case": "unchanged", "iteration": 1, "incremental_s": 0.0328, "replay_s": 0.6767, "to_replay_s": 5.6862}
+{"routes": 300, "case": "edit", "iteration": 2, "generation_s": 5.4776, "generated_bytes": 511814}
+{"routes": 300, "case": "edit", "iteration": 2, "incremental_s": 1.9636, "replay_s": 0.5398, "to_replay_s": 7.9973}
+{"routes": 300, "case": "unchanged", "iteration": 3, "generation_s": 2.9603, "generated_bytes": 511814}
+{"routes": 300, "case": "unchanged", "iteration": 3, "incremental_s": 0.0506, "replay_s": 0.3855, "to_replay_s": 3.4054}
+{"routes": 300, "case": "edit", "iteration": 4, "generation_s": 3.2933, "generated_bytes": 511814}
+{"routes": 300, "case": "edit", "iteration": 4, "incremental_s": 1.0739, "replay_s": 0.5206, "to_replay_s": 4.8935}
+{"routes": 300, "case": "unchanged", "iteration": 5, "generation_s": 5.0129, "generated_bytes": 511814}
+{"routes": 300, "case": "unchanged", "iteration": 5, "incremental_s": 0.1032, "replay_s": 1.4653, "to_replay_s": 6.5911}
+{"routes": 300, "case": "edit", "iteration": 6, "generation_s": 4.5447, "generated_bytes": 511814}
+{"routes": 300, "case": "edit", "iteration": 6, "incremental_s": 1.2558, "replay_s": 0.5713, "to_replay_s": 6.3788}
+{"routes": 300, "case": "type_error", "first_s": 0.7109, "diagnostic": "error: expected `bool`, found `i32`"}
+{"routes": 300, "case": "repair", "incremental_s": 1.0711, "replay_s": 0.6171}
+{"routes": 300, "case": "type_error", "first_s": 0.6753, "diagnostic": "error: expected `bool`, found `i32`"}
+{"routes": 300, "case": "repair", "incremental_s": 2.4457, "replay_s": 1.833}
+{"routes": 300, "case": "type_error", "first_s": 1.4505, "diagnostic": "error: expected `bool`, found `i32`"}
+{"routes": 300, "case": "repair", "incremental_s": 1.0536, "replay_s": 0.612}
+{"routes": 300, "case": "sql_error", "first_s": 0.6052, "diagnostic": "routes/board1/get.rt:8:16: sql! PostgreSQL prepare failed"}
+{"routes": 300, "cgroup_peak": 1370210304}

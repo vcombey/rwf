@@ -1,0 +1,99 @@
+#![dialect(Rust)]
+
+// Private to one dev session. The launcher checks both the generator and the
+// snapshot before use. Neither the cache nor SQL metadata goes into a build.
+use crate::*;
+
+const LIMIT: usize = 32 * 1048576;
+
+// The same ordered module list is visited on every hit. Stream length-prefixed
+// UTF-8 rather than escaping and parsing megabytes of generated source as JSON.
+// A damaged frame invalidates the rest. No separators are reserved in user text.
+struct Snapshot { data: String, cursor: usize }
+impl Snapshot {
+    fn take(&mut self) -> Option<&str> {
+        let input = self.data.get(self.cursor..)?;
+        self.cursor = self.data.len();
+        let (size,rest) = input.split_once(':')?;
+        let n = size.parse::<usize>().ok()?;
+        let field = rest.get(..n)?;
+        self.cursor = self.data.len() - (rest.len() - n);
+        Some(field)
+    }
+}
+
+pub struct Cache {
+    enabled: bool,
+    previous: Snapshot,
+    next: String,
+    hits: usize,
+}
+
+impl Cache {
+    pub fn new(enabled: bool, shape: String) -> Self {
+        let mut previous = Snapshot { data: String::new(), cursor: 0 };
+        if enabled {
+            if let Ok(data) = fs::read_to_string(".rwf-previous") {
+                if data.len() <= LIMIT { previous.data = data; }
+            }
+            if previous.take() != Some(shape.as_str()) { previous.cursor = previous.data.len(); }
+        }
+        let mut cache = Self { enabled, previous, next: String::new(), hits: 0 };
+        if enabled { cache.put(&shape); }
+        cache
+    }
+
+    fn put(&mut self, text: &str) {
+        if self.next.len() > LIMIT { return; }
+        self.next.push_str(&format!("{}:",text.len()));
+        self.next.push_str(text);
+    }
+
+    pub fn view(&mut self, defs: &views::Index, file: &str, input: String, dest: &str) {
+        if !self.enabled {
+            write(dest,&views::expand(defs,file,&input));
+            return;
+        }
+        let same = self.previous.take() == Some(input.as_str());
+        // Consume one pair even on a miss to keep subsequent modules aligned.
+        let cached = self.previous.take();
+        let output = if same && cached.is_some() {
+            self.hits += 1;
+            cached.unwrap().to_string()
+        } else {
+            views::expand(defs,file,&input)
+        };
+        write(dest,&output);
+        self.put(&input);
+        self.put(&output);
+    }
+
+    // Route code depends on the contract, module paths and function signatures.
+    // Never reuse it for a contract resolved against the live database.
+    pub fn routes(&mut self, c: &Contract, database: bool, routes: &Vec<routes::Route>,
+                  source: &Value, files: &Strings, code: &mut String) -> String {
+        if !self.enabled || database { return routes::emit(c,routes,source,files,code); }
+        let document = c.document.encode();
+        let same = self.previous.take() == Some(document.as_str());
+        let cached = self.previous.take().map(|text| text.to_string());
+        let paths = self.previous.take();
+        let mut generated = String::new();
+        let paths = if same && cached.is_some() && paths.is_some() {
+            generated = cached.unwrap();
+            paths.unwrap().to_string()
+        } else {
+            routes::emit(c,routes,source,files,&mut generated)
+        };
+        code.push_str(&generated);
+        self.put(&document);
+        self.put(&generated);
+        self.put(&paths);
+        paths
+    }
+
+    pub fn finish(self, queries: usize) {
+        if !self.enabled { return; }
+        println!("RWF: {} modules reused, {queries} distinct SQL",self.hits);
+        if self.next.len() <= LIMIT { write(".rwf-next",&self.next); }
+    }
+}

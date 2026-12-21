@@ -129,7 +129,19 @@ fn projection(
     format!("{target} {{ {} }}",init.join(","))
 }
 
+// Only share PostgreSQL facts within this invocation and this contract.
+// The exact prepared SQL is the key. Projections, local types, parameter
+// expressions and binding names still belong to each individual call site.
+pub struct Checked {
+    desc: postgres::Description,
+    signature: String,
+    analysis: cardinality::Analysis,
+    origins: Vec<(String,bool)>,
+}
+pub type Queries = BTreeMap<String,Checked>;
+
 pub fn scan(
+    queries: &mut Queries,
     db: &mut Option<Database>,
     c: &Contract,
     source: &str,
@@ -195,12 +207,20 @@ pub fn scan(
             *db = Some(postgres::open().unwrap_or_else(|why| panic!("{path}:{line} SQL requires PostgreSQL: {why}")));
         }
         let db = db.as_mut().unwrap();
-        let desc = db
-            .prepare(sql)
-            .unwrap_or_else(|why| panic!("{path}:{line}:{column}: sql! {why}"));
-        let signature = postgres::signature(db, &desc).unwrap();
-        let analysis = cardinality::infer(db, sql, &desc, c)
-            .unwrap_or_else(|why| panic!("{path}:{line}:{column}: sql! cannot infer cardinality: {why}"));
+        if !queries.contains_key(sql) {
+            let desc = db.prepare(sql)
+                .unwrap_or_else(|why| panic!("{path}:{line}:{column}: sql! {why}"));
+            let signature = postgres::signature(db, &desc).unwrap();
+            let analysis = cardinality::infer(db, sql, &desc, c)
+                .unwrap_or_else(|why| panic!("{path}:{line}:{column}: sql! cannot infer cardinality: {why}"));
+            let mut origins = Vec::new();
+            for f in &desc.fields { origins.push(postgres::origin(db, f).unwrap()); }
+            queries.insert(query.clone(), Checked { desc, signature, analysis, origins });
+        }
+        let checked_query = queries.get(sql).unwrap();
+        let desc = &checked_query.desc;
+        let analysis = &checked_query.analysis;
+        let signature = &checked_query.signature;
         let mut cols = Strings::new();
         let mut decode = String::new();
         let mut init = Vec::new();
@@ -213,16 +233,16 @@ pub fn scan(
         for (index,f) in desc.fields.iter().enumerate() {
             let k = f.name.as_str();
             for part in k.split('.') { checked(part); }
-            let (origin, nullable) = postgres::origin(db, f).unwrap();
+            let (origin, nullable) = &checked_query.origins[index];
             let mut ty = c
                 .domains
-                .get(&origin)
+                .get(origin)
                 .cloned()
                 .unwrap_or_else(|| sql_type(f.oid).to_string());
             if f.oid==1009 && analysis.dense.get(index)!=Some(&true) {
                 ty="Vec<Option<String>>".to_string();
             }
-            if nullable || analysis.nullable.get(index) == Some(&true) {
+            if *nullable || analysis.nullable.get(index) == Some(&true) {
                 ty = format!("Option<{ty}>");
             }
             if !projection.is_empty() && c.schemas().has(projection) && !k.contains('.') {
@@ -230,7 +250,7 @@ pub fn scan(
                 let field = schema.at("properties").at(k);
                 let dest = c.resolve(field);
                 assert!(
-                    dest.s("origin").is_empty() || dest.s("origin") == origin,
+                    dest.s("origin").is_empty() || dest.s("origin") == origin.as_str(),
                     "{path}:{line} {name}.{k} has wrong origin"
                 );
                 assert_eq!(ty, c.field(schema, k, field), "{name}.{k}");

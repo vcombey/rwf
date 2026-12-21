@@ -78,6 +78,8 @@ rwf dev --port 8000
 
 Visit [the greeting](http://127.0.0.1:8000/hello/Ada) and edit `routes/hello/_name/get.rt`. The development server keeps the last verified build available during a rebuild. A failed check leaves it running.
 
+Within one `rwf dev` session, the generator reuses unchanged view expansions and route code. Changing a module path or function signature invalidates the view cache. Each build still checks every distinct prepared SQL query against PostgreSQL, checks each call's projection, and requires both Bazel verdicts. The cache lives in the private development directory and disappears when the session ends. See the [compilation benchmarks](benchmarks/compilation/README.md).
+
 ## Typed SQL
 
 `sql!` infers the result shape during generation. For example, [Journal](examples/journal/routes/article/_slug/get.rt) loads an article and a list of comments with the same macro.
