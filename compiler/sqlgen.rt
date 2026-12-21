@@ -129,147 +129,335 @@ fn projection(
     format!("{target} {{ {} }}",init.join(","))
 }
 
-pub fn scan(
-    db: &mut Option<Database>,
+// Only share PostgreSQL facts within this invocation and this contract.
+// The exact prepared SQL is the key. Projections, local types, parameter
+// expressions and binding names still belong to each individual call site.
+pub struct Checked {
+    desc: postgres::Description,
+    signature: String,
+    analysis: cardinality::Analysis,
+    origins: Vec<(String,bool)>,
+}
+pub type Queries = BTreeMap<String,Checked>;
+
+const BATCH_QUERIES: usize = 60;
+const BATCH_BYTES: usize = 128 * 1024;
+const BATCH_FILES: usize = 256;
+
+struct Call {
+    path: String,
+    line: usize,
+    module: String,
+    name: String,
+    projection: String,
+    query: String,
+}
+
+struct PendingSql {
+    sql: String,
+    path: String,
+    line: usize,
+    column: usize,
+}
+
+struct PendingFile {
+    path: String,
+    filename: String,
+    expanded: String,
+    tokens: Vec<source::Token>,
+    calls: Vec<Call>,
+}
+
+pub struct Batch {
+    anonymous: Strings,
+    files: Vec<PendingFile>,
+    pending: Vec<PendingSql>,
+    pending_set: std::collections::BTreeSet<String>,
+    pending_bytes: usize,
+}
+
+impl Batch {
+    pub fn new() -> Self {
+        Self {
+            anonymous: Strings::new(),
+            files: Vec::new(),
+            pending: Vec::new(),
+            pending_set: std::collections::BTreeSet::new(),
+            pending_bytes: 0,
+        }
+    }
+
+    pub fn full(&self) -> bool {
+        self.pending.len() >= BATCH_QUERIES
+            || self.pending_bytes >= BATCH_BYTES
+            || self.files.len() >= BATCH_FILES
+    }
+
+    pub fn push(&mut self, queries: &Queries, source: &str, path: &str, module: &str, filename: String) {
+        let tokens = source::tokens(source);
+        let at = |i:usize| source::at(&tokens,i);
+        let mut code = String::new();
+        let mut cursor = 0;
+        let mut calls = Vec::new();
+        let mut needs_tokens = false;
+        for i in source::macros(&tokens) {
+            if at(i) != "sql" { continue; }
+            let start = tokens[i].start;
+            let line = source[..start].bytes().filter(|c| *c==b'\n').count()+1;
+            let column = source[..start].rsplit('\n').next().unwrap().chars().count()+1;
+            let end = source::close(&tokens,i+2);
+            let mut pos = i+3;
+            let anonymous = at(pos) == "as" || at(pos).starts_with('"') || at(pos).starts_with("r#");
+            let mut name = String::new();
+            if !anonymous { name = checked(at(pos)).to_string(); pos += 1; }
+            let mut projection = "";
+            if at(pos) == "as" { projection = checked(at(pos+1)); pos += 2; }
+            if !anonymous || !projection.is_empty() {
+                assert_eq!(at(pos), ",", "{path}:{line}: expected comma before SQL");
+                pos += 1;
+            }
+            let literal = at(pos);
+            let quote = literal.find('"').unwrap_or_else(|| panic!("{path}:{line}: expected SQL literal"));
+            let text = if quote == 0 {
+                assert!(!literal.contains('\\'), "{path}:{line}: use a raw SQL string for escapes");
+                &literal[1..literal.len()-1]
+            } else {
+                assert!(literal.starts_with('r'), "{path}:{line}: expected SQL literal");
+                &literal[quote+1..literal.len()-quote]
+            };
+            let mut query = text.to_string();
+            if anonymous {
+                assert!(pos+1 == end, "{path}:{line}: use named parameters inside SQL");
+                let (prepared, args) = parameters(text,path,line);
+                query = prepared;
+                let id = fingerprint(&format!("{path}\n{projection}\n{query}"));
+                name = format!("stmt_{id:016x}");
+                code.push_str(&source[cursor..start]);
+                code.push_str(&format!("sql!({name}"));
+                if !projection.is_empty() { code.push_str(&format!(" as {projection}")); }
+                code.push_str(&format!(", {query:?}"));
+                for arg in args { code.push_str(&format!(", {arg}")); }
+                code.push(')');
+                cursor = tokens[end].end;
+                // Keep the line numbers of all following application expressions.
+                for _ in source[start..cursor].matches('\n') { code.push('\n'); }
+                if let Some(previous) = self.anonymous.get(&name) {
+                    assert_eq!(previous, &query, "{path}:{line}: SQL identifier collision");
+                    continue;
+                }
+                self.anonymous.insert(name.clone(), query.clone());
+            }
+            if !projection.is_empty() { needs_tokens = true; }
+            if !queries.contains_key(&query) && !self.pending_set.contains(&query) {
+                self.pending_set.insert(query.clone());
+                self.pending_bytes += query.len();
+                self.pending.push(PendingSql {
+                    sql: query.clone(),
+                    path: path.to_string(),
+                    line,
+                    column,
+                });
+            }
+            calls.push(Call {
+                path: path.to_string(),
+                line,
+                module: module.to_string(),
+                name,
+                projection: projection.to_string(),
+                query,
+            });
+        }
+        code.push_str(&source[cursor..]);
+        self.files.push(PendingFile {
+            path: path.to_string(),
+            filename,
+            expanded: code,
+            tokens: if needs_tokens { tokens } else { Vec::new() },
+            calls,
+        });
+    }
+
+    pub fn flush(
+        &mut self,
+        queries: &mut Queries,
+        db: &mut Option<Database>,
+        c: &Contract,
+        seen: &mut Strings,
+        out: &mut String,
+        cache: &mut incremental::Cache,
+        components: &views::Index,
+    ) {
+        if !self.pending.is_empty() {
+            if db.is_none() {
+                let first = &self.pending[0];
+                *db = Some(postgres::open().unwrap_or_else(|why| panic!("{}:{} SQL requires PostgreSQL: {why}", first.path, first.line)));
+            }
+            verify_pending(db.as_mut().unwrap(), &self.pending, c, queries);
+            self.pending.clear();
+            self.pending_set.clear();
+            self.pending_bytes = 0;
+        }
+        for file in self.files.drain(..) {
+            for call in &file.calls {
+                emit_call(queries, c, &file.tokens, call, seen, out);
+            }
+            cache.view(components, &file.path, file.expanded, &file.filename);
+        }
+    }
+}
+
+fn verify_pending(db: &mut Database, pending: &[PendingSql], c: &Contract, queries: &mut Queries) {
+    let mut start = 0;
+    while start < pending.len() {
+        let mut end = start;
+        let mut bytes = 0usize;
+        while end < pending.len() && end - start < BATCH_QUERIES {
+            let next_bytes = bytes + pending[end].sql.len();
+            if end > start && next_bytes > BATCH_BYTES {
+                break;
+            }
+            bytes = next_bytes;
+            end += 1;
+        }
+        let chunk = &pending[start..end];
+        let sqls: Vec<&str> = chunk.iter().map(|p| p.sql.as_str()).collect();
+        let descs = match db.prepare_batch(&sqls) {
+            Ok(descs) => descs,
+            Err(_) => {
+                let mut out = Vec::with_capacity(chunk.len());
+                for p in chunk {
+                    out.push(
+                        db.prepare(&p.sql)
+                            .unwrap_or_else(|why| panic!("{}:{}:{}: sql! {why}", p.path, p.line, p.column)),
+                    );
+                }
+                out
+            }
+        };
+        let metas = match postgres::metadata_batch(db, &descs) {
+            Ok(metas) => metas,
+            Err(_) => {
+                let mut out = Vec::with_capacity(chunk.len());
+                for (p, desc) in chunk.iter().zip(descs.iter()) {
+                    out.push(
+                        postgres::metadata_one(db, desc)
+                            .unwrap_or_else(|why| panic!("{}:{}:{}: sql! cannot infer cardinality: {why}", p.path, p.line, p.column)),
+                    );
+                }
+                out
+            }
+        };
+        let trees = match cardinality::fetch_trees_batch(db, &sqls, &metas) {
+            Ok(trees) => trees,
+            Err(_) => {
+                let mut out = Vec::with_capacity(chunk.len());
+                for (p, meta) in chunk.iter().zip(metas.iter()) {
+                    out.push(
+                        cardinality::fetch_tree_one(db, &p.sql, &meta.args)
+                            .unwrap_or_else(|why| panic!("{}:{}:{}: sql! cannot infer cardinality: {why}", p.path, p.line, p.column)),
+                    );
+                }
+                out
+            }
+        };
+        for (((p, desc), meta), tree) in chunk.iter().zip(descs).zip(metas).zip(trees) {
+            let analysis = cardinality::analyze_tree(db, &tree, &desc, c)
+                .unwrap_or_else(|why| panic!("{}:{}:{}: sql! cannot infer cardinality: {why}", p.path, p.line, p.column));
+            queries.insert(p.sql.clone(), Checked {
+                desc,
+                signature: meta.signature,
+                analysis,
+                origins: meta.origins,
+            });
+        }
+        start = end;
+    }
+}
+
+fn emit_call(
+    queries: &Queries,
     c: &Contract,
-    source: &str,
-    path: &str,
-    module: &str,
+    tokens: &[source::Token],
+    call: &Call,
     seen: &mut Strings,
     out: &mut String,
-) -> String {
-    let tokens = source::tokens(source);
-    let at = |i:usize| source::at(&tokens,i);
-    let mut code = String::new();
-    let mut cursor = 0;
-    for i in source::macros(&tokens) {
-        if at(i) != "sql" { continue; }
-        let start = tokens[i].start;
-        let line = source[..start].bytes().filter(|c| *c==b'\n').count()+1;
-        let column = source[..start].rsplit('\n').next().unwrap().chars().count()+1;
-        let end = source::close(&tokens,i+2);
-        let mut pos = i+3;
-        let anonymous = at(pos) == "as" || at(pos).starts_with('"') || at(pos).starts_with("r#");
-        let mut name = String::new();
-        if !anonymous { name = checked(at(pos)).to_string(); pos += 1; }
-        let mut projection = "";
-        if at(pos) == "as" { projection = checked(at(pos+1)); pos += 2; }
-        if !anonymous || !projection.is_empty() {
-            assert_eq!(at(pos), ",", "{path}:{line}: expected comma before SQL");
-            pos += 1;
-        }
-        let literal = at(pos);
-        let quote = literal.find('"').unwrap_or_else(|| panic!("{path}:{line}: expected SQL literal"));
-        let text = if quote == 0 {
-            assert!(!literal.contains('\\'), "{path}:{line}: use a raw SQL string for escapes");
-            &literal[1..literal.len()-1]
-        } else {
-            assert!(literal.starts_with('r'), "{path}:{line}: expected SQL literal");
-            &literal[quote+1..literal.len()-quote]
-        };
-        let mut query = text.to_string();
-        if anonymous {
-            assert!(pos+1 == end, "{path}:{line}: use named parameters inside SQL");
-            let (prepared, args) = parameters(text,path,line);
-            query = prepared;
-            let id = fingerprint(&format!("{path}\n{projection}\n{query}"));
-            name = format!("stmt_{id:016x}");
-            code.push_str(&source[cursor..start]);
-            code.push_str(&format!("sql!({name}"));
-            if !projection.is_empty() { code.push_str(&format!(" as {projection}")); }
-            code.push_str(&format!(", {query:?}"));
-            for arg in args { code.push_str(&format!(", {arg}")); }
-            code.push(')');
-            cursor = tokens[end].end;
-            // Keep the line numbers of all following application expressions.
-            for _ in source[start..cursor].matches('\n') { code.push('\n'); }
-            if let Some(previous) = seen.get(&name) {
-                assert!(previous.starts_with(&format!("({query:?},")), "{path}:{line}: SQL identifier collision");
-                continue;
-            }
-        }
-        let sql = query.as_str();
-        let name = name.as_str();
-
-        if db.is_none() {
-            *db = Some(postgres::open().unwrap_or_else(|why| panic!("{path}:{line} SQL requires PostgreSQL: {why}")));
-        }
-        let db = db.as_mut().unwrap();
-        let desc = db
-            .prepare(sql)
-            .unwrap_or_else(|why| panic!("{path}:{line}:{column}: sql! {why}"));
-        let signature = postgres::signature(db, &desc).unwrap();
-        let analysis = cardinality::infer(db, sql, &desc, c)
-            .unwrap_or_else(|why| panic!("{path}:{line}:{column}: sql! cannot infer cardinality: {why}"));
-        let mut cols = Strings::new();
-        let mut decode = String::new();
-        let mut init = Vec::new();
-        let mut fields = Vec::new();
-        let mut params = Vec::new();
-        for (i, t) in desc.params.iter().enumerate() {
-            let target = analysis.inputs[i].as_deref().unwrap_or_else(|| sql_type(*t));
-            params.push(format!("p{i}:{target}"));
-        }
-        for (index,f) in desc.fields.iter().enumerate() {
-            let k = f.name.as_str();
-            for part in k.split('.') { checked(part); }
-            let (origin, nullable) = postgres::origin(db, f).unwrap();
-            let mut ty = c
-                .domains
-                .get(&origin)
-                .cloned()
-                .unwrap_or_else(|| sql_type(f.oid).to_string());
-            if f.oid==1009 && analysis.dense.get(index)!=Some(&true) {
-                ty="Vec<Option<String>>".to_string();
-            }
-            if nullable || analysis.nullable.get(index) == Some(&true) {
-                ty = format!("Option<{ty}>");
-            }
-            if !projection.is_empty() && c.schemas().has(projection) && !k.contains('.') {
-                let schema = c.schemas().at(projection);
-                let field = schema.at("properties").at(k);
-                let dest = c.resolve(field);
-                assert!(
-                    dest.s("origin").is_empty() || dest.s("origin") == origin,
-                    "{path}:{line} {name}.{k} has wrong origin"
-                );
-                assert_eq!(ty, c.field(schema, k, field), "{name}.{k}");
-            }
-            let slot = format!("v{index}");
-            assert!(cols.insert(k.to_string(),slot.clone()).is_none(), "{path}:{line} duplicate column {k}");
-            decode.push_str(&format!("let {slot}:{ty}=row.next()?;"));
-            fields.push(format!("{k}:{ty}"));
-            init.push(format!("{k}:{slot}"));
-        }
-        let (row, construct) = if projection.is_empty() {
-            for k in cols.keys() { checked(k); }
-            let ty = format!("{}Row", title(name));
-            out.push_str(&format!("record! {{ pub struct {ty} {{ {} }} }}\n", fields.join(",")));
-            let record = format!("{ty} {{ {} }}", init.join(","));
-            (ty,record)
-        } else {
-            let scope = module.replace("/", "::");
-            let row = if c.schemas().has(projection) { projection.to_string() }
-                else { format!("crate::{scope}::{projection}") };
-            let record = self::projection(c, &tokens, &scope, projection, "", &cols, 0);
-            (row,record)
-        };
-        let (mode, collect, result) = match analysis.count {
-            postgres::Cardinality::ExactlyOne => ("ExactlyOne", "required", row.clone()),
-            postgres::Cardinality::AtMostOne => ("AtMostOne", "required", row.clone()),
-            postgres::Cardinality::Many => ("Many", "many", format!("Vec<{row}>")),
-        };
-        let binding = format!("({sql:?},{signature:?},crate::postgres::Cardinality::{mode})");
-        assert!(
-            seen.insert(name.to_string(), binding).is_none(),
-            "duplicate SQL binding {name}"
-        );
-        out.push_str(&format!(
-            "statement!({name}({}) -> {row}, {collect}, {result}, {sql:?}, {}, |row| {{ {decode} Ok({construct}) }});\n",
-            params.join(","),
-            cols.len()
-        ));
+) {
+    let sql = call.query.as_str();
+    let name = call.name.as_str();
+    let path = call.path.as_str();
+    let line = call.line;
+    let module = call.module.as_str();
+    let projection = call.projection.as_str();
+    let checked_query = queries.get(sql).unwrap();
+    let desc = &checked_query.desc;
+    let analysis = &checked_query.analysis;
+    let signature = &checked_query.signature;
+    let mut cols = Strings::new();
+    let mut decode = String::new();
+    let mut init = Vec::new();
+    let mut fields = Vec::new();
+    let mut params = Vec::new();
+    for (i, t) in desc.params.iter().enumerate() {
+        let target = analysis.inputs[i].as_deref().unwrap_or_else(|| sql_type(*t));
+        params.push(format!("p{i}:{target}"));
     }
-    code.push_str(&source[cursor..]);
-    code
+    for (index,f) in desc.fields.iter().enumerate() {
+        let k = f.name.as_str();
+        for part in k.split('.') { checked(part); }
+        let (origin, nullable) = &checked_query.origins[index];
+        let mut ty = c
+            .domains
+            .get(origin)
+            .cloned()
+            .unwrap_or_else(|| sql_type(f.oid).to_string());
+        if f.oid==1009 && analysis.dense.get(index)!=Some(&true) {
+            ty="Vec<Option<String>>".to_string();
+        }
+        if *nullable || analysis.nullable.get(index) == Some(&true) {
+            ty = format!("Option<{ty}>");
+        }
+        if !projection.is_empty() && c.schemas().has(projection) && !k.contains('.') {
+            let schema = c.schemas().at(projection);
+            let field = schema.at("properties").at(k);
+            let dest = c.resolve(field);
+            assert!(
+                dest.s("origin").is_empty() || dest.s("origin") == origin.as_str(),
+                "{path}:{line} {name}.{k} has wrong origin"
+            );
+            assert_eq!(ty, c.field(schema, k, field), "{name}.{k}");
+        }
+        let slot = format!("v{index}");
+        assert!(cols.insert(k.to_string(),slot.clone()).is_none(), "{path}:{line} duplicate column {k}");
+        decode.push_str(&format!("let {slot}:{ty}=row.next()?;"));
+        fields.push(format!("{k}:{ty}"));
+        init.push(format!("{k}:{slot}"));
+    }
+    let (row, construct) = if projection.is_empty() {
+        for k in cols.keys() { checked(k); }
+        let ty = format!("{}Row", title(name));
+        out.push_str(&format!("record! {{ pub struct {ty} {{ {} }} }}\n", fields.join(",")));
+        let record = format!("{ty} {{ {} }}", init.join(","));
+        (ty,record)
+    } else {
+        let scope = module.replace("/", "::");
+        let row = if c.schemas().has(projection) { projection.to_string() }
+            else { format!("crate::{scope}::{projection}") };
+        let record = self::projection(c, tokens, &scope, projection, "", &cols, 0);
+        (row,record)
+    };
+    let (mode, collect, result) = match analysis.count {
+        postgres::Cardinality::ExactlyOne => ("ExactlyOne", "required", row.clone()),
+        postgres::Cardinality::AtMostOne => ("AtMostOne", "required", row.clone()),
+        postgres::Cardinality::Many => ("Many", "many", format!("Vec<{row}>")),
+    };
+    let binding = format!("({sql:?},{signature:?},crate::postgres::Cardinality::{mode})");
+    assert!(
+        seen.insert(name.to_string(), binding).is_none(),
+        "duplicate SQL binding {name}"
+    );
+    out.push_str(&format!(
+        "statement!({name}({}) -> {row}, {collect}, {result}, {sql:?}, {}, |row| {{ {decode} Ok({construct}) }});\n",
+        params.join(","),
+        cols.len()
+    ));
 }

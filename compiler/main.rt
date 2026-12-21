@@ -2,6 +2,7 @@
 mod cardinality;
 mod contract;
 mod graph;
+mod incremental;
 mod messages;
 mod links;
 mod refresh;
@@ -70,6 +71,7 @@ fn main() {
     let mut db = if !subscriptions.entries().is_empty() || document.encode().contains("./Gen/Db.openapi.yaml#") {
         Some(postgres::open().expect("database schema references require PostgreSQL"))
     } else { None };
+    let database = db.is_some();
     let contract = Contract::new(document, db.as_mut());
     let mut code = String::from("#![dialect(Rust)]\nuse crate::rwf::*;\nuse crate::channel::reply;\n");
     let mut names = Strings::new();
@@ -86,15 +88,21 @@ fn main() {
     contract.models(&mut code);
     refresh::emit(&contract,&subscriptions,&mut code);
     let mut index = 0;
-    let components = views::index(source.object().unwrap());
+    let incremental = std::env::args().nth(1).as_deref()==Some("--incremental");
+    let (components, shape) = views::index(source.object().unwrap(),incremental);
+    let mut cache = incremental::Cache::new(incremental,shape);
+    let mut queries = sqlgen::Queries::new();
+    let mut batch = sqlgen::Batch::new();
+    let mut modules = Strings::new();
+    for route in &routes { modules.insert(route.file.clone(),format!("route_{}",route.name)); }
     for (path, text) in source.object().unwrap() {
         let src = text.text().unwrap();
         assert!(
             src.starts_with("#![dialect(Rust)]") || src.starts_with("#![dialect(Rattle)]"),
             "missing dialect in {path}"
         );
-        let name = if let Some(route) = routes.iter().find(|r| r.file == *path) {
-            format!("route_{}", route.name)
+        let name = if let Some(module) = modules.get(path) {
+            module.clone()
         } else if path.starts_with("routes/") {
             format!("source_{index}")
         } else {
@@ -109,11 +117,14 @@ fn main() {
             panic!("module {name} declared by {other} and {path}");
         }
         let filename = format!("{name}.rt");
-        let expanded = sqlgen::scan(&mut db, &contract, src, path, &name, &mut statements, &mut code);
-        write(&filename, &views::expand(&components,path,&expanded));
+        batch.push(&queries, src, path, &name, filename);
+        if batch.full() {
+            batch.flush(&mut queries, &mut db, &contract, &mut statements, &mut code, &mut cache, &components);
+        }
         files.insert(path.clone(), name);
         index += 1;
     }
+    batch.flush(&mut queries, &mut db, &contract, &mut statements, &mut code, &mut cache, &components);
     code.push_str(
         "pub fn statement(key:&str)->Option<(&'static str,&'static str,crate::postgres::Cardinality)> { match key {\n",
     );
@@ -122,7 +133,7 @@ fn main() {
     }
     code.push_str("_=>None } }\n");
     messages::emit(&load("messages.input.json"), &mut code);
-    let paths = routes::emit(&contract, &routes, &source, &files, &mut code);
+    let paths = cache.routes(&contract, database, &routes, &source, &files, &mut code);
     write("generated.rt", &code);
     let modules = declarations(&names, "");
     let main = format!(
@@ -136,6 +147,7 @@ fn main() {
         origins.insert(format!("{module}.rt"), Value::Text(path));
     }
     write("sources.json", &Value::Map(origins).encode());
+    cache.finish(queries.len());
     println!(
         "RWF: {} routes, {} statements",
         routes.len(),

@@ -113,6 +113,44 @@ pub async fn test() {
 
     // Simulate a unique key dropped after generation. Check before COMMIT.
     let mut db = postgres::connect(crate::channel::handle()).await.unwrap();
+    let groups = db.batch(&[
+        ("SELECT $1::integer, NULL::text", vec![Some("7".to_string())], 2),
+        ("SELECT 'second'::text", Vec::new(), 1),
+    ]).await.unwrap();
+    assert_eq!(groups[0][0], vec![Some("7".to_string()), None]);
+    assert_eq!(groups[1][0][0].as_deref(), Some("second"));
+    assert!(db.batch(&[
+        ("BEGIN", Vec::new(), 0),
+        ("SELECT 1/0", Vec::new(), 1),
+        ("SELECT 2", Vec::new(), 1),
+    ]).await.is_err());
+    assert_eq!(db.transaction, b'E');
+    db.batch(&[("ROLLBACK", Vec::new(), 0)]).await.unwrap();
+    assert_eq!(db.transaction, b'I');
+    assert!(db.batch(&[("SELECT 1; SELECT 2", Vec::new(), 1)]).await.is_err());
+    assert_eq!(db.query("SELECT 3", &[]).await.unwrap()[0][0].as_deref(), Some("3"));
+    let descs = db.prepare_batch(&[
+        "SELECT $1::integer AS n, 'ok'::text AS s",
+        "SET LOCAL check_function_bodies = off",
+        "SELECT $1::text AS label",
+    ]).await.unwrap();
+    assert_eq!(descs.len(), 3);
+    assert_eq!(descs[0].params, vec![23]);
+    assert_eq!(descs[0].fields.len(), 2);
+    assert_eq!(descs[0].fields[0].name, "n");
+    assert_eq!(descs[1].fields.len(), 0);
+    assert_eq!(descs[2].params, vec![25]);
+    assert_eq!(descs[2].fields[0].name, "label");
+    assert!(db.prepare_batch(&[
+        "SELECT 1",
+        "SELECT missing_col FROM missing_table",
+        "SELECT 2",
+    ]).await.is_err());
+    assert_eq!(db.transaction, b'I');
+    assert!(db.prepare_batch(&["SELECT 1; SELECT 2"]).await.is_err());
+    assert_eq!(db.query("SELECT 4", &[]).await.unwrap()[0][0].as_deref(), Some("4"));
+    println!("PASS ordered PostgreSQL batch, prepare_batch, statement isolation and recovery after error");
+
     db.query("CREATE TEMP TABLE targets (id int NOT NULL)", &[]).await.unwrap();
     db.query("INSERT INTO targets VALUES (1), (1)", &[]).await.unwrap();
     let sql = "DELETE FROM targets WHERE id=1 RETURNING id";
