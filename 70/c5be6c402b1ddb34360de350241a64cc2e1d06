@@ -1,0 +1,59 @@
+.github/workflows/checks.yml
+  s_9fbeb0ef58aa45::t_6e085e54cc740b 14-15
+README.md
+  s_9fbeb0ef58aa45::t_5f0315556266f4 114-115
+browser/rwf-htmx.mjs
+  s_9fbeb0ef58aa45::t_72f4699518907b 160-176,178,180-187,189-191,255
+browser/rwf-layout.mjs
+  s_9fbeb0ef58aa45::t_aa40472c1303dd 3,8
+examples/journal/components/feed.rt
+  s_9fbeb0ef58aa45::t_d27b9a33b99679 14,112-114,126
+examples/journal/components/profile.rt
+  s_9fbeb0ef58aa45::t_b9aa032f11fc1a 40
+examples/journal/components/social.rt
+  s_9fbeb0ef58aa45::t_c8e91e7ea35942 14,30-35,81-85,90
+examples/journal/routes/article/_slug/comments/get.rt
+  s_9fbeb0ef58aa45::t_f6793b4f3e6409 8
+examples/journal/routes/article/_slug/get.rt
+  s_9fbeb0ef58aa45::t_0d3c72b3c05e64 63-67,99,101,114,149-151
+examples/journal/routes/error.rt
+  s_9fbeb0ef58aa45::t_5bdffbe31161e9 16
+examples/journal/routes/get.rt
+  s_9fbeb0ef58aa45::t_4b19ab8af2f58d 41-45
+examples/journal/routes/layout.rt
+  s_9fbeb0ef58aa45::t_6bcb38091d732a 27
+examples/journal/routes/login/get.rt
+  s_9fbeb0ef58aa45::t_5c787666abe90e 12-14
+examples/journal/routes/not_found.rt
+  s_9fbeb0ef58aa45::t_83bfd989cb1e40 10
+examples/journal/routes/register/layout.rt
+  s_9fbeb0ef58aa45::t_4e3fb28fe25e0c 10-12
+examples/journal/static/journal.mjs
+  s_9fbeb0ef58aa45::t_784bf74fcde84c 4-6
+starter/routes/get.rt
+  s_9fbeb0ef58aa45::t_de25660c1461b7 9
+starter/routes/layout.rt
+  s_9fbeb0ef58aa45::t_536a6bb2c001e0 7-10
+starter/static/navigation.mjs
+  s_9fbeb0ef58aa45::t_eab86322054f8b 1-2
+tests/layout-server.mjs
+  s_9fbeb0ef58aa45::t_76f04ad5311671 1-53
+tests/layouts.sh
+  s_9fbeb0ef58aa45::t_e3a9d8dd8bcf91 1-149
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "70c5be6c402b1ddb34360de350241a64cc2e1d06",
+  "prompts": {},
+  "sessions": {
+    "s_9fbeb0ef58aa45": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29a55-42fa-7c03-896d-b748742f468f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    }
+  }
+}
