@@ -616,6 +616,37 @@ impl Contract {
                 _ => false,
             }
     }
+    fn array_item_enforced(&self, raw_item: &Value) -> bool {
+        let meta = |k: &str| {
+            matches!(k, "description" | "title" | "example" | "examples" | "default" | "deprecated" | "readOnly" | "writeOnly")
+                || k.starts_with("x-")
+        };
+        if raw_item.has("$ref") {
+            if !raw_item.entries().iter().all(|(k, _)| k.as_str() == "$ref" || meta(k.as_str())) {
+                return false;
+            }
+            let r = raw_item.s("$ref");
+            if r.starts_with("./Gen/Db.openapi.yaml#") { return true; }
+            if let Some(part) = r.strip_prefix("#/components/schemas/") {
+                let key = pointer(part);
+                if let Some(target) = self.schemas().get(&key) {
+                    return self.domains.values().any(|n| *n == model(&key)) || self.refined(&key, target);
+                }
+            }
+            return false;
+        }
+        let ty = raw_item.s("type");
+        if !matches!(ty, "string" | "integer" | "number" | "boolean") {
+            return false;
+        }
+        raw_item.entries().iter().all(|(k, _)| {
+            k.as_str() == "type" || meta(k.as_str()) || (k.as_str() == "format" && match ty {
+                "integer" => matches!(raw_item.s("format"), "int32" | "int64" | "uint32"),
+                "string" => !matches!(raw_item.s("format"), "uuid" | "ipv4" | "email" | "date" | "time" | "date-time"),
+                _ => false,
+            })
+        })
+    }
     pub fn ty(&self, raw: &Value) -> String {
         let v = self.normalized_type(raw);
         let (branch,_)=self.branch(raw);
@@ -779,8 +810,11 @@ impl Contract {
             let schema = self.schema(raw);
             if self.refined(key, raw) {
                 if schema.s("type") == "array" {
-                    let item = self.emit(schema.at("items"), &format!("{name}Item"), out, true);
-                    emit_array_domain(out, &name, &item, &schema);
+                    let resolved = self.resolve(raw);
+                    let raw_items = resolved.at("items");
+                    let item = self.emit(raw_items, &format!("{name}Item"), out, true);
+                    let item_enforced = self.array_item_enforced(raw_items);
+                    emit_array_domain(out, &name, &item, &schema, item_enforced);
                 } else if (schema.has("enum") || schema.has("const"))
                     && !schema.has("origin")
                     && not_is_enum_only(&schema)
@@ -970,10 +1004,21 @@ fn rust_ranges(ranges: &[(u8, u8)]) -> String {
     format!("&[{}]", parts.join(", "))
 }
 
+fn exact_int_literal(item: &Value) -> Option<i64> {
+    let Value::Number(raw) = item else { return None; };
+    match json::decimal_floor_exact(raw) {
+        Some((n, true)) => Some(n),
+        _ => None,
+    }
+}
+
 fn not_string_values(schema: &Value) -> Option<Vec<String>> {
     let Some(not_spec) = schema.get("not") else { return Some(Vec::new()); };
     // Only compile `not: { enum: [...] }` (optional `type: "string"`).
     if !not_spec.entries().iter().all(|(k, _)| matches!(k.as_str(), "enum" | "type" | "description")) {
+        return None;
+    }
+    if not_spec.has("type") && not_spec.s("type") != "string" {
         return None;
     }
     let Value::List(items) = not_spec.get("enum")? else { return None; };
@@ -991,10 +1036,15 @@ fn not_int_values(schema: &Value, ty: &str) -> Option<Vec<i64>> {
     if !not_spec.entries().iter().all(|(k, _)| matches!(k.as_str(), "enum" | "type" | "description")) {
         return None;
     }
+    if not_spec.has("type") && !matches!(not_spec.s("type"), "integer" | "number") {
+        return None;
+    }
     let Value::List(items) = not_spec.get("enum")? else { return None; };
     let mut out = Vec::new();
     for item in items {
-        let Ok(n) = item.integer() else { continue; };
+        let Value::Number(raw) = item else { continue; };
+        if json::decimal_canonical(raw).is_err() { return None; }
+        let Some((n, true)) = json::decimal_floor_exact(raw) else { continue; };
         if (ty == "i32" && i32::try_from(n).is_err()) || (ty == "u32" && u32::try_from(n).is_err()) {
             continue;
         }
@@ -1230,7 +1280,7 @@ impl std::ops::Deref for {name} {{ type Target = str; fn deref(&self) -> &str {{
     } else if matches!(ty, "i32" | "i64" | "u32") {
         let mut entries: Vec<(String, i64)> = Vec::new();
         for item in candidates {
-            let Ok(n) = item.integer() else { continue; };
+            let Some(n) = exact_int_literal(item) else { continue; };
             if !validate_int_literal(n, ty, schema) { continue; }
             if entries.iter().any(|(_, v)| *v == n) { continue; }
             let raw_name = if n < 0 { format!("Neg{}", n.unsigned_abs()) } else { format!("V{n}") };
@@ -1700,12 +1750,12 @@ scaled_domain_impl!({name},{validator});\n"));
     out.push_str(&format!("domain!({name},Decimal,{:?});\n", schema.encode()));
 }
 
-fn emit_array_domain(out: &mut String, name: &str, item: &str, schema: &Value) {
+fn emit_array_domain(out: &mut String, name: &str, item: &str, schema: &Value, item_enforced: bool) {
     let mut fields = String::new();
     let mut checks = String::new();
     let mut clauses = String::new();
     let mut borrowed = String::new();
-    let mut direct = !schema.yes("uniqueItems");
+    let mut direct = item_enforced && !schema.yes("uniqueItems");
     for (key, lower) in [("minItems", true), ("maxItems", false)] {
         let Some(raw) = schema.get(key) else { continue; };
         let Ok(n) = raw.integer() else { direct = false; continue; };

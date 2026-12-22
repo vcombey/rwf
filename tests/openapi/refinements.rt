@@ -17,6 +17,11 @@ fn first_tag(tags: &generated::NonEmptyTags) -> &str {
 }
 
 #[total]
+fn first_minlen_name(names: &generated::MinLenNames) -> &str {
+    names.as_slice()[0].as_str()
+}
+
+#[total]
 fn uuid_hyphen(u: &generated::UuidField) -> u8 {
     u.as_str().as_bytes()[8]
 }
@@ -394,6 +399,37 @@ fn main() {
     assert!(read_json_UniqueScores(r#"[1, 1.0]"#).is_err()); // exact numeric equality!
     assert!(read_json_UniqueScores(r#"[]"#).is_err());
     assert!(read_json_UniqueScores(r#"[1, 2, 3, 4, 5]"#).is_err());
+
+    // 10. Codex review regressions: inline array item validation, integral decimal not/enum, huge multipleOf
+    assert!(MinLenNames::new(vec!["x".to_string()]).is_err());
+    assert!(read_json_MinLenNames(r#"["x"]"#).is_err());
+    let ok_names = MinLenNames::new(vec!["hello".to_string()]).unwrap();
+    assert_eq!(first_minlen_name(&ok_names), "hello");
+    assert!(read_json_MinLenNames(r#"["hello"]"#).is_ok());
+
+    let ini = Initials::new("ab".to_string()).unwrap();
+    let ref_list = RefInitialsList::new(vec![ini]).unwrap();
+    assert_eq!(ref_list.as_slice()[0].as_str(), "ab");
+    assert!(read_json_RefInitialsList(r#"["a"]"#).is_err());
+    assert!(read_json_RefInitialsList(r#"["ab"]"#).is_ok());
+
+    assert!(FloatNotInt::new(1).is_err());
+    assert!(FloatNotInt::new(2).is_err());
+    assert!(read_json_FloatNotInt("1").is_err());
+    assert_eq!(FloatNotInt::new(0).unwrap().value(), 0);
+    assert_eq!(FloatNotInt::new(3).unwrap().value(), 3);
+
+    assert_eq!(FloatEnumInt::new(1).unwrap().value(), 1);
+    assert_eq!(FloatEnumInt::new(2).unwrap().value(), 2);
+    assert!(FloatEnumInt::new(3).is_err());
+
+    // Overflow-free u128 multipleOf (39-digit step > 2^127) and >u128 arbitrary-precision fallback (51-digit step)
+    assert!(HugeStep::new(rwf::Decimal::new("400000000000000000000000000000000000002").unwrap()).is_ok());
+    assert!(HugeStep::new(rwf::Decimal::new("400000000000000000000000000000000000003").unwrap()).is_err());
+    assert!(HugeStep::new(rwf::Decimal::new("200000000000000000000000000000000000001e5").unwrap()).is_ok());
+    assert!(GiantStep::new(rwf::Decimal::new("300000000000000000000000000000000000000000000000003").unwrap()).is_ok());
+    assert!(GiantStep::new(rwf::Decimal::new("300000000000000000000000000000000000000000000000004").unwrap()).is_err());
+    assert!(GiantStep::new(rwf::Decimal::new("100000000000000000000000000000000000000000000000001e7").unwrap()).is_ok());
 
     println!("PASS exhaustive refinements: bounds, fractional ints, multipleOf, not, closed enums, formats, 3-tier regexes, scaled/arbitrary decimals, and constrained arrays");
 }

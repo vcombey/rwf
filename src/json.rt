@@ -370,19 +370,123 @@ pub fn decimal_canonical(raw: &str) -> Parse<(i8, String, i64)> {
     Ok((if negative { -1 } else { 1 }, sig.to_string(), unit_exp))
 }
 
+fn add_mod(a: u128, b: u128, m: u128) -> u128 {
+    let a = a % m;
+    let b = b % m;
+    if a >= m - b { a - (m - b) } else { a + b }
+}
+
+fn mul_mod(mut a: u128, mut b: u128, m: u128) -> u128 {
+    a %= m;
+    b %= m;
+    let mut res = 0u128;
+    while b > 0 {
+        if b & 1 == 1 { res = add_mod(res, a, m); }
+        a = add_mod(a, a, m);
+        b >>= 1;
+    }
+    res
+}
+
 fn mod_pow10(mut exp: u64, m: u128) -> u128 {
     let mut res = 1u128 % m;
     let mut base = 10u128 % m;
     while exp > 0 {
-        if exp & 1 == 1 { res = (res * base) % m; }
-        base = (base * base) % m;
+        if exp & 1 == 1 { res = mul_mod(res, base, m); }
+        base = mul_mod(base, base, m);
+        exp >>= 1;
+    }
+    res
+}
+
+fn bn_trim(a: &mut Vec<u32>) {
+    while a.last() == Some(&0) { a.pop(); }
+}
+
+fn bn_cmp(a: &[u32], b: &[u32]) -> i8 {
+    if a.len() != b.len() { return if a.len() < b.len() { -1 } else { 1 }; }
+    for i in (0..a.len()).rev() {
+        if a[i] != b[i] { return if a[i] < b[i] { -1 } else { 1 }; }
+    }
+    0
+}
+
+fn bn_sub_assign(a: &mut Vec<u32>, b: &[u32]) {
+    let mut borrow: u64 = 0;
+    for i in 0..a.len() {
+        let av = a[i] as u64;
+        let bv = if i < b.len() { b[i] as u64 } else { 0 };
+        let sub = bv + borrow;
+        if av >= sub {
+            a[i] = (av - sub) as u32;
+            borrow = 0;
+        } else {
+            a[i] = ((1u64 << 32) + av - sub) as u32;
+            borrow = 1;
+        }
+    }
+    bn_trim(a);
+}
+
+fn bn_add_mod(a: &[u32], b: &[u32], m: &[u32]) -> Vec<u32> {
+    let n = if a.len() > b.len() { a.len() } else { b.len() };
+    let mut out = Vec::with_capacity(n + 1);
+    let mut carry: u64 = 0;
+    for i in 0..n {
+        let av = if i < a.len() { a[i] as u64 } else { 0 };
+        let bv = if i < b.len() { b[i] as u64 } else { 0 };
+        let sum = av + bv + carry;
+        out.push(sum as u32);
+        carry = sum >> 32;
+    }
+    if carry > 0 { out.push(carry as u32); }
+    bn_trim(&mut out);
+    while bn_cmp(&out, m) >= 0 { bn_sub_assign(&mut out, m); }
+    out
+}
+
+fn bn_mul_mod(a: &[u32], b: &[u32], m: &[u32]) -> Vec<u32> {
+    let mut res: Vec<u32> = Vec::new();
+    let mut cur = a.to_vec();
+    for &limb in b {
+        for bit in 0..32 {
+            if (limb >> bit) & 1 == 1 { res = bn_add_mod(&res, &cur, m); }
+            cur = bn_add_mod(&cur, &cur, m);
+        }
+    }
+    res
+}
+
+fn bn_from_dec(digits: &str) -> Vec<u32> {
+    let mut out: Vec<u32> = Vec::new();
+    for b in digits.bytes() {
+        let mut carry = (b - b'0') as u64;
+        for limb in out.iter_mut() {
+            let v = (*limb as u64) * 10 + carry;
+            *limb = v as u32;
+            carry = v >> 32;
+        }
+        if carry > 0 { out.push(carry as u32); }
+    }
+    bn_trim(&mut out);
+    out
+}
+
+fn bn_mod_pow10(mut exp: u64, m: &[u32]) -> Vec<u32> {
+    let mut res = vec![1u32];
+    if bn_cmp(&res, m) >= 0 { res.clear(); }
+    let mut base = vec![10u32];
+    while bn_cmp(&base, m) >= 0 { bn_sub_assign(&mut base, m); }
+    while exp > 0 {
+        if exp & 1 == 1 { res = bn_mul_mod(&res, &base, m); }
+        base = bn_mul_mod(&base, &base, m);
         exp >>= 1;
     }
     res
 }
 
 // Exact check for `value` being an integer multiple of `step` (step > 0).
-// No floating point and O(len(value) + log(exp_diff)) time.
+// No floating point, overflow-free for all u128 steps, and arbitrary-precision fallback.
 pub fn decimal_multiple_of(value: &str, step: &str) -> Parse<bool> {
     let (s_sign, s_sig, s_exp) = decimal_canonical(step)?;
     if s_sign <= 0 { return Err(INVALID); }
@@ -391,15 +495,27 @@ pub fn decimal_multiple_of(value: &str, step: &str) -> Parse<bool> {
     // Both s_sig and v_sig have no trailing zeros, so if v_exp < s_exp,
     // v / s has a factor of 10 in the denominator that cannot cancel.
     if v_exp < s_exp { return Ok(false); }
-    let d: u128 = s_sig.parse().map_err(|_| INVALID)?;
-    if d == 0 { return Err(INVALID); }
-    let mut rem = 0u128;
-    for b in v_sig.bytes() {
-        rem = (rem * 10 + (b - b'0') as u128) % d;
-    }
     let diff = (v_exp - s_exp) as u64;
-    let pow = mod_pow10(diff, d);
-    Ok(((rem * pow) % d) == 0)
+    if let Ok(d) = s_sig.parse::<u128>() {
+        if d == 0 { return Err(INVALID); }
+        let mut rem = 0u128;
+        for b in v_sig.bytes() {
+            rem = add_mod(mul_mod(rem, 10, d), ((b - b'0') as u128) % d, d);
+        }
+        let pow = mod_pow10(diff, d);
+        return Ok(mul_mod(rem, pow, d) == 0);
+    }
+    let m = bn_from_dec(&s_sig);
+    if m.is_empty() { return Err(INVALID); }
+    let ten = vec![10u32];
+    let mut rem: Vec<u32> = Vec::new();
+    for b in v_sig.bytes() {
+        let d = (b - b'0') as u32;
+        rem = bn_mul_mod(&rem, &ten, &m);
+        if d > 0 { rem = bn_add_mod(&rem, &[d], &m); }
+    }
+    let pow = bn_mod_pow10(diff, &m);
+    Ok(bn_mul_mod(&rem, &pow, &m).is_empty())
 }
 
 // Exact floor and ceiling of a JSON decimal string into i64 (when representable).

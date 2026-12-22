@@ -60,5 +60,11 @@
   UnboundedStep: {type: "number", minimum: 0, multipleOf: 0.25},
   TinyStep: {type: "number", multipleOf: 1e-12},
   NonEmptyTags: {type: "array", items: {type: "string"}, minItems: 1, maxItems: 5},
-  UniqueScores: {type: "array", items: {type: "number"}, minItems: 1, maxItems: 4, uniqueItems: true}
+  UniqueScores: {type: "array", items: {type: "number"}, minItems: 1, maxItems: 4, uniqueItems: true},
+  MinLenNames: {type: "array", minItems: 1, items: {type: "string", minLength: 5}},
+  RefInitialsList: {type: "array", minItems: 1, items: {"$ref": "#/components/schemas/Initials"}},
+  FloatNotInt: {type: "integer", minimum: 0, not: {enum: [1.0, 2e0]}},
+  FloatEnumInt: {type: "integer", enum: [1.0, 2e0]},
+  HugeStep: {type: "number", multipleOf: 200000000000000000000000000000000000001},
+  GiantStep: {type: "number", multipleOf: 100000000000000000000000000000000000000000000000001}
 }
