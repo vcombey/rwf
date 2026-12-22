@@ -1,0 +1,19 @@
+examples/journal/model/draft.rt
+  s_a1acdb896c7c11::t_9c215a7561b992 9,14,19,25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "84a935397e811349b94c718a9d67cf437f39f291",
+  "prompts": {},
+  "sessions": {
+    "s_a1acdb896c7c11": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29d7d-af82-7081-acb6-8c40b221c439",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    }
+  }
+}
