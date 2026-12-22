@@ -2,10 +2,22 @@
 use crate::rwf::*;
 use crate::generated::*;
 
-pub async fn username(value: &mut String, owner: &Option<UserId>) -> Task<Option<Message>> {
-    *value = value.trim().to_string();
-    let Ok(name) = Username::new(value.clone()) else { return Ok(Some(Message::UsernameInvalid)); };
-    Ok(if username_taken(name, owner).await? { Some(Message::UsernameTaken) } else { None })
+#[derive(Drop)]
+pub enum UsernameError { Invalid, Taken }
+
+#[derive(Drop)]
+pub enum EmailError { Invalid, Taken }
+
+#[derive(Drop)]
+pub struct InvalidImage;
+
+#[derive(Drop)]
+pub struct InvalidCredentials;
+
+pub async fn username(value: AccountUsername, owner: &Option<UserId>) -> Task<Result<AccountUsername, UsernameError>> {
+    let Ok(normalized) = AccountUsername::new(value.trim().to_string()) else { return Ok(Err(UsernameError::Invalid)); };
+    let name = Username::new(normalized.to_string()).map_err(|_| Failure::Database)?;
+    Ok(if username_taken(name, owner).await? { Err(UsernameError::Taken) } else { Ok(normalized) })
 }
 
 async fn username_taken(name: Username, owner: &Option<UserId>) -> Task<bool> {
@@ -16,11 +28,19 @@ async fn username_taken(name: Username, owner: &Option<UserId>) -> Task<bool> {
     Ok(conflict.is_some())
 }
 
-pub async fn email(value: &str, owner: &Option<UserId>) -> Task<Option<Message>> {
-    Ok(if email_taken(value, owner).await? { Some(Message::EmailTaken) } else { None })
+pub async fn email(value: Email) -> Task<Result<Email, EmailError>> {
+    Ok(Email::new(value.trim().to_lowercase()).map_err(|_| EmailError::Invalid))
 }
 
-async fn email_taken(value: &str, owner: &Option<UserId>) -> Task<bool> {
+pub async fn available_email(value: Email, owner: &Option<UserId>) -> Task<Result<Email, EmailError>> {
+    let address = match email(value).await? {
+        Ok(address) => address,
+        Err(error) => return Ok(Err(error)),
+    };
+    Ok(if email_taken(&address, owner).await? { Err(EmailError::Taken) } else { Ok(address) })
+}
+
+async fn email_taken(value: &Email, owner: &Option<UserId>) -> Task<bool> {
     let current = owner.clone();
     let address = value.trim().to_string();
     let conflict = sql!("
@@ -29,25 +49,16 @@ async fn email_taken(value: &str, owner: &Option<UserId>) -> Task<bool> {
     Ok(conflict.is_some())
 }
 
-#[total]
-pub fn image(value: &str) -> Option<Message> {
-    let s = value.trim();
-    if s.is_empty() || s.starts_with("https://") || s.starts_with("http://") { None }
-    else { Some(Message::ImageInvalid) }
+pub async fn image(value: Option<ProfileImage>) -> Task<Result<Option<ProfileImage>, InvalidImage>> {
+    let Some(link) = value else { return Ok(Ok(None)); };
+    let s = link.trim();
+    if s.is_empty() { return Ok(Ok(None)); }
+    if !s.starts_with("https://") && !s.starts_with("http://") { return Ok(Err(InvalidImage)); }
+    Ok(ProfileImage::new(s.to_string()).map(Some).map_err(|_| InvalidImage))
 }
 
 #[derive(Drop)]
 pub enum Conflict { Username, Email }
-
-impl Conflict {
-    #[total]
-    pub fn message(&self) -> Message {
-        match self {
-            Self::Username => Message::UsernameTaken,
-            Self::Email => Message::EmailTaken,
-        }
-    }
-}
 
 // Validation is a snapshot. Another request can commit before this write.
 // Recheck both owners, excluding the current user for a settings update.

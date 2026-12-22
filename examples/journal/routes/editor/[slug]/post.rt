@@ -1,26 +1,10 @@
 #![dialect(Rattle)]
 use crate::rwf::*;
 use crate::generated::*;
-use crate::model::draft::required;
+use crate::model::draft;
 
-pub async fn validate(_ctx: &Context, field: UpdateArticleField, value: &mut String) -> Task<Option<Message>> {
-    Ok(match field {
-        UpdateArticleField::Title => required(value, Message::EnterTitle, true),
-        UpdateArticleField::Description => required(value, Message::EnterDescription, true),
-        UpdateArticleField::Body => required(value, Message::EnterBody, false),
-        UpdateArticleField::Tags => None,
-    })
-}
-
-#[total]
-pub fn issue(field: UpdateArticleField, code: &str) -> Option<Message> {
-    if !matches!(code, "too_short" | "invalid_value") { return None; }
-    match field {
-        UpdateArticleField::Title => Some(Message::EnterTitle),
-        UpdateArticleField::Description => Some(Message::EnterDescription),
-        UpdateArticleField::Body => Some(Message::EnterBody),
-        UpdateArticleField::Tags => None,
-    }
+pub async fn validate(_user: SignedIn, _slug: ArticleSlug, input: UpdateArticleInput) -> Task<UpdateArticleValidation> {
+    Ok(input.fields(draft::body, draft::description, keep, draft::title))
 }
 
 pub async fn action(user: SignedIn, slug: ArticleSlug, input: ArticleForm) -> Action<UpdateArticleResponse> {

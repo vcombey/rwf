@@ -685,6 +685,13 @@ impl Contract {
     pub fn emit_type(&self, raw: &Value, name: &str, out: &mut String) -> String {
         self.emit(raw,name,out,false)
     }
+    // Use the very same nested type as the generated record, including inline
+    // models, nullable wrappers and references through recursive components.
+    pub fn member_type(&self, form:&str, obj:&Value, key:&str, raw:&Value, out:&mut String) -> String {
+        let name=format!("{form}{}",title(&field_name(key)));
+        let ty=self.emit(raw,&name,out,true);
+        if obj.required(key) {ty} else {format!("Option<{ty}>")}
+    }
     // Public component names take precedence over a derived inline name.
     fn local_name(&self,mut name:String)->String {
         while self.named.contains_key(&name) {name.push_str("Inline");}
@@ -748,8 +755,7 @@ impl Contract {
                 for (key, field) in spec.at("properties").entries() {
                     let member = field_name(key);
                     assert!(seen.insert(member.clone(), key.clone()).is_none(), "field collision in {name}: {key}");
-                    let ty = self.emit(field, &format!("{name}{}", title(&member)),out,true);
-                    let ty = if spec.required(key) { ty } else { format!("Option<{ty}>") };
+                    let ty = self.member_type(name,&spec,key,field,out);
                     fields.push(format!("{member}: {ty} => {key:?}"));
                 }
                 let extras=if let Value::Map(_) = spec.at("additionalProperties") {

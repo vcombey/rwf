@@ -213,8 +213,8 @@ pub async fn feedback(
     for (k, v) in &fields {
         views.insert(format!("{}.{k}", r.name), v.clone());
         if status==200 && !issues.iter().any(|e| &e.0==k) {
-            if let Some(code)=crate::generated::preview_message(r.name,k) {
-                let hint=crate::generated::issue_message(&language(h),code,&Value::Null);
+            if let Some(message)=crate::generated::preview_message(r.name,k) {
+                let hint=message.render(&language(h));
                 views.insert(format!("{}.{k}.hint",r.name),hint);
             }
         }

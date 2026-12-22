@@ -638,9 +638,8 @@ pub fn emit(
     let mut views = Strings::new();
     let mut tools = String::new();
     let mut specs = String::new();
-    let mut validations = String::new();
+    let mut forms = Strings::new();
     let mut previews = String::new();
-    let mut issues = String::new();
     for (func,n) in [("not_found",404),("error",500)] {
         let suffix = format!("/{func}.rt");
         let mut handlers:Vec<_> = files.iter().filter(|(p,_)|p.starts_with("routes/") && p.ends_with(&suffix)).collect();
@@ -767,7 +766,11 @@ pub fn emit(
                 "{method} {path}: expected an object body for forms");
             assert!(!body.yes("nullable") || (r.media.len()==1 && r.media[0]=="application/json"),
                 "{method} {path}: only JSON bodies can be null");
-            let t = c.emit_type(&r.body,&format!("{}Input",title(name)),out);
+            let functions = source::functions(src.s(&r.file));
+            let validate = functions.contains_key("validate");
+            assert!(!functions.contains_key("issue"),"{}: move issue to the typed form Messages implementation",r.file);
+            let suffix=if validate {"Form"} else {"Input"};
+            let t = c.emit_type(&r.body,&format!("{}{suffix}",title(name)),out);
             let schema = body.encode();
             let mut keys = String::new();
             let mut cases = String::new();
@@ -781,26 +784,21 @@ pub fn emit(
                 decode.push_str(&format!("{k:?}=>Some(Self::{field}),"));
             }
 
-            let functions = source::functions(src.s(&r.file));
-            let validate = functions.contains_key("validate");
             if preview || validate {
                 let en = format!("{}Field", title(name));
                 out.push_str(&format!("pub enum {en}{{{variants}}} impl {en}{{
                     #[total] pub fn name(&self)->&'static str{{match self{{{cases}}}}}
                     #[total] fn from_name(key:&str)->Option<Self>{{match key{{{decode}_=>None}}}}
-                    pub fn reject(self,message:Message,ctx:&Context)->Failure{{
-                        let code=message.code();
-                        Failure::Field(self.name().to_string(),code.to_string(),issue_message(&ctx.locale,code,&crate::json::Value::Null))
-                    }}
                 }}\n"));
-                if validate {
-                    validations.push_str(&format!("{wire:?}=>crate::route_{name}::validate(ctx,{en}::from_name(key).ok_or(Failure::Database)?,value).await,"));
+                let mut presenter=None;
+                for page in routes.iter().filter(|v|v.views.contains(&view)) {
+                    if source::functions(src.s(&page.file)).contains_key("preview_message") {
+                        assert!(presenter.is_none(),"{view}: choose one preview_message implementation");
+                        presenter=Some(&page.name);
+                    }
                 }
-                if functions.contains_key("preview_message") {
-                    previews.push_str(&format!("{wire:?}=>crate::route_{name}::preview_message({en}::from_name(field)?).map(|m|m.code()),"));
-                }
-                if functions.contains_key("issue") {
-                    issues.push_str(&format!("{wire:?}=>crate::route_{name}::issue({en}::from_name(field)?,code),"));
+                if let Some(page)=presenter {
+                    previews.push_str(&format!("{wire:?}=>crate::route_{page}::preview_message({en}::from_name(field)?),"));
                 }
             }
             let arg = if r.manual {
@@ -816,7 +814,11 @@ pub fn emit(
             } else if text {
                 reads.push_str(&format!("let Ok(payload)=crate::input::parameter::<{t}>({schema:?},Some(&request.body)) else {{return reply(400,\"bad\",String::new());}};"));
             } else {
-                reads.push_str(&format!("let Some({arg})=crate::input::body::<{t}>(request,&ctx,{wire:?},{schema:?},&[{keys}],{validate},{},&policy).await else {{return;}};",r.manual));
+                reads.push_str(&format!("let Some(mut checked)=crate::input::prepare(request,{schema:?},&[{keys}]) else {{return;}};"));
+                let present=if validate {
+                    validation::emit(c,r,&t,&body,&mut forms,out,&mut reads)
+                } else {"|_,_|None".to_string()};
+                reads.push_str(&format!("let Some({arg})=checked.finish::<{t}>(&ctx,{},&policy,{present}) else {{return;}};",r.manual));
             }
             if optional_json { reads.push_str("Some(payload)};"); }
             params.push_str(",payload");
@@ -864,10 +866,8 @@ pub fn emit(
         );
         arms.push_str(&format!("\"@mcp\"=>{{let mut tools=Vec::new();for t in crate::mcp::tools(){{tools.push(t.spec());}} crate::rpc::dispatch(tools,{server:?},&input).await;}},"));
     }
-    out.push_str(&format!("pub fn preview_message(op:&str,field:&str)->Option<&'static str>{{match op{{{previews}_=>None}}}}\n"));
-    out.push_str(&format!("pub fn issue(op:&str,field:&str,code:&str)->Option<Message>{{match op{{{issues}_=>None}}}}\n"));
+    out.push_str(&format!("pub fn preview_message(op:&str,field:&str)->Option<Message>{{match op{{{previews}_=>None}}}}\n"));
     out.push_str(&format!("pub const MCP:bool={}; pub fn routes()->Vec<crate::host::Route>{{use crate::host::Route;vec![{registry}]}}\n",files.contains_key("mcp.rt")));
-    out.push_str(&format!("pub async fn validate_field(op:&str,ctx:&Context,key:&str,value:&mut String)->Task<Option<Message>>{{match op{{{validations}_=>Ok(None)}}}}\n"));
     out.push_str("pub async fn dispatch(input:crate::channel::Incoming){let name=&input.name;let Ok(user)=<Option<SessionUser> as crate::rows::Column>::column(input.user.clone()) else {return;};let fragment=input.fragment;let json=input.json;let ctx=Context{user,locale:input.locale.clone()};let locale=ctx.locale.clone();let signed=ctx.user.is_some();match name.as_str(){");
     out.push_str(&arms);
     out.push_str("_=>reply(404,\"error\",String::new())}}\n");
