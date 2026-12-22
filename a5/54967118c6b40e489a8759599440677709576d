@@ -1,0 +1,61 @@
+compiler/main.rt
+  s_a1acdb896c7c11::t_87dfba4680572c 19
+compiler/messages.rt
+  s_a1acdb896c7c11::t_d1e2cbdc718f6f 78,89-92,112
+compiler/routes.rt
+  s_a1acdb896c7c11::t_cf8bc3741529d2 640,768-772,792-795,811-815
+compiler/validation.rt
+  s_a1acdb896c7c11::t_97ae050ea5638e 1-98
+examples/journal/components/editor.rt
+  s_a1acdb896c7c11::t_48af80cc8b7d02 4,43-96
+examples/journal/model/account.rt
+  s_a1acdb896c7c11::t_2cebe6dd84ee20 5-20,31-40,43,52-57
+examples/journal/model/draft.rt
+  s_a1acdb896c7c11::t_e12b1f6091f516 2,4-22,24-26
+examples/journal/routes/article/_slug/comments/get.rt
+  s_a1acdb896c7c11::t_9b5c8c0cb0d90f 4,27-42
+examples/journal/routes/article/_slug/comments/post.rt
+  s_a1acdb896c7c11::t_445e23f25b28e2 4,6-7
+examples/journal/routes/articles/post.rt
+  s_a1acdb896c7c11::t_12669aff928e8a 4,6-7
+examples/journal/routes/editor/_slug/post.rt
+  s_a1acdb896c7c11::t_6080c31c11ed42 4,6-7
+examples/journal/routes/login/get.rt
+  s_a1acdb896c7c11::t_701e0f2c4b2d67 4,51-78
+examples/journal/routes/login/post.rt
+  s_a1acdb896c7c11::t_76be4cbfc815eb 4,6-7,19
+examples/journal/routes/register/get.rt
+  s_a1acdb896c7c11::t_abd8b34672a9be 4,20-68
+examples/journal/routes/register/post.rt
+  s_a1acdb896c7c11::t_eea8acabc46665 6-7,22-26
+examples/journal/routes/settings/get.rt
+  s_a1acdb896c7c11::t_32ba8cb44adde6 4,32-99
+examples/journal/routes/settings/post.rt
+  s_a1acdb896c7c11::t_2ebe1c2a0fa400 6-13,25,38-42
+src/input.rt
+  s_a1acdb896c7c11::t_55ce282331b11d 3,5,96-117,125-126,153,155-166,169-185,188-211
+src/rwf.rt
+  s_a1acdb896c7c11::t_5d4e144742e042 11,218-228
+tests/native_host.sh
+  s_a1acdb896c7c11::t_8cbcf61c243b87 152-155,224-234
+tests/negative.tsv
+  s_a1acdb896c7c11::t_c7052a95c0d108 20-25
+tests/urls.rt
+  s_a1acdb896c7c11::t_81355d6cac8285 15-27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a554967118c6b40e489a8759599440677709576d",
+  "prompts": {},
+  "sessions": {
+    "s_a1acdb896c7c11": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29d7d-af82-7081-acb6-8c40b221c439",
+        "model": "unknown"
+      },
+      "human_author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    }
+  }
+}
