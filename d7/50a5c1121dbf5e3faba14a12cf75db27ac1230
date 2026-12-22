@@ -1,0 +1,41 @@
+GLOSSARY.md
+  s_2e8b3ca9d52f7e::t_e69c8c64bfdf2a 19-24,29-48
+examples/journal/refresh.rt
+  s_2e8b3ca9d52f7e::t_4879badef9c9f9 33,89,93-95,141,148
+host/channel.rt
+  s_2e8b3ca9d52f7e::t_d93dcbee7973ae 43-56,71-74,139-140
+host/host.rt
+  s_2e8b3ca9d52f7e::t_f4fdd610a09683 23,25-27,38,51,62-65,89-141,143-208,210-215,564,567,572,582,602,604,613-615,623,626,629,637-645,655,658,671,685
+site/agent.md
+  s_2e8b3ca9d52f7e::t_9abee4d456eb47 43-47,85-91,94-96
+site/guide.json
+  s_2e8b3ca9d52f7e::t_b9eb0b8696b373 66,105,177,179-180,543-544,552-553,556-559,565-624,652,655-656
+src/bindings.rt
+  s_2e8b3ca9d52f7e::t_46194f7d8e4f52 55,57
+src/refresh.sql
+  s_2e8b3ca9d52f7e::t_3a6ea7f76963fb 60,73-75
+tests/db.sh
+  s_2e8b3ca9d52f7e::t_6e00b13be25c0a 14-37
+tests/native_live.rt
+  s_2e8b3ca9d52f7e::t_257bccec141e16 40,200-202,204,218-232,234
+tests/negative.tsv
+  s_2e8b3ca9d52f7e::t_b9cd7fdbff6621 40
+tools/build.sh
+  s_2e8b3ca9d52f7e::t_7498ae293739b0 73,89-91
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d750a5c1121dbf5e3faba14a12cf75db27ac1230",
+  "prompts": {},
+  "sessions": {
+    "s_2e8b3ca9d52f7e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29d30-0099-7692-8c58-f56f27b67f09",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    }
+  }
+}
