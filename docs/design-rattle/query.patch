@@ -1,0 +1,48 @@
+--- a/compiler/routes.rt
++++ b/compiler/routes.rt
+@@ -655,2 +655,7 @@
+         let mut params = String::new();
++        let query_name = format!("{}Query", title(name));
++        let functions = source::functions(src.s(&r.file));
++        let grouped = functions.get("action").unwrap().iter().any(|ty| *ty == query_name);
++        let mut query_fields = String::new();
++        let mut query_args = String::new();
+         let mut header_fields = String::new();
+@@ -679,3 +684,11 @@
+                 header_args.push_str(&format!("{field}:p{i},"));
++            } else if grouped && p.kind == "query" {
++                let field = field_name(&p.name);
++                query_fields.push_str(&format!("pub {field}:{t},"));
++                query_args.push_str(&format!("{field}:p{i},"));
+             } else { params.push_str(&format!(",p{i}")); }
++        }
++        if !query_fields.is_empty() {
++            out.push_str(&format!("pub struct {query_name}{{{query_fields}}}\n"));
++            params.push_str(&format!(",{query_name}{{{query_args}}}"));
+         }
+--- a/examples/journal/routes/get.rt
++++ b/examples/journal/routes/get.rt
+@@ -5,3 +5,4 @@
+
+-pub async fn action(ctx: Visitor, tag: Option<String>, filter: Option<FeedFilter>, page: Option<PageNumber>) -> Action<HomeResponse> {
++pub async fn action(ctx: Visitor, query: HomeQuery) -> Action<HomeResponse> {
++    let HomeQuery { tag, feed: filter, page } = query;
+     let signed = ctx.user.is_some();
+--- a/examples/journal/routes/feed/get.rt
++++ b/examples/journal/routes/feed/get.rt
+@@ -5,3 +5,4 @@
+
+-pub async fn action(ctx: Visitor, tag: Option<String>, filter: Option<FeedFilter>, page: Option<PageNumber>) -> Action<FeedResponse> {
++pub async fn action(ctx: Visitor, query: FeedQuery) -> Action<FeedResponse> {
++    let FeedQuery { tag, feed: filter, page } = query;
+     let following = filter.is_some() && ctx.user.is_some();
+--- a/examples/journal/openapi.yaml
++++ b/examples/journal/openapi.yaml
+@@ -29,5 +29,5 @@
+       parameters: &FeedParameters
++        - {$ref: '#/components/parameters/page'}
++        - {$ref: '#/components/parameters/feed'}
+         - {$ref: '#/components/parameters/tag'}
+-        - {$ref: '#/components/parameters/feed'}
+-        - {$ref: '#/components/parameters/page'}
+   /feed:

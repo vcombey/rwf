@@ -1,0 +1,21 @@
+--- a/examples/journal/openapi.yaml
++++ b/examples/journal/openapi.yaml
+@@ -264,5 +264,5 @@
+       description: Return up to 50 articles, newest first. Match any supplied author and all supplied tags. Omitted or empty lists leave that filter unrestricted.
+       requestBody:
+-        required: true
++        required: false
+         content:
+           application/json:
+--- a/examples/journal/routes/articles/query.rt
++++ b/examples/journal/routes/articles/query.rt
+@@ -3,5 +3,8 @@
+ use crate::generated::*;
+
+-pub async fn action(_config: Config, input: ArticleSearch) -> Action<SearchArticlesResponse> {
++pub async fn action(_config: Config, input: Option<ArticleSearch>) -> Action<SearchArticlesResponse> {
++    let input = input.unwrap_or(ArticleSearch {
++        authors: None, tags: None, fromUnix: None, untilUnix: None,
++    });
+     let authors = input.authors.unwrap_or_default();
+     let tags = input.tags.unwrap_or_default();

@@ -1,0 +1,49 @@
+--- a/examples/journal/routes/editor/get.rt
++++ b/examples/journal/routes/editor/get.rt
+@@ -2,9 +2,16 @@
+ use crate::rwf::*;
+ use crate::generated::*;
++use crate::components::editor::editor;
+
+ pub async fn action(_user: SignedIn, form: CreateArticleView) -> Action<EditorResponse> {
+-    Ok(EditorResponse::Status200(crate::components::editor::editor(
+-        url!(/articles), "Write an article", form.title,
+-        form.description, form.body, form.tags
+-    )))
++    Ok(EditorResponse::Status200(html! {
++      <Editor
++        action={url!(POST /articles)}
++        heading="Write an article"
++        title={form.title}
++        description={form.description}
++        body={form.body}
++        tags={form.tags}
++      />
++    }))
+ }
+--- a/examples/journal/routes/editor/_slug/get.rt
++++ b/examples/journal/routes/editor/_slug/get.rt
+@@ -2,4 +2,5 @@
+ use crate::rwf::*;
+ use crate::generated::*;
++use crate::components::editor::editor;
+
+ pub async fn action(user: SignedIn, slug: ArticleSlug, form: UpdateArticleView) -> Action<EditArticleResponse> {
+@@ -9,7 +10,13 @@
+       WHERE slug = {slug} AND author_id = {user.id}
+     ").await?;
+-    Ok(EditArticleResponse::Status200(crate::components::editor::editor(
+-        url!(/editor/{slug}), "Edit article", form.title.or(a.title.into_inner()),
+-        form.description.or(a.description.into_inner()), form.body.or(a.body.into_inner()), form.tags.or(a.tags.join(","))
+-    )))
++    Ok(EditArticleResponse::Status200(html! {
++      <Editor
++        action={url!(POST /editor/{slug})}
++        heading="Edit article"
++        title={form.title.or(a.title.into_inner())}
++        description={form.description.or(a.description.into_inner())}
++        body={form.body.or(a.body.into_inner())}
++        tags={form.tags.or(a.tags.join(","))}
++      />
++    }))
+ }

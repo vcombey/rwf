@@ -1,0 +1,9 @@
+--- a/compiler/routes.rt
++++ b/compiler/routes.rt
+@@ -593,5 +593,5 @@
+     if !r.media.is_empty() {
+         props.put("body", c.clean(body));
+-        required.push("body".to_string());
++        if !r.optional_json || r.media[0] != "application/json" { required.push("body".to_string()); }
+     }
+     let description = if r.op.has("description") {
