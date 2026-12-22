@@ -234,7 +234,7 @@ pub async fn action(_user: SignedIn) -> Action<Callback${name}Response> {
             } else {
                 assert!(access.renewal.is_none());
             }
-            Ok(Callback${name}Response::Status303(Redirect::To(url!(/settings))))
+            Ok(Callback${name}Response::Status303(Redirect::To(url!(/settings).page())))
         }
         Err(OAuthError::Forbidden) => Ok(Callback${name}Response::Status403(String::new())),
         Err(OAuthError::BadRequest) => Ok(Callback${name}Response::Status400(String::new())),
