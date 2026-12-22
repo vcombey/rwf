@@ -216,7 +216,7 @@ pub fn under(path:&str, dir:&str) -> bool {
     let mut segments = path.split('/');
     for slot in dir.split('/') {
         let Some(value)=segments.next() else { return false; };
-        if slot.starts_with('_') {
+        if slot.starts_with('[') && slot.ends_with(']') {
             if value.is_empty() { return false; }
         } else if slot!=value { return false; }
     }

@@ -49,8 +49,9 @@ pub fn layout(child: Html, _: &str, _: bool) -> Html {
 }
 END
 jq --rawfile action filters --rawfile error missing --rawfile profile profile-layout '
-  .["routes/filters/get.rt"]=$action | .["routes/hello/not_found.rt"]=$error |
-  .["routes/hello/_name/layout.rt"]=$profile' source.json >updated
+  .["routes/filters/get.rt"]=$action | .["routes/hello/[name]/not_found.rt"]=$error |
+  .["routes/_private/not_found.rt"]=($error | sub("Missing greeting";"Private page")) |
+  .["routes/hello/[name]/layout.rt"]=$profile' source.json >updated
 mv updated source.json
 reject '.paths["/filters"].get.parameters[0].explode=false' 'expected exploded scalar query array'
 reject '.paths["/filters"].get.responses["bad"]={}' 'invalid response status'
@@ -70,6 +71,9 @@ check_http /filters 'Other: 2' 400 ''
 check_http /filters 'X-Page: 0' 400 ''
 check_http /filters 'X-Page: 2' 404 '{"name":"custom"}'
 check_http /filters 'X-Page: 3' 409 'conflict'
+check_http /_private/missing 'Accept: text/html' 404 'Private page'
+check_http /public/missing 'Accept: text/html' 404 ''
+if grep -Fq 'Private page' response; then exit 1; fi
 check_http /hello/unknown/path 'Accept: text/html' 404 'Missing greeting'
 check_http /hello/unknown/path 'Accept: application/json' 404 '"statusCode":404'
 echo 'PASS repeated parameters, typed headers, dynamic statuses, nested errors and declared JSON'
@@ -78,7 +82,7 @@ check_http /hello/Ada "$boost" 200 'HX-Retarget: [data-rwf-outlet="3"]'
 if grep -q '<section' response; then exit 1; fi
 check_http /hello/%41da "$boost" 200 'HX-Retarget: [data-rwf-outlet="3"]'
 check_http /hello/Grace "$boost" 200 'HX-Retarget: [data-rwf-outlet="1"]'
-grep -Fq 'data-rwf-layout="/hello/_name|/hello/Grace"' response
+grep -Fq 'data-rwf-layout="/hello/[name]|/hello/Grace"' response
 grep -Fq '<rwf-slot data-rwf-outlet="3"' response
 check_http /hello/Grace "$boost"$'\r\nHX-Target: preview' 200 'Hello, Grace!'
 if grep -Eq 'HX-Retarget|data-rwf-' response; then exit 1; fi

@@ -19,7 +19,7 @@ rwf dev --port 8000
 
 Open http://127.0.0.1:8000 and sign in with the public fixture `camille@example.test` and its demo password `journal-demo`. Publish an article and open it in two tabs. Posting a comment in one tab refreshes the other. The [key declarations](refresh.json) generate SQL and typed subscriptions. The [subscription rules](refresh.rt) determine which changes matter to each view.
 
-[OpenAPI](openapi.yaml) describes the HTTP surface. Explore the [article page](routes/article/_slug/get.rt), [comment action](routes/article/_slug/comments/post.rt) and [MCP tool selection](mcp.rt). The stylesheet in `static/` is precompiled.
+[OpenAPI](openapi.yaml) describes the HTTP surface. Explore the [article page](routes/article/[slug]/get.rt), [comment action](routes/article/[slug]/comments/post.rt) and [MCP tool selection](mcp.rt). The stylesheet in `static/` is precompiled.
 
 ## Optional provider login
 

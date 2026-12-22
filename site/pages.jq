@@ -45,7 +45,7 @@ def chapter($page):
   pager($page.slug)+"</main>"+outline("{{On this page|Sur cette page}}";$parts+[{id:"troubleshooting",name:"{{Troubleshooting|Dépannage}}"}]);
 # Keep the highlighted projection in the landing demo identical to the checked action.
 def article_query:
-  ($files[0]["examples/journal/routes/article/_slug/get.rt"] |
+  ($files[0]["examples/journal/routes/article/[slug]/get.rt"] |
     (capture("(?<query>pub async fn action[\\s\\S]*?\"#\\)\\.await\\?;)").query // error("Missing article query"))) as $src |
     ($src | @html |
       gsub("(?<word>\\b(?:pub async fn|await|let|sql!|as|SELECT|FROM|WHERE|AND|JOIN|ON|AS|EXISTS|LIMIT)\\b)";"<span class=\"code-key\">"+.word+"</span>") |

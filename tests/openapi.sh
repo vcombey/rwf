@@ -17,6 +17,7 @@ prepare() {
     echo '{}' >"$tmp/stripe/source.json"
     jq '.paths["/users"].get.operationId = "emojis-get"' "$fixtures/github.json" >"$tmp/collision"
     jq '.paths["/users"].get.parameters += [.paths["/users"].get.parameters[0]]' "$fixtures/github.json" >"$tmp/duplicate"
+    jq '.paths["/licenses/_license"].get = {operationId:"literalLicense",responses:{"204":{description:"Done"}}}' "$fixtures/github.json" >"$tmp/literal"
     jq '.paths["/users"].parameters = [{name:"since",in:"query",schema:{type:"boolean"}}]' "$fixtures/github.json" >"$tmp/override"
     jq '.components.schemas["simple-user"].properties.type_ = {type:"integer"}' "$fixtures/github.json" >"$tmp/field"
     jq '.components.schemas["rate-limit"].properties.limit = {anyOf:[]}' "$fixtures/github.json" >"$tmp/union"
@@ -99,6 +100,12 @@ reject closed 'unsupported allOf branch constraint additionalProperties'
 echo '{}' >empty
 cp source.json handlers
 cp empty source.json
+cp "$tmp/literal" openapi.input.json
+"$gen" --sync
+grep -Fq '"routes/licenses/_license/get.rt"' missing.json
+grep -Fq '"routes/licenses/[license]/get.rt"' missing.json
+grep -Fq '"routes/repos/[owner]/[repo]/releases/assets/[asset_id]/get.rt"' missing.json
+echo 'PASS literal underscores and nested path parameters'
 cp "$tmp/override" openapi.input.json
 "$gen" --sync
 grep -Fq '_since: Option<i32>, _per_page: Option<i32>' missing.json

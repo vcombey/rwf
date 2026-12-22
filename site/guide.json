@@ -87,7 +87,7 @@
               "Add a comment",
               "Ajouter un commentaire"
             ],
-            "file": "examples/journal/routes/article/_slug/comments/post.rt",
+            "file": "examples/journal/routes/article/[slug]/comments/post.rt",
             "detail": [
               "Open your article in two tabs. Post a comment from the first. The action uses the signed-in ID, looks up the article and returns 204 after inserting one row.",
               "Ouvrez votre article dans deux onglets. Publiez un commentaire depuis le premier. L’action utilise l’identité connectée, retrouve l’article et renvoie 204 après insertion d’une ligne."
@@ -211,8 +211,8 @@
           "Routage"
         ],
         "intro": [
-          "An OpenAPI path and HTTP method select an action file. A leading underscore marks a captured segment.",
-          "Un chemin OpenAPI et un verbe HTTP désignent une action. Un préfixe souligné indique un segment variable."
+          "An OpenAPI path and HTTP method select an action file. Square brackets mark a path parameter in the folder name. A leading underscore is literal.",
+          "Un chemin OpenAPI et un verbe HTTP désignent une action. Les crochets indiquent un paramètre dans le nom du dossier. Un tiret bas initial fait partie de l’URL."
         ],
         "section": [
           "Match GET /hello/{name}",
@@ -224,8 +224,8 @@
           32
         ],
         "detail": [
-          "Run <code>rwf sync</code> to create missing actions and replace their initial 501 responses. RWF resolves this operation to <code>routes/hello/_name/get.rt</code>. The path parameter becomes the second argument of the action. <code>url!(/hello/{name})</code> encodes one segment when generating the link.",
-          "Lancez <code>rwf sync</code> pour créer les actions manquantes et remplacez leurs réponses 501. RWF associe cette opération à <code>routes/hello/_name/get.rt</code>. Le paramètre de chemin devient le deuxième argument de l’action. <code>url!(/hello/{name})</code> encode un segment lors de la création du lien."
+          "Run <code>rwf sync</code> to create missing actions and replace their initial 501 responses. RWF resolves this operation to <code>routes/hello/[name]/get.rt</code>. The path parameter becomes the second argument of the action. <code>url!(/hello/{name})</code> encodes one segment when generating the link.",
+          "Lancez <code>rwf sync</code> pour créer les actions manquantes et remplacez leurs réponses 501. RWF associe cette opération à <code>routes/hello/[name]/get.rt</code>. Le paramètre de chemin devient le deuxième argument de l’action. <code>url!(/hello/{name})</code> encode un segment lors de la création du lien."
         ],
         "steps": [
           {
@@ -481,7 +481,7 @@
           "Constrain the write",
           "Restreindre la suppression"
         ],
-        "file": "examples/journal/routes/article/_slug/comments/_comment/delete.rt",
+        "file": "examples/journal/routes/article/[slug]/comments/[comment]/delete.rt",
         "detail": [
           "SignedIn supplies the account. The DELETE checks all three identifiers at once. RWF recognizes the comment’s primary key. The action handles absence with sql!(…).await.optional()? and returns 404 through the checked deletion policy.",
           "SignedIn fournit le compte. Le DELETE vérifie les trois identifiants ensemble. RWF reconnaît la clé primaire du commentaire. L’action gère l’absence avec sql!(…).await.optional()? et applique la règle de suppression vérifiée pour renvoyer 404."
@@ -680,7 +680,7 @@
           "Handle an empty success response",
           "Traiter une réponse vide"
         ],
-        "file": "examples/journal/routes/article/_slug/comments/get.rt",
+        "file": "examples/journal/routes/article/[slug]/comments/get.rt",
         "lines": [
           9,
           25
@@ -779,7 +779,7 @@
           "Compute flags in the query",
           "Calculer les indicateurs en SQL"
         ],
-        "file": "examples/journal/routes/article/_slug/get.rt",
+        "file": "examples/journal/routes/article/[slug]/get.rt",
         "lines": [
           6,
           40
@@ -809,7 +809,7 @@
           "Insert from a selection",
           "Insérer depuis une sélection"
         ],
-        "file": "examples/journal/routes/article/_slug/comments/post.rt",
+        "file": "examples/journal/routes/article/[slug]/comments/post.rt",
         "detail": [
           "The slug is unique, so the INSERT can add at most one comment. If the article is missing, SELECT yields no rows, the INSERT writes nothing and sql!(…).await? returns 404.",
           "Le slug est unique, donc l’INSERT peut ajouter au plus un commentaire. Si l’article manque, le SELECT ne renvoie aucune ligne, l’INSERT n’écrit rien et sql!(…).await? renvoie une 404."

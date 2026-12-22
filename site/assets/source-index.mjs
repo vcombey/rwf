@@ -28,7 +28,7 @@ function contract(file, index) {
   file.lines.forEach((line, i) => {
     const path = line.match(/^  (\/[^:]*):$/)
     if (path) {
-      route = path[1].replace(/\{(\w+)\}/g, '_$1')
+      route = path[1].replace(/\{(\w+)\}/g, '[$1]')
       const key = path[1].replace(/\{\w+\}/g, '{}')
       file.defs.set(key, define(file, i, 2, path[1]))
     }

@@ -31,8 +31,8 @@ const server = createServer((req, res) => {
   let body = `<h1>${title}</h1>`;
   if (!hx || navigation) {
     body = `<h1 data-rwf-page="">${title}</h1>`;
-    if (depth < 2) body = `<section data-rwf-layout="/_name|/${name}"><h2>${decodeURIComponent(name)}</h2>
-      <input id="draft"><div data-rwf-outlet="2" data-rwf-key="/_name|/${name}">${body}</div></section>`;
+    if (depth < 2) body = `<section data-rwf-layout="/[name]|/${name}"><h2>${decodeURIComponent(name)}</h2>
+      <input id="draft"><div data-rwf-outlet="2" data-rwf-key="/[name]|/${name}">${body}</div></section>`;
     if (depth) {
       res.setHeader('HX-Retarget', `[data-rwf-outlet="${depth}"]`);
       body = head + body;

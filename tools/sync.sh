@@ -2,7 +2,7 @@
 # Only create absent files. Never follow a project symlink into another tree.
 set -euo pipefail
 app=$1 plan=$2
-jq -e 'type=="object" and all(keys[]; test("^routes/([a-zA-Z0-9_-]+/)*(get|put|head|options|post|patch|query|delete)\\.rt$"))' "$plan" >/dev/null
+jq -e 'type=="object" and all(keys[]; test("\\Aroutes/(([a-zA-Z0-9_-]+|\\[[a-zA-Z_][a-zA-Z0-9_]*\\])/)*(get|put|head|options|post|patch|query|delete)\\.rt\\z"))' "$plan" >/dev/null
 while IFS= read -r file; do
     here=$app
     IFS=/ read -ra parts <<<"${file%/*}"

@@ -12,6 +12,9 @@ _Avoid_: Journal, demo site
 The example publishing application that demonstrates RWF features together.
 _Avoid_: Starter
 
+**Path parameter**:
+A variable part of a URL. For `/posts/42`, the OpenAPI path `/posts/{id}` captures `42` as `id`. Its GET action lives in `routes/posts/[id]/get.rt`.
+
 **View component**:
 A reusable part of a page whose inputs are the parameters of an ordinary function that returns HTML.
 _Avoid_: Web Component
