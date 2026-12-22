@@ -1,4 +1,4 @@
-import { tokenize } from './guide-syntax.mjs'
+import { tokenizeLines } from './guide-syntax.mjs'
 import { sourceIndex } from './source-index.mjs'
 
 const fr = document.documentElement.lang === 'fr'
@@ -41,43 +41,64 @@ function callerButton(name, uses, menu) {
   return button
 }
 
+function appendHighlighted(parent, line, from, to, spans) {
+  let cursor = from
+  for (const span of spans) {
+    if (span.end <= from) continue
+    if (span.start >= to) break
+    const s = Math.max(span.start, from)
+    const e = Math.min(span.end, to)
+    if (cursor < s) parent.append(line.slice(cursor, s))
+    parent.append(element('span', line.slice(s, e), 'syntax-' + span.kind))
+    cursor = e
+  }
+  if (cursor < to) parent.append(line.slice(cursor, to))
+}
+
+function applySyntax(node, line, start, end, spans) {
+  const covering = spans.find(s => s.start <= start && s.end >= end)
+  if (covering) {
+    node.classList.add('syntax-' + covering.kind)
+  } else if (spans.some(s => s.end > start && s.start < end)) {
+    node.textContent = ''
+    appendHighlighted(node, line, start, end, spans)
+  }
+}
+
 function renderSource(index, path, menu) {
   const { lines, tokens } = index.get(path)
   const language = path.endsWith('.mjs') ? 'js' : path.split('.').pop()
+  const highlighted = tokenizeLines(lines, language)
   const fragment = document.createDocumentFragment()
-  let sql = false
   lines.forEach((line, i) => {
     const row = element('span', '', 'source-row')
     const number = link(i + 1, path, i + 1, 'source-number')
     number.tabIndex = -1
     const content = element('span', '', 'source-text')
+    const spans = highlighted[i]
     let end = 0
     for (const part of tokens[i] ?? []) {
       const { start, name, symbol, target } = part
       if (start < end) continue
       const uses = symbol?.uses.slice().sort((a,b) => Number(b.direct) - Number(a.direct))
-      if (!part.href && !target && !uses?.length && part.sql === undefined) continue
-      tokenize(line.slice(end, start), sql ? 'sql' : language, content)
+      if (!part.href && !target && !uses?.length) continue
+      appendHighlighted(content, line, end, start, spans)
       end = start + name.length
-      if (part.sql !== undefined) {
-        sql = part.sql
-        tokenize(name, 'rt', content)
-        continue
-      }
       if (part.href) {
-        const api = element('a', name, /^[A-Z]/.test(name) ? 'syntax-type' : 'syntax-function')
+        const api = element('a', name)
         api.href = part.href
         api.title = fr ? 'Voir dans RWF sur GitHub' : 'View in RWF on GitHub'
+        applySyntax(api, line, start, end, spans)
         content.append(api)
         continue
       }
       const dest = target || uses[0]
       const jump = uses?.length > 1 ? callerButton(name, uses, menu) : link(name, dest.path, dest.line)
       if (!jump.title) jump.title = (uses ? (fr ? 'Référence dans ' : 'Go to reference in ') : (fr ? 'Aller à ' : 'Go to ')) + dest.path + (dest.line ? ':' + dest.line : '')
-      if (dest.line) jump.classList.add(/(?:^|\.)[A-Z]\w*$/.test(name) ? 'syntax-type' : 'syntax-function')
+      applySyntax(jump, line, start, end, spans)
       content.append(jump)
     }
-    tokenize(line.slice(end), sql ? 'sql' : language, content)
+    appendHighlighted(content, line, end, line.length, spans)
     // Keep leading spaces with the first token when a long expression wraps.
     if (content.firstChild?.nodeType === Node.TEXT_NODE && /^\s+$/.test(content.firstChild.data)) {
       content.firstChild.replaceWith(element('span', content.firstChild.data, 'source-indent'))

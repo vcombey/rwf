@@ -102,6 +102,7 @@ pre, code { font: inherit; }
 .source-row.selected { background: #cca76416; }
 .selected .source-number, .source-number:hover { color: #ffd7b7; }
 .source-callers {
+  color: inherit;
   font: inherit;
   background: none;
   border: none;

@@ -46,15 +46,15 @@ function contract(file, index) {
     }
     const group = line.match(/^  (\w+):$/)
     if (group) section = group[1]
-    const key = line.match(/^    (\w+):/)
+    const key = line.match(/^    (['"]?)(\w+)\1:/)
     if (key && section) {
-      const symbol = define(file, i, 4, key[1])
-      components.set(section + '/' + key[1], symbol)
-      if (section === 'schemas') file.defs.set(key[1], symbol)
+      const symbol = define(file, i, 4 + key[1].length, key[2])
+      components.set(section + '/' + key[2], symbol)
+      if (section === 'schemas') file.defs.set(key[2], symbol)
     }
   })
   file.lines.forEach((line, i) => {
-    for (const ref of line.matchAll(/#\/components\/(\w+\/(\w+))/g)) {
+    for (const ref of line.matchAll(/(?<=['"])#\/components\/(\w+\/(\w+))/g)) {
       reference(file, i, ref.index + ref[0].length - ref[2].length, ref[2], components.get(ref[1]), '$ref')
     }
   })

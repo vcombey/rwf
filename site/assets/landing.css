@@ -301,11 +301,11 @@ pre:focus-visible { outline-offset: -4px; }
 code { font: inherit; }
 .example pre { padding: clamp(1rem, 3vw, 1.75rem) clamp(1rem, 3vw, 2rem); }
 .code-key, .syntax-keyword, .syntax-operator { color: #f1a4ae; }
-.code-type { color: #c4afea; }
+.code-type, .syntax-type { color: #c4afea; }
 .code-tag, .code-string, .syntax-string { color: #ffc191; }
 .code-var { color: #ede2f7; }
 .code-fn, .syntax-function, .syntax-tag { color: #b7ddeb; }
-.code-param, .syntax-attribute { color: #b6e3d4; }
+.code-param, .syntax-attribute, .syntax-parameter { color: #b6e3d4; }
 .code-literal, .syntax-number { color: #f0d699; }
 .code-comment, .syntax-comment { color: var(--muted); }
 .schema-check, .contract-view {
