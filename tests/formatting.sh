@@ -27,6 +27,7 @@ async fn example() {
     }</ui-list><br/>}
     html!{<Card {name} title = "News"><p>Bonjour {name} !</p><p>L'article de <em>{name}</em> et <em>Léa</em>.</p><Footer/></Card>}
     html!{<p>{"Bonjour "}{name}{" !"}</p><p>Bonjour{" "}{name} !</p>}
+    html!{<footer class="flex flex-wrap gap-2 empty:hidden"><Tags items={a.tags} /></footer><p>Voir <Tags /> ici.</p>}
     html!{<p>
         Separate each tag with a comma.
     </p>}
@@ -67,6 +68,12 @@ head -6 original >original-head
 head -6 routes/get.rt | cmp original-head -
 if grep -v $'\r$' routes/get.rt; then exit 1; fi
 tr -d '\r' <routes/get.rt >normalized
+sed -n '/<footer /,/<\/footer>/p' normalized >footer
+diff -u - footer <<'EXPECTED'
+      <footer class="flex flex-wrap gap-2 empty:hidden">
+        <Tags items={a.tags} />
+      </footer>
+EXPECTED
 while IFS= read -r text; do
     grep -Fq "$text" normalized || { cat normalized >&2; exit 1; }
 done <<'EXPECTED'
@@ -89,6 +96,7 @@ sql!(remove, "
 <p>Bonjour {name} !</p>
 <p>L'article de <em>{name}</em> et <em>Léa</em>.</p>
 <p>Bonjour{" "}{name} !</p>
+<p>Voir <Tags /> ici.</p>
 <Footer />
 EXPECTED
 (cd routes && expect 0 "$shared" fmt --check)

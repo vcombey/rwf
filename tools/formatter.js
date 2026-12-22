@@ -10,7 +10,10 @@ import {scan, parse} from "libpg-query"
 async function html(node, slice, indent, newline) {
   const printWidth = Math.max(40, 100 - indent.length);
   const parts = [];
+  let input = '';
   function token(mask, value, inline = false) {
+    if (mask.startsWith('a')) input += ' ';
+    input += mask;
     parts.push({ mask, value, inline });
   }
   function visit([name, start, opening, end, attrs, children]) {
@@ -32,8 +35,11 @@ async function html(node, slice, indent, newline) {
       // Rattle loops and adjacent splices each occupy a block.
       if (typeof child === 'function')
         token(children.length === 1 ? 'x'.repeat(printWidth + 1) : '<div />', child);
-      else if (child.length === 6) visit(child);
-      else {
+      else if (child.length === 6) {
+        // Give nested components their own line even when the parent fits.
+        if (/^[A-Z]/.test(child[0])) input += '\n';
+        visit(child);
+      } else {
         const value = slice(...child);
         token(child.mixed ? 'x' : 'x'.repeat(value.length), value, child.mixed);
       }
@@ -41,7 +47,6 @@ async function html(node, slice, indent, newline) {
     token('</div>', '</' + name + '>', children[0]?.mixed);
   }
   visit(node);
-  const input = parts.map(({ mask }) => (mask.startsWith('a') ? ' ' : '') + mask).join('');
   const layout = await prettier(input, {
     parser: 'html',
     plugins: [htmlPlugin],

@@ -156,7 +156,9 @@ pub async fn feed(source: Source, page: Option<PageNumber>) -> Task<Html> {
                   </h2>
                   <p>{a.description}</p>
                 </section>
-                <footer class="flex flex-wrap gap-2 empty:hidden"><Tags items={a.tags} /></footer>
+                <footer class="flex flex-wrap gap-2 empty:hidden">
+                  <Tags items={a.tags} />
+                </footer>
               </article>
             }
           </div>
