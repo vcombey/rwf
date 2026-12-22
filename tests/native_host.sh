@@ -149,6 +149,10 @@ post /register 303 "$user"
 get /register
 api POST /register 200 "{\"username\":\"$name\"}" 'RWF-Validate: username' 'Accept-Language: fr'
 check '.errors[0] | .code=="username_taken" and (.message|contains("déjà"))'
+api POST /register 200 '{"email":"bad"}' 'RWF-Validate: email'
+check '.errors == [{field:"email",code:"email_invalid",message:"Enter a valid email address"}]'
+api POST /register 200 '{"password":"abc"}' 'RWF-Validate: password'
+check '.errors[0].code=="too_short" and (.errors[0].message|contains("8")) and (tostring|contains("abc")|not)'
 post /register 400 "$user" 'RWF-Validate: username'
 get /editor
 [[ -n $csrf ]]
@@ -217,7 +221,17 @@ get "/profile/$name"
 get "/profile/$name/feed?page=1"
 get '/feed?feed=following'
 get "$article/comments"
-post "$article/comments" 204 'body=Native+comment+%3Ca%3E'
+post "$article/comments" 422 'body='
+contains 'Write a comment of 1 to 20,000 characters'
+post "$article/comments" 422 'body=+++'
+contains 'Write a comment of 1 to 20,000 characters'
+post "$article/comments" 422 'body=a&body=b'
+contains 'Only one value is allowed'
+post "$article/comments" 422 ''
+contains 'This field is required'
+post "$article/comments" 422 "body=$(printf '%020001d' 0)"
+contains 'Use at most 20000 characters'
+post "$article/comments" 204 'body=++Native+comment+%3Ca%3E++'
 get "$article"
 contains 'Native comment &lt;a&gt;'
 id=$(sed -n 's,.*\/comments/\([0-9][0-9]*\).*,\1,p' "$tmp/body" | head -1)

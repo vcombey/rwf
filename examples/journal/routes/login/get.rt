@@ -1,6 +1,7 @@
 #![dialect(Rattle)]
 use crate::rwf::*;
 use crate::generated::*;
+use crate::model::account;
 use crate::components::fields::*;
 
 pub async fn action(ctx: Context, form: LoginView) -> Action<AccountResponse> {
@@ -46,4 +47,32 @@ pub async fn action(ctx: Context, form: LoginView) -> Action<AccountResponse> {
         </form>
       </section>
     }))
+}
+
+impl CredentialsMessages for Credentials {
+    type Email = Never;
+    type Password = account::InvalidCredentials;
+
+    #[total]
+    fn email_message(reason: Reason<CredentialsEmailError, Self::Email>) -> Message {
+        match reason {
+            Reason::Missing => Message::RequiredField,
+            Reason::Duplicate => Message::DuplicateField,
+            Reason::Malformed => Message::EmailInvalid,
+            Reason::Constraint(CredentialsEmailError::TooShort(_)) => Message::EmailInvalid,
+            Reason::Constraint(CredentialsEmailError::TooLong(n)) => Message::TooLong(n),
+            Reason::Denied(never) => match never {},
+        }
+    }
+
+    #[total]
+    fn password_message(reason: Reason<CredentialsPasswordError, Self::Password>) -> Message {
+        match reason {
+            Reason::Missing => Message::RequiredField,
+            Reason::Duplicate => Message::DuplicateField,
+            Reason::Malformed => Message::InvalidValue,
+            Reason::Constraint(CredentialsPasswordError::TooShort(n)) => Message::TooShort(n),
+            Reason::Denied(account::InvalidCredentials) => Message::InvalidCredentials,
+        }
+    }
 }

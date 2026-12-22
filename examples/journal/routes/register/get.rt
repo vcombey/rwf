@@ -2,6 +2,7 @@
 use crate::rwf::*;
 use crate::generated::*;
 use crate::components::fields::{account_field, password, submit};
+use crate::model::account;
 
 pub async fn action(ctx: Context, form: RegisterView) -> Action<RegisterPageResponse> {
     let locale = &ctx.locale;
@@ -25,4 +26,53 @@ pub async fn action(ctx: Context, form: RegisterView) -> Action<RegisterPageResp
         </section>
       </form>
     }))
+}
+
+#[total]
+pub fn preview_message(field: RegisterField) -> Option<Message> {
+    if matches!(field, RegisterField::Username) { Some(Message::UsernameAvailable) } else { None }
+}
+
+impl RegistrationMessages for Registration {
+    type Username = account::UsernameError;
+    type Email = account::EmailError;
+    type Password = Never;
+
+    #[total]
+    fn username_message(reason: Reason<RegistrationUsernameError, Self::Username>) -> Message {
+        match reason {
+            Reason::Missing => Message::RequiredField,
+            Reason::Duplicate => Message::DuplicateField,
+            Reason::Malformed => Message::UsernameInvalid,
+            Reason::Constraint(RegistrationUsernameError::TooShort(_)) => Message::UsernameInvalid,
+            Reason::Constraint(RegistrationUsernameError::TooLong(n)) => Message::TooLong(n),
+            Reason::Denied(account::UsernameError::Invalid) => Message::UsernameInvalid,
+            Reason::Denied(account::UsernameError::Taken) => Message::UsernameTaken,
+        }
+    }
+
+    #[total]
+    fn email_message(reason: Reason<RegistrationEmailError, Self::Email>) -> Message {
+        match reason {
+            Reason::Missing => Message::RequiredField,
+            Reason::Duplicate => Message::DuplicateField,
+            Reason::Malformed => Message::EmailInvalid,
+            Reason::Constraint(RegistrationEmailError::TooShort(_)) => Message::EmailInvalid,
+            Reason::Constraint(RegistrationEmailError::TooLong(n)) => Message::TooLong(n),
+            Reason::Denied(account::EmailError::Invalid) => Message::EmailInvalid,
+            Reason::Denied(account::EmailError::Taken) => Message::EmailTaken,
+        }
+    }
+
+    #[total]
+    fn password_message(reason: Reason<RegistrationPasswordError, Self::Password>) -> Message {
+        match reason {
+            Reason::Missing => Message::RequiredField,
+            Reason::Duplicate => Message::DuplicateField,
+            Reason::Malformed => Message::InvalidValue,
+            Reason::Constraint(RegistrationPasswordError::TooShort(n)) => Message::TooShort(n),
+            Reason::Constraint(RegistrationPasswordError::TooLong(n)) => Message::TooLong(n),
+            Reason::Denied(never) => match never {},
+        }
+    }
 }

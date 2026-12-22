@@ -2,6 +2,7 @@
 use crate::rwf::*;
 use crate::generated::*;
 use crate::components::fields::{account_field, password, submit, textarea};
+use crate::model::account;
 
 pub async fn action(user: SignedIn, form: SaveSettingsView) -> Action<SettingsResponse> {
     let row = sql!("
@@ -47,4 +48,72 @@ pub async fn action(user: SignedIn, form: SaveSettingsView) -> Action<SettingsRe
         </form>
       </section>
     }))
+}
+
+impl SettingsFormMessages for SettingsForm {
+    type Username = account::UsernameError;
+    type Email = account::EmailError;
+    type Image = account::InvalidImage;
+    type Bio = Never;
+    type Password = Never;
+
+    #[total]
+    fn username_message(reason: Reason<SettingsFormUsernameError, Self::Username>) -> Message {
+        match reason {
+            Reason::Missing => Message::RequiredField,
+            Reason::Duplicate => Message::DuplicateField,
+            Reason::Malformed => Message::UsernameInvalid,
+            Reason::Constraint(SettingsFormUsernameError::TooShort(_)) => Message::UsernameInvalid,
+            Reason::Constraint(SettingsFormUsernameError::TooLong(n)) => Message::TooLong(n),
+            Reason::Denied(account::UsernameError::Invalid) => Message::UsernameInvalid,
+            Reason::Denied(account::UsernameError::Taken) => Message::UsernameTaken,
+        }
+    }
+
+    #[total]
+    fn email_message(reason: Reason<SettingsFormEmailError, Self::Email>) -> Message {
+        match reason {
+            Reason::Missing => Message::RequiredField,
+            Reason::Duplicate => Message::DuplicateField,
+            Reason::Malformed => Message::EmailInvalid,
+            Reason::Constraint(SettingsFormEmailError::TooShort(_)) => Message::EmailInvalid,
+            Reason::Constraint(SettingsFormEmailError::TooLong(n)) => Message::TooLong(n),
+            Reason::Denied(account::EmailError::Invalid) => Message::EmailInvalid,
+            Reason::Denied(account::EmailError::Taken) => Message::EmailTaken,
+        }
+    }
+
+    #[total]
+    fn image_message(reason: Reason<SettingsFormImageError, Self::Image>) -> Message {
+        match reason {
+            Reason::Missing => Message::RequiredField,
+            Reason::Duplicate => Message::DuplicateField,
+            Reason::Malformed => Message::InvalidValue,
+            Reason::Constraint(SettingsFormImageError::TooLong(n)) => Message::TooLong(n),
+            Reason::Denied(account::InvalidImage) => Message::ImageInvalid,
+        }
+    }
+
+    #[total]
+    fn bio_message(reason: Reason<SettingsFormBioError, Self::Bio>) -> Message {
+        match reason {
+            Reason::Missing => Message::RequiredField,
+            Reason::Duplicate => Message::DuplicateField,
+            Reason::Malformed => Message::InvalidValue,
+            Reason::Constraint(SettingsFormBioError::TooLong(n)) => Message::TooLong(n),
+            Reason::Denied(never) => match never {},
+        }
+    }
+
+    #[total]
+    fn password_message(reason: Reason<SettingsFormPasswordError, Self::Password>) -> Message {
+        match reason {
+            Reason::Missing => Message::RequiredField,
+            Reason::Duplicate => Message::DuplicateField,
+            Reason::Malformed => Message::InvalidValue,
+            Reason::Constraint(SettingsFormPasswordError::TooShort(n)) => Message::TooShort(n),
+            Reason::Constraint(SettingsFormPasswordError::TooLong(n)) => Message::TooLong(n),
+            Reason::Denied(never) => match never {},
+        }
+    }
 }

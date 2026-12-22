@@ -1,9 +1,27 @@
 #![dialect(Rattle)]
-use crate::generated::Message;
+use crate::generated::*;
+
+#[derive(Drop)]
+pub struct Blank;
 
 #[total]
-pub fn required(text: &mut String, error: Message, trim: bool) -> Option<Message> {
-    if policy::draft(u32::try_from(text.trim().len()).unwrap_or(u32::MAX)) == 422 { return Some(error); }
-    if trim { *text = text.trim().to_string(); }
-    None
+pub fn comment(value: CommentFormBody) -> Result<CommentFormBody, Blank> {
+    CommentFormBody::new(value.trim().to_string()).map_err(|_| Blank)
+}
+
+#[total]
+pub fn title(value: ArticleFormTitle) -> Result<ArticleFormTitle, Blank> {
+    ArticleFormTitle::new(value.trim().to_string()).map_err(|_| Blank)
+}
+
+#[total]
+pub fn description(value: ArticleFormDescription) -> Result<ArticleFormDescription, Blank> {
+    ArticleFormDescription::new(value.trim().to_string()).map_err(|_| Blank)
+}
+
+// Markdown indentation and trailing spaces are significant.
+#[total]
+pub fn body(value: ArticleFormBody) -> Result<ArticleFormBody, Blank> {
+    let size = u32::try_from(value.trim().len()).unwrap_or(u32::MAX);
+    if policy::draft(size) == 422 { Err(Blank) } else { Ok(value) }
 }

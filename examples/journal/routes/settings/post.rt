@@ -3,44 +3,26 @@ use crate::rwf::*;
 use crate::generated::*;
 use crate::model::account;
 
-pub async fn validate(ctx: &Context, field: SaveSettingsField, value: &mut String) -> Task<Option<Message>> {
-    match field {
-        SaveSettingsField::Username => account::username(value, &ctx.user).await,
-        SaveSettingsField::Email => account::email(value, &ctx.user).await,
-        SaveSettingsField::Image => Ok(account::image(value)),
-        _ => Ok(None),
-    }
-}
-
-#[total]
-pub fn issue(field: SaveSettingsField, code: &str) -> Option<Message> {
-    if !matches!(code, "too_short" | "invalid_value") { return None; }
-    match field {
-        SaveSettingsField::Username => Some(Message::UsernameInvalid),
-        SaveSettingsField::Email => Some(Message::EmailInvalid),
-        _ => None,
-    }
-}
-
-#[total]
-fn conflict_field(issue: account::Conflict) -> SaveSettingsField {
-    match issue {
-        account::Conflict::Username => SaveSettingsField::Username,
-        account::Conflict::Email => SaveSettingsField::Email,
-    }
+pub async fn validate(user: SignedIn, input: SaveSettingsInput) -> Task<SaveSettingsValidation> {
+    let owner = &user.context.user;
+    input.fields_async(
+        |bio| async { Ok(keep(bio)) },
+        |email| account::available_email(email, owner),
+        account::image,
+        |name| account::username(name, owner)
+    ).await
 }
 
 pub async fn action(user: SignedIn, input: SettingsForm) -> Action<SaveSettingsResponse> {
     let hash = match input.password { Some(p) => Some(hash_password(&p)?), None => None };
     let bio = input.bio.map(|bio| bio.trim().to_string());
-    let image = input.image.map(|link| link.trim().to_string());
     let account = sql!("
       UPDATE users
       SET
         username = {input.username},
         email = lower(trim({input.email})),
         bio = nullif({bio}, ''),
-        image = nullif({image}, ''),
+        image = nullif({input.image}, ''),
         password_hash = coalesce({hash}, password_hash)
       WHERE
         id = {user.id}
@@ -53,8 +35,11 @@ pub async fn action(user: SignedIn, input: SettingsForm) -> Action<SaveSettingsR
         Ok(Some(row)) => Ok(SaveSettingsResponse::Status303(Redirect::To(url!(/profile/{row.username})))),
         Ok(None) | Err(Failure::Database) => {
             let issue = account::conflict(&input.username, &input.email, &user.context.user).await?;
-            let message = issue.message();
-            Err(conflict_field(issue).reject(message, &user.context))
+            let denial = match issue {
+                account::Conflict::Username => SettingsFormDenial::Username(account::UsernameError::Taken),
+                account::Conflict::Email => SettingsFormDenial::Email(account::EmailError::Taken),
+            };
+            Err(denial.reject(&user.context))
         }
         Err(other) => Err(other),
     }

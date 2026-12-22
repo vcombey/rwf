@@ -1,0 +1,98 @@
+#![dialect(Rust)]
+use crate::*;
+use crate::routes::Route;
+
+// The operation owns selection and callbacks. Two operations over the same
+// form share one vocabulary of constraints, business errors and messages.
+pub fn emit(c:&Contract, r:&Route, form:&str, body:&Value, seen:&mut Strings,
+            out:&mut String, reads:&mut String) -> String {
+    let name=title(&r.name);
+    let shape=c.resolve(&r.body);
+    assert!(shape.has("properties") && !body.yes("nullable") && !r.optional_json,
+        "{}: validate needs a non-null object body",r.file);
+    let mut messages=String::new();
+    let mut denials=String::new();
+    let mut reject=String::new();
+    let mut present=String::new();
+    let mut inputs=String::new();
+    let mut decode=String::new();
+    let mut outputs=String::new();
+    let mut apply=String::new();
+    let mut args=String::new();
+    let mut checks=String::new();
+    let mut futures=String::new();
+    let mut async_args=String::new();
+    let mut async_checks=String::new();
+    for (key,raw) in shape.at("properties").entries() {
+        let k=field_name(key);
+        let variant=title(&k);
+        let rule=body.at("properties").at(key);
+        let error=format!("{form}{variant}Error");
+        let mut constraints=String::new();
+        let mut cases=String::new();
+        for (attr,kind) in [("minLength","TooShort"),("maxLength","TooLong")] {
+            if rule.has(attr) {
+                constraints.push_str(&format!("{kind}(i32),"));
+                cases.push_str(&format!("Problem::{kind}(n)=>Reason::Constraint({error}::{kind}(n)),"));
+            }
+        }
+        if !seen.contains_key(form) {
+            out.push_str(&format!("pub enum {error}{{{constraints}}}\n"));
+        }
+        let business=format!("<{form} as {form}Messages>::{variant}");
+        let message=format!("<{form} as {form}Messages>::{k}_message");
+        messages.push_str(&format!("type {variant};fn {k}_message(reason:Reason<{error},Self::{variant}>)->Message;"));
+        denials.push_str(&format!("{variant}({business}),"));
+        reject.push_str(&format!("Self::{variant}(e)=>({key:?},{message}(Reason::Denied(e))),"));
+        present.push_str(&format!("{key:?}=>Some({message}(match problem{{
+            Problem::Missing=>Reason::Missing,Problem::Duplicate=>Reason::Duplicate,
+            {cases}_=>Reason::Malformed}})),"));
+        // Secret values can only be read by the final action. Their constraints
+        // and post-write denials still have typed presentation.
+        if rule.yes("writeOnly") || rule.s("format")=="password" {continue;}
+        let ty=c.field(&shape,key,raw);
+        let result=format!("Result<{ty},{business}>");
+        inputs.push_str(&format!("{k}:Option<{ty}>,"));
+        decode.push_str(&format!("{k}:checked.field({key:?}),"));
+        outputs.push_str(&format!("{k}:Option<{result}>,"));
+        apply.push_str(&format!("checked.apply({key:?},validated.{k},|e|{message}(Reason::Denied(e)));"));
+        args.push_str(&format!("{k}:impl FnOnce({ty})->{result},"));
+        checks.push_str(&format!("{k}:self.{k}.map({k}),"));
+        futures.push_str(&format!("F{variant}:core::future::Future<Output=Task<{result}>>,"));
+        async_args.push_str(&format!("{k}:impl FnOnce({ty})->F{variant},"));
+        async_checks.push_str(&format!("{k}:match self.{k}{{Some(v)=>Some({k}(v).await?),None=>None}},"));
+    }
+    if seen.insert(form.to_string(),name.clone()).is_none() {
+        out.push_str(&format!("pub trait {form}Messages{{{messages}}}
+            pub enum {form}Denial{{{denials}}}
+            impl {form}Denial{{pub fn reject(self,ctx:&Context)->Failure{{
+                let (key,m)=match self{{{reject}}};
+                Failure::Field(key.to_string(),m.code().to_string(),m.render(&ctx.locale))
+            }}}}\n"));
+    }
+    let asynchronous=if futures.is_empty(){String::new()}else{
+        format!("pub async fn fields_async<{futures}>(self,{async_args})->Task<{name}Validation>{{
+            Ok({name}Validation{{{async_checks}}})}}")
+    };
+    out.push_str(&format!("pub struct {name}Input{{{inputs}}}
+        pub struct {name}Validation{{{outputs}}}
+        impl {name}Input{{
+            pub fn fields(self,{args})->{name}Validation{{{name}Validation{{{checks}}}}}
+            {asynchronous}
+        }}\n"));
+    let ctx=match r.access.as_str() {
+        "signed"=>"SignedIn{id:ctx.user.clone().unwrap(),context:ctx.clone()}",
+        "visitor"=>"Visitor{user:ctx.user.clone()}",
+        _ if r.session=>"ctx.clone()",
+        _=>"Config",
+    };
+    let mut params=String::new();
+    for (i,p) in r.params.iter().enumerate() {
+        if p.kind=="path" {params.push_str(&format!(",p{i}.clone()"));}
+    }
+    reads.push_str(&format!("let fields={name}Input{{{decode}}};
+        let validated=match crate::route_{}::validate({ctx}{params},fields).await{{
+            Ok(v)=>v,Err(e)=>return failure(e,500)}};
+        {apply}",r.name));
+    format!("|key,problem|{{use crate::input::Problem;match key{{{present}_=>None}}}}")
+}

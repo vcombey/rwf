@@ -3,34 +3,8 @@ use crate::rwf::*;
 use crate::generated::*;
 use crate::model::account;
 
-pub async fn validate(_ctx: &Context, field: RegisterField, value: &mut String) -> Task<Option<Message>> {
-    match field {
-        RegisterField::Username => account::username(value, &None).await,
-        _ => Ok(None),
-    }
-}
-
-#[total]
-pub fn issue(field: RegisterField, code: &str) -> Option<Message> {
-    if !matches!(code, "too_short" | "invalid_value") { return None; }
-    match field {
-        RegisterField::Username => Some(Message::UsernameInvalid),
-        RegisterField::Email => Some(Message::EmailInvalid),
-        _ => None,
-    }
-}
-
-#[total]
-pub fn preview_message(field: RegisterField) -> Option<Message> {
-    if matches!(field, RegisterField::Username) { Some(Message::UsernameAvailable) } else { None }
-}
-
-#[total]
-fn conflict_field(issue: account::Conflict) -> RegisterField {
-    match issue {
-        account::Conflict::Username => RegisterField::Username,
-        account::Conflict::Email => RegisterField::Email,
-    }
+pub async fn validate(_ctx: Context, input: RegisterInput) -> Task<RegisterValidation> {
+    input.fields_async(account::email, |name| account::username(name, &None)).await
 }
 
 pub async fn action(ctx: Context, input: Registration) -> Action<RegisterResponse> {
@@ -45,8 +19,11 @@ pub async fn action(ctx: Context, input: Registration) -> Action<RegisterRespons
         Ok(Some(row)) => Ok(RegisterResponse::Status303(Redirect::SignIn(row.id,url!(/)))),
         Ok(None) | Err(Failure::Database) => {
             let issue = account::conflict(&input.username, &input.email, &None).await?;
-            let message = issue.message();
-            Err(conflict_field(issue).reject(message, &ctx))
+            let denial = match issue {
+                account::Conflict::Username => RegistrationDenial::Username(account::UsernameError::Taken),
+                account::Conflict::Email => RegistrationDenial::Email(account::EmailError::Taken),
+            };
+            Err(denial.reject(&ctx))
         }
         Err(other) => Err(other),
     }
