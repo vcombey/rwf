@@ -1,0 +1,14 @@
+.github/workflows/checks.yml
+  h_cd624aa1b247f2 72,80,82-84
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "52c895f0677f9111cfc30f45257726250c7f283b",
+  "prompts": {},
+  "humans": {
+    "h_cd624aa1b247f2": {
+      "author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    }
+  }
+}
