@@ -2,6 +2,7 @@
 use crate::rwf::*;
 use crate::components::feed::{feed, home, Source};
 use crate::generated::*;
+use crate::components::social::tags;
 
 pub async fn action(ctx: Visitor, tag: Option<String>, filter: Option<FeedFilter>, page: Option<PageNumber>) -> Action<HomeResponse> {
     let signed = ctx.user.is_some();
@@ -51,7 +52,7 @@ pub async fn action(ctx: Visitor, tag: Option<String>, filter: Option<FeedFilter
         </section>
         <aside class="grid gap-2">
           <header><h2 class="text-lg font-semibold">Popular tags</h2></header>
-          <div class="flex flex-wrap gap-2">{crate::components::social::tags(labels)}</div>
+          <div class="flex flex-wrap gap-2"><Tags items={labels} /></div>
         </aside>
       </div>
     }))

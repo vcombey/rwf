@@ -1,17 +1,27 @@
 #![dialect(Rattle)]
 use crate::rwf::*;
 use crate::generated::*;
-use crate::components::fields::*;
+use crate::components::fields::{account_field, password, submit};
 
 pub async fn action(ctx: Context, form: RegisterView) -> Action<RegisterPageResponse> {
     let locale = &ctx.locale;
     Ok(RegisterPageResponse::Status200(html! {
       <form data-rwf-form-error="journal-form-error" action={url!(/register)} method="post">
         <section class="grid gap-4">
-          {account_field("registration",form.username,&msg_username_label(locale),url!(/register))}
-          {account_field("registration",form.email,&msg_email_label(locale),url!(/register))}
-          {password("registration",form.secret_password,locale)}
-          {submit(&msg_create_account(locale))}
+          <AccountField
+            prefix="registration"
+            field={form.username}
+            label={&msg_username_label(locale)}
+            action={url!(/register)}
+          />
+          <AccountField
+            prefix="registration"
+            field={form.email}
+            label={&msg_email_label(locale)}
+            action={url!(/register)}
+          />
+          <Password prefix="registration" field={form.secret_password} {locale} />
+          <Submit label={&msg_create_account(locale)} />
         </section>
       </form>
     }))

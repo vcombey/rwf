@@ -1,6 +1,7 @@
 #![dialect(Rattle)]
 use crate::rwf::*;
 use crate::generated::*;
+use crate::components::fields::{submit, textarea};
 
 pub async fn action(_user: SignedIn, slug: ArticleSlug, form: CommentView) -> Action<CommentPageResponse> {
     Ok(CommentPageResponse::Status200(html! {
@@ -17,8 +18,8 @@ pub async fn action(_user: SignedIn, slug: ArticleSlug, form: CommentView) -> Ac
         data-rwf-clear-on-204="body"
       >
         <section class="grid gap-4">
-          {crate::components::fields::textarea("article",form.body,"Write a comment","3")}
-          {crate::components::fields::submit("Post comment")}
+          <Textarea prefix="article" field={form.body} label="Write a comment" rows="3" />
+          <Submit label="Post comment" />
         </section>
       </form>
     }))
