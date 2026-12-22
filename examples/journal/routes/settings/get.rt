@@ -58,61 +58,49 @@ impl SettingsFormMessages for SettingsForm {
     type Password = Never;
 
     #[total]
-    fn username_message(reason: Reason<SettingsFormUsernameError, Self::Username>) -> Message {
+    fn username_message(reason: Reason<AccountUsernameError, Self::Username>) -> Message {
         match reason {
-            Reason::Missing => Message::RequiredField,
-            Reason::Duplicate => Message::DuplicateField,
-            Reason::Malformed => Message::UsernameInvalid,
-            Reason::Constraint(SettingsFormUsernameError::TooShort(_)) => Message::UsernameInvalid,
-            Reason::Constraint(SettingsFormUsernameError::TooLong(n)) => Message::TooLong(n),
+            Reason::Broken(problem) => crate::components::fields::username_problem(problem),
             Reason::Denied(account::UsernameError::Invalid) => Message::UsernameInvalid,
             Reason::Denied(account::UsernameError::Taken) => Message::UsernameTaken,
         }
     }
 
     #[total]
-    fn email_message(reason: Reason<SettingsFormEmailError, Self::Email>) -> Message {
+    fn email_message(reason: Reason<EmailError, Self::Email>) -> Message {
         match reason {
-            Reason::Missing => Message::RequiredField,
-            Reason::Duplicate => Message::DuplicateField,
-            Reason::Malformed => Message::EmailInvalid,
-            Reason::Constraint(SettingsFormEmailError::TooShort(_)) => Message::EmailInvalid,
-            Reason::Constraint(SettingsFormEmailError::TooLong(n)) => Message::TooLong(n),
+            Reason::Broken(problem) => crate::components::fields::email_problem(problem),
             Reason::Denied(account::EmailError::Invalid) => Message::EmailInvalid,
             Reason::Denied(account::EmailError::Taken) => Message::EmailTaken,
         }
     }
 
     #[total]
-    fn image_message(reason: Reason<SettingsFormImageError, Self::Image>) -> Message {
+    fn image_message(reason: Reason<ProfileImageError, Self::Image>) -> Message {
         match reason {
-            Reason::Missing => Message::RequiredField,
-            Reason::Duplicate => Message::DuplicateField,
-            Reason::Malformed => Message::InvalidValue,
-            Reason::Constraint(SettingsFormImageError::TooLong(n)) => Message::TooLong(n),
+            Reason::Broken(Problem::Missing) => Message::RequiredField,
+            Reason::Broken(Problem::Duplicate) => Message::DuplicateField,
+            Reason::Broken(Problem::Malformed) => Message::InvalidValue,
+            Reason::Broken(Problem::Constraint(ProfileImageError::TooLong(n))) => Message::TooLong(n),
             Reason::Denied(account::InvalidImage) => Message::ImageInvalid,
         }
     }
 
     #[total]
-    fn bio_message(reason: Reason<SettingsFormBioError, Self::Bio>) -> Message {
+    fn bio_message(reason: Reason<BioError, Self::Bio>) -> Message {
         match reason {
-            Reason::Missing => Message::RequiredField,
-            Reason::Duplicate => Message::DuplicateField,
-            Reason::Malformed => Message::InvalidValue,
-            Reason::Constraint(SettingsFormBioError::TooLong(n)) => Message::TooLong(n),
+            Reason::Broken(Problem::Missing) => Message::RequiredField,
+            Reason::Broken(Problem::Duplicate) => Message::DuplicateField,
+            Reason::Broken(Problem::Malformed) => Message::InvalidValue,
+            Reason::Broken(Problem::Constraint(BioError::TooLong(n))) => Message::TooLong(n),
             Reason::Denied(never) => match never {},
         }
     }
 
     #[total]
-    fn password_message(reason: Reason<SettingsFormPasswordError, Self::Password>) -> Message {
+    fn password_message(reason: Reason<NewPasswordError, Self::Password>) -> Message {
         match reason {
-            Reason::Missing => Message::RequiredField,
-            Reason::Duplicate => Message::DuplicateField,
-            Reason::Malformed => Message::InvalidValue,
-            Reason::Constraint(SettingsFormPasswordError::TooShort(n)) => Message::TooShort(n),
-            Reason::Constraint(SettingsFormPasswordError::TooLong(n)) => Message::TooLong(n),
+            Reason::Broken(problem) => crate::components::fields::password_problem(problem),
             Reason::Denied(never) => match never {},
         }
     }

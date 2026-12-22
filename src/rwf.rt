@@ -216,15 +216,21 @@ impl Control {
 }
 
 // C describes OpenAPI constraints for this particular field, E its business rules.
-pub enum Reason<C,E> {
+pub enum Problem<C> {
     Missing,
     Duplicate,
     Malformed,
     Constraint(C),
+}
+
+pub enum Reason<C,E> {
+    Broken(Problem<C>),
     Denied(E),
 }
 
+#[total]
 pub fn keep<T>(value:T) -> Result<T,Never> { Ok(value) }
+pub async fn keep_async<T>(value:T) -> Task<Result<T,Never>> { Ok(keep(value)) }
 
 pub struct FormIssue { pub field: String, pub code: String, pub message: String }
 pub enum Submission<T> { Valid(T), Invalid(Vec<FormIssue>) }

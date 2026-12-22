@@ -54,13 +54,9 @@ impl CredentialsMessages for Credentials {
     type Password = account::InvalidCredentials;
 
     #[total]
-    fn email_message(reason: Reason<CredentialsEmailError, Self::Email>) -> Message {
+    fn email_message(reason: Reason<EmailError, Self::Email>) -> Message {
         match reason {
-            Reason::Missing => Message::RequiredField,
-            Reason::Duplicate => Message::DuplicateField,
-            Reason::Malformed => Message::EmailInvalid,
-            Reason::Constraint(CredentialsEmailError::TooShort(_)) => Message::EmailInvalid,
-            Reason::Constraint(CredentialsEmailError::TooLong(n)) => Message::TooLong(n),
+            Reason::Broken(problem) => crate::components::fields::email_problem(problem),
             Reason::Denied(never) => match never {},
         }
     }
@@ -68,10 +64,10 @@ impl CredentialsMessages for Credentials {
     #[total]
     fn password_message(reason: Reason<CredentialsPasswordError, Self::Password>) -> Message {
         match reason {
-            Reason::Missing => Message::RequiredField,
-            Reason::Duplicate => Message::DuplicateField,
-            Reason::Malformed => Message::InvalidValue,
-            Reason::Constraint(CredentialsPasswordError::TooShort(n)) => Message::TooShort(n),
+            Reason::Broken(Problem::Missing) => Message::RequiredField,
+            Reason::Broken(Problem::Duplicate) => Message::DuplicateField,
+            Reason::Broken(Problem::Malformed) => Message::InvalidValue,
+            Reason::Broken(Problem::Constraint(CredentialsPasswordError::TooShort(n))) => Message::TooShort(n),
             Reason::Denied(account::InvalidCredentials) => Message::InvalidCredentials,
         }
     }

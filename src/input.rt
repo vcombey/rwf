@@ -93,15 +93,16 @@ impl Input {
     }
 }
 
-pub enum Problem { Missing, Duplicate, Malformed, TooShort(i32), TooLong(i32) }
+pub enum Problem { Missing, Duplicate, Malformed, InvalidConstraint, TooShort(i32), TooLong(i32) }
 
-fn problem(code:&str, rule:&Value) -> Problem {
+fn problem(code:&str, rule:&Value, raw:Option<&Value>) -> Problem {
     let bound = |key| rule.get(key).and_then(|v|v.integer().ok()).unwrap_or(0) as i32;
     match code {
         "required_field" => Problem::Missing,
         "duplicate_field" => Problem::Duplicate,
         "too_short" => Problem::TooShort(bound("minLength")),
         "too_long" => Problem::TooLong(bound("maxLength")),
+        _ if matches!(raw,Some(Value::Text(_))) => Problem::InvalidConstraint,
         _ => Problem::Malformed,
     }
 }
@@ -192,7 +193,7 @@ impl Checked {
             let mut errors = Vec::new();
             for (field,code) in self.issues {
                 let rule=self.spec.get("properties").unwrap().get(&field).unwrap();
-                let (code,message)=match present(&field,problem(code,rule)) {
+                let (code,message)=match present(&field,problem(code,rule,self.input.raw.get(&field))) {
                     Some(m)=>(m.code().to_string(),m.render(&ctx.locale)),
                     None=>(code.to_string(),crate::generated::issue_message(&ctx.locale,code,rule)),
                 };

@@ -789,10 +789,15 @@ pub fn emit(
                     #[total] pub fn name(&self)->&'static str{{match self{{{cases}}}}}
                     #[total] fn from_name(key:&str)->Option<Self>{{match key{{{decode}_=>None}}}}
                 }}\n"));
+                let mut presenter=None;
                 for page in routes.iter().filter(|v|v.views.contains(&view)) {
                     if source::functions(src.s(&page.file)).contains_key("preview_message") {
-                        previews.push_str(&format!("{wire:?}=>crate::route_{}::preview_message({en}::from_name(field)?).map(|m|m.code()),",page.name));
+                        assert!(presenter.is_none(),"{view}: choose one preview_message implementation");
+                        presenter=Some(&page.name);
                     }
+                }
+                if let Some(page)=presenter {
+                    previews.push_str(&format!("{wire:?}=>crate::route_{page}::preview_message({en}::from_name(field)?),"));
                 }
             }
             let arg = if r.manual {
@@ -860,7 +865,7 @@ pub fn emit(
         );
         arms.push_str(&format!("\"@mcp\"=>{{let mut tools=Vec::new();for t in crate::mcp::tools(){{tools.push(t.spec());}} crate::rpc::dispatch(tools,{server:?},&input).await;}},"));
     }
-    out.push_str(&format!("pub fn preview_message(op:&str,field:&str)->Option<&'static str>{{match op{{{previews}_=>None}}}}\n"));
+    out.push_str(&format!("pub fn preview_message(op:&str,field:&str)->Option<Message>{{match op{{{previews}_=>None}}}}\n"));
     out.push_str(&format!("pub const MCP:bool={}; pub fn routes()->Vec<crate::host::Route>{{use crate::host::Route;vec![{registry}]}}\n",files.contains_key("mcp.rt")));
     out.push_str("pub async fn dispatch(input:crate::channel::Incoming){let name=&input.name;let Ok(user)=<Option<SessionUser> as crate::rows::Column>::column(input.user.clone()) else {return;};let fragment=input.fragment;let json=input.json;let ctx=Context{user,locale:input.locale.clone()};let locale=ctx.locale.clone();let signed=ctx.user.is_some();match name.as_str(){");
     out.push_str(&arms);

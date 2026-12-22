@@ -32,11 +32,11 @@ impl CommentFormMessages for CommentForm {
     #[total]
     fn body_message(reason: Reason<CommentFormBodyError, Self::Body>) -> Message {
         match reason {
-            Reason::Missing => Message::RequiredField,
-            Reason::Duplicate => Message::DuplicateField,
-            Reason::Malformed => Message::InvalidValue,
-            Reason::Constraint(CommentFormBodyError::TooShort(_)) => Message::EnterComment,
-            Reason::Constraint(CommentFormBodyError::TooLong(n)) => Message::TooLong(n),
+            Reason::Broken(Problem::Missing) => Message::RequiredField,
+            Reason::Broken(Problem::Duplicate) => Message::DuplicateField,
+            Reason::Broken(Problem::Malformed) => Message::InvalidValue,
+            Reason::Broken(Problem::Constraint(CommentFormBodyError::TooShort(_))) => Message::EnterComment,
+            Reason::Broken(Problem::Constraint(CommentFormBodyError::TooLong(n))) => Message::TooLong(n),
             Reason::Denied(draft::Blank) => Message::EnterComment,
         }
     }

@@ -6,7 +6,7 @@ use crate::model::account;
 pub async fn validate(user: SignedIn, input: SaveSettingsInput) -> Task<SaveSettingsValidation> {
     let owner = &user.context.user;
     input.fields_async(
-        |bio| async { Ok(keep(bio)) },
+        keep_async,
         |email| account::available_email(email, owner),
         account::image,
         |name| account::username(name, owner)

@@ -39,39 +39,27 @@ impl RegistrationMessages for Registration {
     type Password = Never;
 
     #[total]
-    fn username_message(reason: Reason<RegistrationUsernameError, Self::Username>) -> Message {
+    fn username_message(reason: Reason<AccountUsernameError, Self::Username>) -> Message {
         match reason {
-            Reason::Missing => Message::RequiredField,
-            Reason::Duplicate => Message::DuplicateField,
-            Reason::Malformed => Message::UsernameInvalid,
-            Reason::Constraint(RegistrationUsernameError::TooShort(_)) => Message::UsernameInvalid,
-            Reason::Constraint(RegistrationUsernameError::TooLong(n)) => Message::TooLong(n),
+            Reason::Broken(problem) => crate::components::fields::username_problem(problem),
             Reason::Denied(account::UsernameError::Invalid) => Message::UsernameInvalid,
             Reason::Denied(account::UsernameError::Taken) => Message::UsernameTaken,
         }
     }
 
     #[total]
-    fn email_message(reason: Reason<RegistrationEmailError, Self::Email>) -> Message {
+    fn email_message(reason: Reason<EmailError, Self::Email>) -> Message {
         match reason {
-            Reason::Missing => Message::RequiredField,
-            Reason::Duplicate => Message::DuplicateField,
-            Reason::Malformed => Message::EmailInvalid,
-            Reason::Constraint(RegistrationEmailError::TooShort(_)) => Message::EmailInvalid,
-            Reason::Constraint(RegistrationEmailError::TooLong(n)) => Message::TooLong(n),
+            Reason::Broken(problem) => crate::components::fields::email_problem(problem),
             Reason::Denied(account::EmailError::Invalid) => Message::EmailInvalid,
             Reason::Denied(account::EmailError::Taken) => Message::EmailTaken,
         }
     }
 
     #[total]
-    fn password_message(reason: Reason<RegistrationPasswordError, Self::Password>) -> Message {
+    fn password_message(reason: Reason<NewPasswordError, Self::Password>) -> Message {
         match reason {
-            Reason::Missing => Message::RequiredField,
-            Reason::Duplicate => Message::DuplicateField,
-            Reason::Malformed => Message::InvalidValue,
-            Reason::Constraint(RegistrationPasswordError::TooShort(n)) => Message::TooShort(n),
-            Reason::Constraint(RegistrationPasswordError::TooLong(n)) => Message::TooLong(n),
+            Reason::Broken(problem) => crate::components::fields::password_problem(problem),
             Reason::Denied(never) => match never {},
         }
     }

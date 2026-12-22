@@ -50,11 +50,11 @@ impl ArticleFormMessages for ArticleForm {
     #[total]
     fn title_message(reason: Reason<ArticleFormTitleError, Self::Title>) -> Message {
         match reason {
-            Reason::Missing => Message::RequiredField,
-            Reason::Duplicate => Message::DuplicateField,
-            Reason::Malformed => Message::InvalidValue,
-            Reason::Constraint(ArticleFormTitleError::TooShort(_)) => Message::EnterTitle,
-            Reason::Constraint(ArticleFormTitleError::TooLong(n)) => Message::TooLong(n),
+            Reason::Broken(Problem::Missing) => Message::RequiredField,
+            Reason::Broken(Problem::Duplicate) => Message::DuplicateField,
+            Reason::Broken(Problem::Malformed) => Message::InvalidValue,
+            Reason::Broken(Problem::Constraint(ArticleFormTitleError::TooShort(_))) => Message::EnterTitle,
+            Reason::Broken(Problem::Constraint(ArticleFormTitleError::TooLong(n))) => Message::TooLong(n),
             Reason::Denied(draft::Blank) => Message::EnterTitle,
         }
     }
@@ -62,11 +62,11 @@ impl ArticleFormMessages for ArticleForm {
     #[total]
     fn description_message(reason: Reason<ArticleFormDescriptionError, Self::Description>) -> Message {
         match reason {
-            Reason::Missing => Message::RequiredField,
-            Reason::Duplicate => Message::DuplicateField,
-            Reason::Malformed => Message::InvalidValue,
-            Reason::Constraint(ArticleFormDescriptionError::TooShort(_)) => Message::EnterDescription,
-            Reason::Constraint(ArticleFormDescriptionError::TooLong(n)) => Message::TooLong(n),
+            Reason::Broken(Problem::Missing) => Message::RequiredField,
+            Reason::Broken(Problem::Duplicate) => Message::DuplicateField,
+            Reason::Broken(Problem::Malformed) => Message::InvalidValue,
+            Reason::Broken(Problem::Constraint(ArticleFormDescriptionError::TooShort(_))) => Message::EnterDescription,
+            Reason::Broken(Problem::Constraint(ArticleFormDescriptionError::TooLong(n))) => Message::TooLong(n),
             Reason::Denied(draft::Blank) => Message::EnterDescription,
         }
     }
@@ -74,11 +74,11 @@ impl ArticleFormMessages for ArticleForm {
     #[total]
     fn body_message(reason: Reason<ArticleFormBodyError, Self::Body>) -> Message {
         match reason {
-            Reason::Missing => Message::RequiredField,
-            Reason::Duplicate => Message::DuplicateField,
-            Reason::Malformed => Message::InvalidValue,
-            Reason::Constraint(ArticleFormBodyError::TooShort(_)) => Message::EnterBody,
-            Reason::Constraint(ArticleFormBodyError::TooLong(n)) => Message::TooLong(n),
+            Reason::Broken(Problem::Missing) => Message::RequiredField,
+            Reason::Broken(Problem::Duplicate) => Message::DuplicateField,
+            Reason::Broken(Problem::Malformed) => Message::InvalidValue,
+            Reason::Broken(Problem::Constraint(ArticleFormBodyError::TooShort(_))) => Message::EnterBody,
+            Reason::Broken(Problem::Constraint(ArticleFormBodyError::TooLong(n))) => Message::TooLong(n),
             Reason::Denied(draft::Blank) => Message::EnterBody,
         }
     }
@@ -86,10 +86,10 @@ impl ArticleFormMessages for ArticleForm {
     #[total]
     fn tags_message(reason: Reason<ArticleFormTagsError, Self::Tags>) -> Message {
         match reason {
-            Reason::Missing => Message::RequiredField,
-            Reason::Duplicate => Message::DuplicateField,
-            Reason::Malformed => Message::InvalidValue,
-            Reason::Constraint(ArticleFormTagsError::TooLong(n)) => Message::TooLong(n),
+            Reason::Broken(Problem::Missing) => Message::RequiredField,
+            Reason::Broken(Problem::Duplicate) => Message::DuplicateField,
+            Reason::Broken(Problem::Malformed) => Message::InvalidValue,
+            Reason::Broken(Problem::Constraint(ArticleFormTagsError::TooLong(n))) => Message::TooLong(n),
             Reason::Denied(never) => match never {},
         }
     }

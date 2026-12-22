@@ -27,16 +27,28 @@ pub fn emit(c:&Contract, r:&Route, form:&str, body:&Value, seen:&mut Strings,
         let k=field_name(key);
         let variant=title(&k);
         let rule=body.at("properties").at(key);
-        let error=format!("{form}{variant}Error");
+        let error=match raw.s("$ref").strip_prefix("#/components/schemas/") {
+            Some(part) if raw.entries().len()==1 => format!("{}Error",model(&pointer(part))),
+            _ => format!("{form}{variant}Error"),
+        };
         let mut constraints=String::new();
         let mut cases=String::new();
         for (attr,kind) in [("minLength","TooShort"),("maxLength","TooLong")] {
             if rule.has(attr) {
                 constraints.push_str(&format!("{kind}(i32),"));
-                cases.push_str(&format!("Problem::{kind}(n)=>Reason::Constraint({error}::{kind}(n)),"));
+                cases.push_str(&format!("Raw::{kind}(n)=>Problem::Constraint({error}::{kind}(n)),"));
             }
         }
-        if !seen.contains_key(form) {
+        if rule.has("not") || rule.has("pattern") || rule.has("enum") || rule.has("const")
+            || !matches!(rule.s("format"),""|"password") {
+            constraints.push_str("Malformed,");
+            cases.push_str(&format!("Raw::InvalidConstraint=>Problem::Constraint({error}::Malformed),"));
+        }
+        let id=format!("error:{error}");
+        if let Some(previous)=seen.get(&id) {
+            assert_eq!(previous,&constraints,"incompatible field error {error}");
+        } else {
+            seen.insert(id,constraints.clone());
             out.push_str(&format!("pub enum {error}{{{constraints}}}\n"));
         }
         let business=format!("<{form} as {form}Messages>::{variant}");
@@ -44,13 +56,13 @@ pub fn emit(c:&Contract, r:&Route, form:&str, body:&Value, seen:&mut Strings,
         messages.push_str(&format!("type {variant};fn {k}_message(reason:Reason<{error},Self::{variant}>)->Message;"));
         denials.push_str(&format!("{variant}({business}),"));
         reject.push_str(&format!("Self::{variant}(e)=>({key:?},{message}(Reason::Denied(e))),"));
-        present.push_str(&format!("{key:?}=>Some({message}(match problem{{
-            Problem::Missing=>Reason::Missing,Problem::Duplicate=>Reason::Duplicate,
-            {cases}_=>Reason::Malformed}})),"));
+        present.push_str(&format!("{key:?}=>Some({message}(Reason::Broken(match problem{{
+            Raw::Missing=>Problem::Missing,Raw::Duplicate=>Problem::Duplicate,
+            {cases}_=>Problem::Malformed}}))),"));
         // Secret values can only be read by the final action. Their constraints
         // and post-write denials still have typed presentation.
         if rule.yes("writeOnly") || rule.s("format")=="password" {continue;}
-        let ty=c.field(&shape,key,raw);
+        let ty=c.member_type(form,&shape,key,raw,&mut String::new());
         let result=format!("Result<{ty},{business}>");
         inputs.push_str(&format!("{k}:Option<{ty}>,"));
         decode.push_str(&format!("{k}:checked.field({key:?}),"));
@@ -94,5 +106,5 @@ pub fn emit(c:&Contract, r:&Route, form:&str, body:&Value, seen:&mut Strings,
         let validated=match crate::route_{}::validate({ctx}{params},fields).await{{
             Ok(v)=>v,Err(e)=>return failure(e,500)}};
         {apply}",r.name));
-    format!("|key,problem|{{use crate::input::Problem;match key{{{present}_=>None}}}}")
+    format!("|key,problem|{{use crate::input::Problem as Raw;match key{{{present}_=>None}}}}")
 }

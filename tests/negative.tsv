@@ -23,6 +23,9 @@ comment	_user: SignedIn	_user: Context	SignedIn
 comment	_slug: ArticleSlug	_slug: Username	ArticleSlug
 comment	input.fields(draft::comment)	input.fields(|value| Err(Message::EnterComment))	Blank
 register	account::UsernameError::Taken	account::EmailError::Taken	UsernameError
+register	input.fields_async	let secret = input.password; input.fields_async	password
+commentPage	CommentFormBodyError::TooShort	ArticleFormBodyError::TooShort	CommentFormBodyError
+commentPage	Reason::Denied(draft::Blank) => Message::EnterComment,	// missing denial	Reason::Denied
 login	LoginResponse::Status303	LoginResponse::Status401	Status401
 mcp	McpTool::Article	McpTool::Login	Login
 mcp	McpTool::Article	McpTool::DeleteArticle	DeleteArticle
