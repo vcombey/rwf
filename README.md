@@ -26,8 +26,22 @@ pub async fn action<F: Format<Greeting>>(_config: Config, name: String) -> Actio
 - **Typed SQL** checks statements against PostgreSQL during generation. [Search articles](examples/journal/routes/articles/query.rt) with optional filters.
 - **HTML and HTMX** share actions, typed links and validation. [Post a comment](examples/journal/routes/article/_slug/comments/get.rt) without losing your place.
 - **Auto Refresh** uses PostgreSQL notifications and WebSockets. [Choose which changes a page watches](examples/journal/refresh.rt) by table or key.
-- **Translations** come from [a MessageFormat 2 catalog](examples/journal/messages.mf2.json). [Login](examples/journal/routes/login/post.rt) uses the request locale for errors.
+- **Translations** come from [a MessageFormat 2 catalog](examples/journal/messages.mf2.json). [Login](examples/journal/routes/login/get.rt) uses the request locale for errors.
 - **Dependent types** carry OpenAPI bounds into [Journal’s pagination calculation](examples/journal/README.md#what-rattle-checks-in-the-feed). RWF generates ghost fields for integer bounds and Unicode string lengths. Pure [framework rules](native/rules.rt) use `#![total]` by default. The [Journal policies](examples/journal/specs/policy.rt) check how a supplied length or row count maps to an HTTP status. This property does not verify the database, the supplied count or the entire application.
+
+## Typed form validation
+
+For a comment, OpenAPI checks the length first. The [model](examples/journal/model/draft.rt) receives a `CommentFormBody`, trims it and returns either a new `CommentFormBody` or `draft::Blank`. The [POST](examples/journal/routes/article/_slug/comments/post.rt) connects that rule to the form.
+
+```rust
+pub async fn validate(_user: SignedIn, _slug: ArticleSlug, input: CommentInput) -> Task<CommentValidation> {
+    Ok(input.fields(draft::comment))
+}
+```
+
+The [GET](examples/journal/routes/article/_slug/comments/get.rt) implements `CommentFormMessages`. Its associated type `Body` specifies the business error for that field. Match `Reason::Broken(problem)` and `Reason::Denied(error)` to select the translated message for HTML and JSON. The action only receives a complete, validated `CommentForm`.
+
+To migrate a field hook, replace the mutable string callback with `validate` over the generated operation input. Pass one rule per non-secret field in alphabetical order to `fields`, or use `fields_async` for database checks as in [registration](examples/journal/routes/register/post.rt). Use `keep` and `Never` for a field with no business rule. Move the old POST `issue` mapping and optional `preview_message` to the view. For a conflict at write time, use the generated form denial with the corresponding field error.
 
 ## View components
 

@@ -405,6 +405,54 @@
         ],
         "steps": [
           {
+            "id": "typed-input",
+            "title": [
+              "Validate one comment",
+              "Valider un commentaire"
+            ],
+            "file": "examples/journal/routes/article/_slug/comments/post.rt",
+            "lines": [
+              6,
+              10
+            ],
+            "detail": [
+              "The POST receives the signed-in user, the article slug and a generated <code>CommentInput</code>. Only selected fields that passed the schema reach their rules. The action receives the complete <code>CommentForm</code> after a successful final submission.",
+              "Le POST reçoit l’utilisateur connecté, le slug de l’article et un <code>CommentInput</code> généré. Seuls les champs sélectionnés qui respectent le schéma parviennent aux règles métier. L’action reçoit le <code>CommentForm</code> complet après une soumission finale valide."
+            ]
+          },
+          {
+            "id": "business-rule",
+            "title": [
+              "Return a value or a business error",
+              "Renvoyer une valeur ou une erreur métier"
+            ],
+            "file": "examples/journal/model/draft.rt",
+            "lines": [
+              5,
+              11
+            ],
+            "detail": [
+              "An empty string fails <code>minLength</code>. Three spaces pass that check. The model trims the value and tries to construct a new <code>CommentFormBody</code>. If that fails, it returns <code>Blank</code>.",
+              "Une chaîne vide échoue au contrôle <code>minLength</code>. Trois espaces le passent. Le modèle retire les espaces et essaie de reconstruire un <code>CommentFormBody</code>. En cas d’échec, il renvoie <code>Blank</code>."
+            ]
+          },
+          {
+            "id": "reasons",
+            "title": [
+              "Choose the message in the view",
+              "Choisir le message dans la vue"
+            ],
+            "file": "examples/journal/routes/article/_slug/comments/get.rt",
+            "lines": [
+              29,
+              43
+            ],
+            "detail": [
+              "The view handles every <code>Reason</code>. It can display the same message for <code>TooShort</code> and <code>Blank</code> while preserving the limit carried by <code>TooLong</code>. HTML and JSON use the same translation.",
+              "La vue traite chaque <code>Reason</code>. Elle peut afficher le même message pour <code>TooShort</code> et <code>Blank</code> et conserver la limite fournie par <code>TooLong</code>. HTML et JSON utilisent la même traduction."
+            ]
+          },
+          {
             "id": "contract",
             "title": [
               "Check availability",
@@ -412,8 +460,8 @@
             ],
             "file": "examples/journal/model/account.rt",
             "lines": [
-              5,
-              16
+              17,
+              29
             ],
             "detail": [
               "Journal checks conflicts against PostgreSQL. The unique constraint remains authoritative when two requests arrive together.",
@@ -603,8 +651,8 @@
             ],
             "file": "examples/journal/routes/login/get.rt",
             "lines": [
-              8,
-              25
+              9,
+              26
             ],
             "detail": [
               "<code>oauth::configured</code> checks that <code>RWF_ORIGIN</code> and the provider credentials are present. Each button is an ordinary HTML POST form with <code>hx-boost=\"false\"</code> so the browser follows the external redirect directly.",
@@ -682,7 +730,7 @@
         ],
         "file": "examples/journal/routes/article/_slug/comments/get.rt",
         "lines": [
-          9,
+          10,
           25
         ],
         "detail": [

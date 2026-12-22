@@ -75,6 +75,7 @@ pub fn emit(data:&Value,out:&mut String) {
     let mut cases=String::new();
     let mut messages=String::new();
     let mut codes=String::new();
+    let mut render=String::new();
     for (key,raw) in base.entries() {
         checked(key);
         let (args,_)=inputs(key,raw.text().unwrap_or_else(|_|panic!("{key}: expected text")));
@@ -82,9 +83,14 @@ pub fn emit(data:&Value,out:&mut String) {
             let variant=title(key);
             messages.push_str(&format!("{variant},"));
             codes.push_str(&format!("Self::{variant}=>{key:?},"));
+            render.push_str(&format!("Self::{variant}=>msg_{key}(locale),"));
             cases.push_str(&format!("{key:?}=>msg_{key}(locale),"));
         } else if key=="too_short" || key=="too_long" {
             assert!(args.len()==1 && args[0].1=="integer","{key}: expected one integer");
+            let variant=title(key);
+            messages.push_str(&format!("{variant}(i32),"));
+            codes.push_str(&format!("Self::{variant}(_)=>{key:?},"));
+            render.push_str(&format!("Self::{variant}(n)=>msg_{key}(locale,n),"));
             let bound=if key=="too_short" {"minLength"} else {"maxLength"};
             cases.push_str(&format!("{key:?}=>msg_{key}(locale,rule.get({bound:?}).and_then(|v|v.integer().ok()).unwrap_or(0) as i32),"));
         }
@@ -104,6 +110,6 @@ pub fn emit(data:&Value,out:&mut String) {
         let expr=expression(key,default,inputs(key,raw.text().unwrap()).1,&args);
         out.push_str(&format!("_=>{expr} }} }}\n"));
     }
-    out.push_str(&format!("pub enum Message{{{messages}}} impl Message {{#[total] pub fn code(self)->&'static str{{match self{{{codes}}}}}}}\n"));
+    out.push_str(&format!("pub enum Message{{{messages}}} impl Message {{#[total] pub fn code(&self)->&'static str{{match *self{{{codes}}}}} pub fn render(self,locale:&str)->String{{match self{{{render}}}}}}}\n"));
     out.push_str(&format!("pub fn issue_message(locale:&str,code:&str,rule:&crate::json::Value)->String {{match code {{ {cases} _=>code.replace(\"_\",\" \") }} }}\n"));
 }

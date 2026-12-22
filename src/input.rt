@@ -1,7 +1,8 @@
 #![dialect(Rust)]
 
-use crate::rwf::{Context, FormIssue, Submission, Task, failure};
+use crate::rwf::{Context, FormIssue, Submission, Encode};
 use crate::channel::reply;
+use crate::generated::Message;
 use crate::json::{Decode, Object, Value, Parse, INVALID, parse};
 use crate::schema::{keys, required, validate};
 use crate::transport::Request;
@@ -92,12 +93,29 @@ impl Input {
     }
 }
 
-// Read the complete request before a validation hook can issue a SQL command.
-// Invalid or partial input can never reach an ordinary action.
-pub async fn body<T: Decode>(
-    request: Request, ctx: &Context, operation: &str, schema: &str, names: &[&str],
-    validator: bool, manual: bool, policy: &crate::errors::Validation,
-) -> Option<Submission<T>> {
+pub enum Problem { Missing, Duplicate, Malformed, InvalidConstraint, TooShort(i32), TooLong(i32) }
+
+fn problem(code:&str, rule:&Value, raw:Option<&Value>) -> Problem {
+    let bound = |key| rule.get(key).and_then(|v|v.integer().ok()).unwrap_or(0) as i32;
+    match code {
+        "required_field" => Problem::Missing,
+        "duplicate_field" => Problem::Duplicate,
+        "too_short" => Problem::TooShort(bound("minLength")),
+        "too_long" => Problem::TooLong(bound("maxLength")),
+        _ if matches!(raw,Some(Value::Text(_))) => Problem::InvalidConstraint,
+        _ => Problem::Malformed,
+    }
+}
+
+// Read and check the whole envelope before any business rule may run.
+pub struct Checked {
+    input: Input,
+    spec: Value,
+    issues: Vec<(String,&'static str)>,
+    denied: Vec<(String,Message)>,
+}
+
+pub fn prepare(request: Request, schema: &str, names: &[&str]) -> Option<Checked> {
     let bad = || { reply(400, "bad", String::new()); None };
     let Ok(spec) = crate::json::contract(schema) else { return bad(); };
     if request.form.is_none() && request.selection.is_none() &&
@@ -105,16 +123,13 @@ pub async fn body<T: Decode>(
          spec.get("oneOf").is_some() || spec.get("anyOf").is_some() || request.body.trim() == "null") {
         let Ok(raw) = parse(&request.body) else { return bad(); };
         if validate(&spec, &raw).is_err() { return bad(); }
-        return match T::decode(&raw) {
-            Ok(value) => Some(Submission::Valid(value)),
-            Err(_) => bad(),
-        };
+        let input = Input {raw, repeated:Vec::new(), selected:Vec::new(), preview:false, form:false};
+        return Some(Checked {input, spec, issues:Vec::new(), denied:Vec::new()});
     }
     let Ok(mut input) = Input::read(request, &spec, names) else { return bad(); };
     let props = spec.get("properties").unwrap();
     let mut issues = Vec::new();
     let Value::Map(ref mut fields) = input.raw else { return bad(); };
-    let mut callbacks = Vec::new();
     for key in &input.selected {
         let rule = props.get(key).unwrap();
         let secret = matches!(rule.get("writeOnly"), Some(Value::Bool(true))) ||
@@ -134,44 +149,67 @@ pub async fn body<T: Decode>(
         if let Some(Value::Text(text)) = raw {
             if !secret {
                 if !input.form { crate::channel::current(|a| { a.fields.insert(key.to_string(), (text).to_string()); }); }
-                if result.is_ok() { callbacks.push((key,text.clone())); }
             }
         }
-        if let Err(code) = result { issues.push((key.clone(),code.to_string())); }
+        if let Err(code) = result { issues.push((key.clone(),code)); }
     }
-    if validator {
-        for (key, mut text) in callbacks {
-            match crate::generated::validate_field(operation,ctx,key,&mut text).await {
-                Ok(Some(message)) => issues.push((key.clone(),message.code().to_string())),
-                Ok(None) => {
-                    let normalized = Value::Text(text);
-                    if let Err(code) = validate(props.get(key).unwrap(), &normalized) {
-                        issues.push((key.clone(),code.to_string()));
-                    } else {
-                        fields.insert(key.clone(), normalized);
-                    }
-                }
-                Err(err) => { failure(err,500); return None; }
+    Some(Checked {input,spec,issues,denied:Vec::new()})
+}
+
+impl Checked {
+    // The outer Option is selection. T may itself be optional.
+    pub fn field<T:Decode>(&mut self, key:&str) -> Option<T> {
+        if !self.input.selected.iter().any(|k|k==key) || self.issues.iter().any(|(k,_)|k==key) {
+            return None;
+        }
+        match T::field(self.input.raw.get(key)) {
+            Ok(value)=>Some(value),
+            Err(code)=>{ self.issues.push((key.to_string(),code)); None }
+        }
+    }
+
+    pub fn apply<T:Encode,E>(&mut self,key:&str,result:Option<Result<T,E>>,deny:impl FnOnce(E)->Message) {
+        let Some(result)=result else { return; };
+        let value=match result {
+            Err(error)=>{self.denied.push((key.to_string(),deny(error)));return;}
+            Ok(value)=>value,
+        };
+        let Value::Map(fields)=&mut self.input.raw else {return;};
+        let rule=self.spec.get("properties").unwrap().get(key).unwrap();
+        if value.omitted() {
+            fields.remove(key);
+        } else {
+            // Inline schemas need the same check as named domains after normalization.
+            match parse(&value.encode()).and_then(|v|{validate(rule,&v)?;Ok(v)}) {
+                Ok(v)=>{fields.insert(key.to_string(),v);}
+                Err(code)=>self.issues.push((key.to_string(),code)),
             }
         }
     }
-    if input.preview || !issues.is_empty() {
-        let mut errors = Vec::new();
-        for (field, code) in issues {
-            let code = match crate::generated::issue(operation,&field,&code) {
-                Some(message) => message.code().to_string(),
-                None => code,
-            };
-            let message = crate::generated::issue_message(&ctx.locale, &code, props.get(&field).unwrap());
-            errors.push(FormIssue { field, code, message });
+
+    pub fn finish<T:Decode>(self,ctx:&Context,manual:bool,policy:&crate::errors::Validation,
+        present:impl Fn(&str,Problem)->Option<Message>) -> Option<Submission<T>> {
+        if self.input.preview || !self.issues.is_empty() || !self.denied.is_empty() {
+            let mut errors = Vec::new();
+            for (field,code) in self.issues {
+                let rule=self.spec.get("properties").unwrap().get(&field).unwrap();
+                let (code,message)=match present(&field,problem(code,rule,self.input.raw.get(&field))) {
+                    Some(m)=>(m.code().to_string(),m.render(&ctx.locale)),
+                    None=>(code.to_string(),crate::generated::issue_message(&ctx.locale,code,rule)),
+                };
+                errors.push(FormIssue {field,code,message});
+            }
+            for (field,m) in self.denied {
+                errors.push(FormIssue {field,code:m.code().to_string(),message:m.render(&ctx.locale)});
+            }
+            if manual && !self.input.preview { return Some(Submission::Invalid(errors)); }
+            policy.report(self.input.preview,errors);
+            return None;
         }
-        if manual && !input.preview { return Some(Submission::Invalid(errors)); }
-        policy.report(input.preview,errors);
-        return None;
-    }
-    match T::decode(&input.raw) {
-        Ok(v) => Some(Submission::Valid(v)),
-        Err(_) => bad(),
+        match T::decode(&self.input.raw) {
+            Ok(v) => Some(Submission::Valid(v)),
+            Err(_) => {reply(400,"bad",String::new()); None}
+        }
     }
 }
 

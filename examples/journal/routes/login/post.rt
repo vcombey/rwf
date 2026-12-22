@@ -1,12 +1,10 @@
 #![dialect(Rattle)]
 use crate::rwf::*;
 use crate::generated::*;
+use crate::model::account;
 
-#[total]
-pub fn issue(field: LoginField, code: &str) -> Option<Message> {
-    if matches!(field, LoginField::Email) && matches!(code, "too_short" | "invalid_value") {
-        Some(Message::EmailInvalid)
-    } else { None }
+pub async fn validate(_ctx: Context, input: LoginInput) -> Task<LoginValidation> {
+    Ok(input.fields(keep))
 }
 
 pub async fn action(ctx: Context, input: Credentials) -> Action<LoginResponse> {
@@ -18,5 +16,5 @@ pub async fn action(ctx: Context, input: Credentials) -> Action<LoginResponse> {
             return Ok(LoginResponse::Status303(Redirect::SignIn(user.id,url!(/))));
         }
     }
-    Err(LoginField::Password.reject(Message::InvalidCredentials, &ctx))
+    Err(CredentialsDenial::Password(account::InvalidCredentials).reject(&ctx))
 }
