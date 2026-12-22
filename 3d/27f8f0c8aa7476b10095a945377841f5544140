@@ -1,0 +1,59 @@
+DESIGN.md
+  s_8b19508c451b02::t_7376311bccdb04 42
+GLOSSARY.md
+  s_8b19508c451b02::t_9f892473f6f0c6 15-17
+README.md
+  s_8b19508c451b02::t_d4e1107acd2720 13,27,113-117,129,156
+compiler/routes.rt
+  s_8b19508c451b02::t_fa40605f6bd521 106,108
+docs/htmx-typing.md
+  s_8b19508c451b02::t_0a484faf2d32fc 72
+examples/journal/README.md
+  s_8b19508c451b02::t_b0b326f50d5e3e 22
+host/host.rt
+  s_8b19508c451b02::t_5f88ae91da637d 219
+site/agent.md
+  s_8b19508c451b02::t_6f44969577388b 67,70-73
+site/assets/source-index.mjs
+  s_8b19508c451b02::t_6dc74ff6fbbfa4 31
+site/guide.json
+  s_8b19508c451b02::t_0c7d7b7bede5b2 90,214-215,227-228,484,683,782,812
+site/pages.jq
+  s_8b19508c451b02::t_b6015c003356a2 48
+site/templates/index.html
+  s_8b19508c451b02::t_ee635be5988d2a 167,169
+tests/cli.sh
+  s_8b19508c451b02::t_c685a16420b95e 84,124-126,128-133
+tests/contracts.sh
+  s_8b19508c451b02::t_ad435f95554c3c 52-54,74-76,85
+tests/htmx.sh
+  s_8b19508c451b02::t_4768a8cdd4aab1 37
+tests/layout-server.mjs
+  s_8b19508c451b02::t_687870d46b9093 34-35
+tests/native.sh
+  s_8b19508c451b02::t_f6d339269ce907 32,70-71,105,111
+tests/native_forms.rt
+  s_8b19508c451b02::t_87230e1b4fd9b7 39
+tests/openapi.sh
+  s_8b19508c451b02::t_c76e500e4709eb 20,103-108
+tests/openapi/README.md
+  s_8b19508c451b02::t_46baee0458aa52 31-33
+tools/sync.sh
+  s_8b19508c451b02::t_d9ce7b2906172c 5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3d27f8f0c8aa7476b10095a945377841f5544140",
+  "prompts": {},
+  "sessions": {
+    "s_8b19508c451b02": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29d98-3c4c-7082-82f9-3511130dd1d5",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    }
+  }
+}
