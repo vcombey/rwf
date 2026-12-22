@@ -6,7 +6,7 @@ use crate::components::profile::Tab;
 
 pub async fn action(ctx: Context, username: Username, page: Option<PageNumber>, favorites: Option<bool>) -> Action<ProfileFeedResponse> {
     let profile = sql!("
-      SELECT id FROM users WHERE username = {username} LIMIT 1
+      SELECT id FROM users WHERE username = {username}
     ").await?;
     crate::refresh::profile(&None, &profile.id, favorites.unwrap_or(false));
     let tab = if favorites.unwrap_or(false) { Tab::Favorites } else { Tab::Published };

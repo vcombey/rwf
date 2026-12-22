@@ -11,9 +11,11 @@ pub async fn username(value: &mut String, owner: &Option<UserId>) -> Task<Option
 async fn username_taken(name: Username, owner: &Option<UserId>) -> Task<bool> {
     let current = owner.clone();
     let conflict = sql!("
-      SELECT id FROM users WHERE username = {name} AND id IS DISTINCT FROM {current}::uuid LIMIT 1
-    ").await.optional()?;
-    Ok(conflict.is_some())
+      SELECT EXISTS (
+        SELECT 1 FROM users WHERE username = {name} AND id IS DISTINCT FROM {current}::uuid
+      ) AS taken
+    ").await?;
+    Ok(conflict.taken)
 }
 
 pub async fn email(value: &str, owner: &Option<UserId>) -> Task<Option<Message>> {
@@ -24,9 +26,11 @@ async fn email_taken(value: &str, owner: &Option<UserId>) -> Task<bool> {
     let current = owner.clone();
     let address = value.trim().to_string();
     let conflict = sql!("
-      SELECT id FROM users WHERE email = lower({address}) AND id IS DISTINCT FROM {current}::uuid LIMIT 1
-    ").await.optional()?;
-    Ok(conflict.is_some())
+      SELECT EXISTS (
+        SELECT 1 FROM users WHERE email = lower({address}) AND id IS DISTINCT FROM {current}::uuid
+      ) AS taken
+    ").await?;
+    Ok(conflict.taken)
 }
 
 #[total]

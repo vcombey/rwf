@@ -4,7 +4,7 @@ These fixtures exercise the RWF generator and runtime against small projections 
 
 | Source | Projection | What runs |
 | --- | --- | --- |
-| [GitHub REST 3.1.0](https://github.com/github/rest-api-description/blob/d560905bbf50d79e40d6a006ce2e5834cfd86a31/descriptions-next/api.github.com/api.github.com.json) | 11 operations, 11 named schemas and the referenced parameters, headers and responses | Generate and compile [the fixture application](service/routes), then replay 22 requests and inspect the results |
+| [GitHub REST 3.1.0](https://github.com/github/rest-api-description/blob/d560905bbf50d79e40d6a006ce2e5834cfd86a31/descriptions-next/api.github.com/api.github.com.json) | 11 operations, 11 named schemas and the referenced parameters, headers and responses | Generate and compile [the fixture application](service/routes), then replay 22 HTTP requests and four local MCP calls and inspect the results |
 | [Stripe 3.0.0](https://github.com/stripe/openapi/blob/a8f2a259ab96578fa3475562e91614d420283530/openapi/spec3.json) | 6 named schemas including addresses, billing and country details | Compile and run [codec assertions](stripe.rt), then check rejection of an unsupported security scheme |
 | [Five local operations](requests/routes) | GitHub reaction keys, issue title and milestone, Stripe account filters and HTTP authentication | [Replay](replay.sh) accepted and rejected requests, including exact decimal bounds, a projection of Stripe’s recursive `invoice.latest_revision`, mutually recursive records, byte-for-byte binary transfer and an oversized HTTP body |
 

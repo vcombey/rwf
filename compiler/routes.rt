@@ -607,7 +607,7 @@ fn descriptor(c: &Contract, r: &Route, body: &Value) -> String {
     }
     if !r.media.is_empty() {
         props.put("body", c.clean(body));
-        required.push("body".to_string());
+        if !r.optional_json || r.media[0] != "application/json" { required.push("body".to_string()); }
     }
     let description = if r.op.has("description") {
         r.op.s("description")

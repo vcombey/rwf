@@ -1,10 +1,17 @@
 #![dialect(Rattle)]
 use crate::rwf::*;
 use crate::generated::*;
+use crate::components::editor::editor;
 
 pub async fn action(_user: SignedIn, form: CreateArticleView) -> Action<EditorResponse> {
-    Ok(EditorResponse::Status200(crate::components::editor::editor(
-        url!(/articles), "Write an article", form.title,
-        form.description, form.body, form.tags
-    )))
+    Ok(EditorResponse::Status200(html! {
+      <Editor
+        action={url!(/articles)}
+        heading="Write an article"
+        title={form.title}
+        description={form.description}
+        body={form.body}
+        tags={form.tags}
+      />
+    }))
 }
