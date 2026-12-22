@@ -239,7 +239,9 @@ delete "$comment" 404
 delete "$article" 404 "$json"
 get "/editor/$slug" 404
 cookie=$alice csrf=$token
+delete "${article}-missing/comments/$id" 404
 delete "$comment" 204
+delete "$comment" 404
 get /settings
 post /settings 303 "username=$name&email=$name@example.com&bio=hello"
 api POST /mcp 400 '{"jsonrpc":"2.0","id":1,"id":2,"method":"tools/list"}'

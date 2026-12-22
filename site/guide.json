@@ -483,8 +483,8 @@
         ],
         "file": "examples/journal/routes/article/[slug]/comments/[comment]/delete.rt",
         "detail": [
-          "SignedIn supplies the account. The DELETE checks all three identifiers at once. RWF recognizes the comment’s primary key. The action handles absence with sql!(…).await.optional()? and returns 404 through the checked deletion policy.",
-          "SignedIn fournit le compte. Le DELETE vérifie les trois identifiants ensemble. RWF reconnaît la clé primaire du commentaire. L’action gère l’absence avec sql!(…).await.optional()? et applique la règle de suppression vérifiée pour renvoyer 404."
+          "SignedIn supplies the account. The DELETE checks all three identifiers at once. RWF recognizes the comment’s primary key. The action requires one row with sql!(…).await?. A deleted row gives 204. If the query returns no row, RWF uses the 404 declared in OpenAPI.",
+          "SignedIn fournit le compte. Le DELETE vérifie les trois identifiants ensemble. RWF reconnaît la clé primaire du commentaire. L’action attend une ligne avec sql!(…).await?. Une ligne supprimée donne 204. Si la requête ne renvoie aucune ligne, RWF utilise le 404 déclaré dans OpenAPI."
         ],
         "tips": [
           [
@@ -925,8 +925,8 @@
             ],
             "file": "examples/journal/specs/policy.rt",
             "detail": [
-              "Run <code>bash tests/policies.sh</code> to check draft length, update and deletion decisions for every input. It then changes each specification and requires verification to fail. Database effects are tested separately.",
-              "Lancez <code>bash tests/policies.sh</code> pour vérifier les décisions sur la longueur du brouillon, la mise à jour et la suppression pour toute entrée. Le test modifie ensuite chaque spécification et exige un échec. Les effets en base sont testés séparément."
+              "Run <code>bash tests/policies.sh</code> to check draft length and update decisions for every input. It then changes each specification and requires verification to fail. Database effects are tested separately.",
+              "Lancez <code>bash tests/policies.sh</code> pour vérifier les décisions sur la longueur du brouillon et la mise à jour pour toute entrée. Le test modifie ensuite chaque spécification et exige un échec. Les effets en base sont testés séparément."
             ]
           }
         ],
