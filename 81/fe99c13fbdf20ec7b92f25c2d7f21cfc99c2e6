@@ -1,0 +1,16 @@
+src/bindings.rt
+  h_cd624aa1b247f2 56
+src/json.rt
+  h_cd624aa1b247f2 295,311-314,316
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "81fe99c13fbdf20ec7b92f25c2d7f21cfc99c2e6",
+  "prompts": {},
+  "humans": {
+    "h_cd624aa1b247f2": {
+      "author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    }
+  }
+}
