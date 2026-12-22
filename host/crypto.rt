@@ -12,6 +12,14 @@ pub fn hex(bytes: &[u8]) -> String {
     }
     out
 }
+pub fn random_bytes<const N: usize>() -> [u8; N] {
+    let mut bytes = [0u8; N];
+    std::fs::File::open("/dev/urandom")
+        .unwrap()
+        .read_exact(&mut bytes)
+        .unwrap();
+    bytes
+}
 pub fn token(n: usize) -> String {
     let mut bytes = vec![0u8; n];
     std::fs::File::open("/dev/urandom")
@@ -59,7 +67,7 @@ const K: [u32; 64] = [
     0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
     0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
 ];
-fn sha256(data: &[u8]) -> Vec<u8> {
+pub(crate) fn sha256(data: &[u8]) -> Vec<u8> {
     let mut h = [
         0x6a09e667u32,
         0xbb67ae85,
@@ -258,4 +266,33 @@ pub fn base64(bytes:&[u8]) -> String {
         }
     }
     out
+}
+
+pub fn base64url_encode(bytes: &[u8]) -> String {
+    base64(bytes).trim_end_matches('=').replace('+', "-").replace('/', "_")
+}
+
+pub fn base64url_decode(text: &str) -> Option<Vec<u8>> {
+    if text.is_empty() || text.len() > 65536 { return None; }
+    let mut bits = 0u32;
+    let mut count = 0;
+    let mut data = Vec::new();
+    for c in text.bytes() {
+        let digit = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'-' => 62,
+            b'_' => 63,
+            _ => return None,
+        };
+        bits = (bits << 6) | digit as u32;
+        count += 6;
+        if count >= 8 {
+            count -= 8;
+            data.push((bits >> count) as u8);
+        }
+    }
+    if count >= 6 || (bits & ((1 << count) - 1)) != 0 { return None; }
+    Some(data)
 }

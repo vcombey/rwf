@@ -8,3 +8,4 @@ bazel-*
 *.log
 *.rti
 *.swp
+.rwf_session_key

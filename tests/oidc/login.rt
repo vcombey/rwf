@@ -1,0 +1,59 @@
+#![dialect(Rust)]
+
+use crate::crypto;
+use crate::provider::{Authorization, Callback, Provider, CALLBACK, CLIENT, ISSUER};
+
+// This module starts after the host has checked the anonymous session and CSRF.
+// The browser receives Authorization only. Pending stays on the server.
+pub struct Pending {
+    browser: String,
+    state: String,
+    nonce: String,
+    verifier: String,
+    expires: u64,
+}
+
+pub fn begin(browser: &str, now: u64) -> Option<(Pending, Authorization)> {
+    if browser.is_empty() { return None; }
+    let pending = Pending {
+        browser: browser.to_string(), state: crypto::token(32), nonce: crypto::token(32),
+        verifier: crypto::token(32), expires: now + 300,
+    };
+    let request = Authorization {
+        client: CLIENT.to_string(), redirect_uri: CALLBACK.to_string(),
+        scope: "openid".to_string(), response_type: "code".to_string(),
+        state: pending.state.clone(), nonce: pending.nonce.clone(),
+        method: "S256".to_string(), challenge: crypto::s256(&pending.verifier),
+    };
+    Some((pending, request))
+}
+
+// Only a successful callback can construct this value through the module API.
+pub struct Identity { issuer: String, subject: String }
+impl Identity {
+    pub fn issuer(&self) -> &str { &self.issuer }
+    pub fn subject(&self) -> &str { &self.subject }
+}
+
+pub fn finish(slot: &mut Option<Pending>, browser: &str, response: &Callback,
+              provider: &mut Provider, now: u64) -> Option<Identity> {
+    let pending = slot.as_ref()?;
+    if !crypto::equal(browser, &pending.browser) || !crypto::equal(&response.state, &pending.state)
+        || now >= pending.expires || response.iss != ISSUER {
+        return None;
+    }
+    // Model a committed, conditional DELETE RETURNING before any token exchange.
+    let pending = slot.take()?;
+    if response.error.is_some() { return None; }
+    let code = response.code.as_ref()?;
+    if code.is_empty() { return None; }
+    let claims = provider.exchange(CLIENT, CALLBACK, code, &pending.verifier)?;
+    if claims.iss != ISSUER || claims.aud != CLIENT
+        || matches!(claims.azp.as_deref(), Some(party) if party != CLIENT)
+        || !crypto::equal(&claims.nonce, &pending.nonce)
+        || claims.exp <= now || claims.iat > now || now - claims.iat > 300
+        || claims.sub.is_empty() || claims.sub.len() > 255 || !claims.sub.is_ascii() {
+        return None;
+    }
+    Some(Identity { issuer: claims.iss, subject: claims.sub })
+}

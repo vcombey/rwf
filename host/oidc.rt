@@ -1,0 +1,88 @@
+#![dialect(Rust)]
+
+// Strict RS256 profile. Trust keys only from the configured issuer's metadata.
+use crate::crypto;
+use crate::json::{Value, parse};
+use crate::oauth_native::rwf_rs256;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+pub fn encode(bytes: &[u8]) -> String {
+    crypto::base64url_encode(bytes)
+}
+
+fn decode(text: &str) -> Option<Vec<u8>> {
+    crypto::base64url_decode(text)
+}
+
+fn json(text: &str) -> Option<Value> {
+    parse(std::str::from_utf8(&decode(text)?).ok()?).ok()
+}
+
+pub fn field<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
+    value.get(key)?.text().ok().filter(|s| !s.is_empty())
+}
+
+fn optional(value: &Value, key: &str, expected: &str) -> bool {
+    value.get(key).is_none() || field(value, key) == Some(expected)
+}
+
+fn signature(token: &str, keys: &Value, issuer: &str) -> Option<Value> {
+    let (signed, sig) = token.rsplit_once('.')?;
+    let (header, payload) = signed.split_once('.')?;
+    let h = json(header)?;
+    if field(&h,"alg")? != "RS256" || !optional(&h,"typ","JWT")
+        || h.get("crit").is_some() || h.get("b64").is_some()
+        || h.get("jku").is_some() || h.get("jwk").is_some() || h.get("x5u").is_some() {
+        return None;
+    }
+    let kid = field(&h, "kid")?;
+    let mut matching = keys.get("keys")?.list().ok()?.iter().filter(|k| {
+        field(k, "kid") == Some(kid) && field(k, "kty") == Some("RSA")
+            && optional(k,"alg","RS256") && optional(k,"use","sig")
+    });
+    let key = matching.next()?;
+    if matching.next().is_some() { return None; }
+    if let Some(ops) = key.get("key_ops") {
+        if !ops.list().ok()?.iter().any(|op| op.text().ok() == Some("verify")) { return None; }
+    }
+    if let Some(value) = key.get("issuer") {
+        let template = "https://login.microsoftonline.com/{tenantid}/v2.0";
+        let key_issuer = value.text().ok()?;
+        if key_issuer != issuer && !(key_issuer == template && issuer.starts_with("https://login.microsoftonline.com/")) {
+            return None;
+        }
+    }
+    let n = decode(field(key, "n")?)?;
+    let e = decode(field(key, "e")?)?;
+    if rwf_rs256(&n, &e, signed.as_bytes(), &decode(sig)?) != 1 { return None; }
+    json(payload)
+}
+
+pub fn verify(token: &str, keys: &Value, issuer: &str, client: &str, nonce: &str, access: &str) -> Option<String> {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs() as i64;
+    verify_at(token, keys, issuer, client, nonce, access, now)
+}
+
+pub fn verify_at(token: &str, keys: &Value, issuer: &str, client: &str, nonce: &str, access: &str, now: i64) -> Option<String> {
+    let claims = signature(token, keys, issuer)?;
+    let issued = claims.get("iat")?.integer().ok()?;
+    let audience = match claims.get("aud")? {
+        Value::Text(value) => value.as_str(),
+        Value::List(items) if items.len() == 1 => items[0].text().ok()?,
+        _ => return None,
+    };
+    if field(&claims,"iss")? != issuer || audience != client || !optional(&claims,"azp",client)
+        || claims.get("exp")?.integer().ok()? <= now || issued > now || issued < now - 300
+        || !crypto::equal(field(&claims,"nonce")?,nonce) { return None; }
+    if let Some(start) = claims.get("nbf") {
+        if start.integer().ok()? > now { return None; }
+    }
+    if let Some(hash) = claims.get("at_hash") {
+        if access.is_empty() { return None; }
+        let digest = crypto::sha256(access.as_bytes());
+        if !crypto::equal(hash.text().ok()?, &encode(&digest[..16])) { return None; }
+    }
+    let subject = field(&claims,"sub")?;
+    if subject.len() > 255 || !subject.bytes().all(|c| (32..=126).contains(&c)) { return None; }
+    Some(subject.to_string())
+}

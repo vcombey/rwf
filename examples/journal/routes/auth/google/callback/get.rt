@@ -1,0 +1,13 @@
+#![dialect(Rust)]
+use crate::rwf::*;
+use crate::generated::*;
+
+pub async fn action(_ctx: Context) -> Action<GoogleCallbackResponse> {
+    match oauth::login(Provider::google(), url!(/auth/google/callback)).await {
+        Ok((identity, _)) => Ok(GoogleCallbackResponse::Status303(
+            crate::auth::sign_in_identity(identity).await?,
+        )),
+        Err(OAuthError::Forbidden) => Ok(GoogleCallbackResponse::Status403(String::new())),
+        Err(OAuthError::BadRequest) => Ok(GoogleCallbackResponse::Status400(String::new())),
+    }
+}

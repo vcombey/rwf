@@ -5,11 +5,31 @@ use crate::components::fields::*;
 
 pub async fn action(ctx: Context, form: LoginView) -> Action<AccountResponse> {
     let locale = &ctx.locale;
+    let google = if oauth::configured(&Provider::google()) {
+        html! {
+          <form method="post" action={url!(/auth/google)} hx-boost="false">
+            <button type="submit">"Google"</button>
+          </form>
+        }
+    } else {
+        Html::trusted(String::new())
+    };
+    let microsoft = if oauth::configured(&Provider::microsoft()) {
+        html! {
+          <form method="post" action={url!(/auth/microsoft)} hx-boost="false">
+            <button type="submit">"Microsoft"</button>
+          </form>
+        }
+    } else {
+        Html::trusted(String::new())
+    };
     Ok(AccountResponse::Status200(html! {
       <head><title>{msg_sign_in(locale)}</title></head>
       <section class="mx-auto grid w-full max-w-sm gap-4">
         <h1 class="text-3xl font-semibold">{msg_sign_in(locale)}</h1>
         <p><a href={url!(/register)}>{msg_create_account(locale)}</a></p>
+        {google}
+        {microsoft}
         <form method="post" action={url!(/login)} data-rwf-form-error="journal-form-error">
           <section class="grid gap-4">
             <AccountField

@@ -20,8 +20,11 @@ pub struct Route {
 }
 use crate::channel::Incoming as Action;
 use crate::encoding::{quote, Encode};
-use crate::{crypto, generated, postgres};
+use crate::{crypto, generated};
 use std::collections::BTreeMap;
+use std::io::Write;
+use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 pub type Map = BTreeMap<String, String>;
 pub fn get<'a>(h: &'a Map, k: &str) -> &'a str {
@@ -32,6 +35,7 @@ pub struct Response {
     pub elapsed_ms: u128,
     pub status: u32,
     pub headers: Map,
+    pub cookies: Vec<String>,
     pub body: String,
     pub bytes: Option<Vec<u8>>,
     pub watches: Vec<(String, String)>,
@@ -43,6 +47,7 @@ impl Response {
             elapsed_ms: 0,
             status,
             headers: Map::new(),
+            cookies: Vec::new(),
             body: String::new(),
             bytes: None,
             watches: Vec::new(),
@@ -51,6 +56,10 @@ impl Response {
     pub fn header(&mut self, k: &str, v: &str) {
         assert!(!v.contains('\n') && !v.contains('\r'));
         self.headers.insert(k.to_string(), v.to_string());
+    }
+    pub fn set_cookie(&mut self, v: &str) {
+        assert!(!v.contains('\n') && !v.contains('\r'));
+        self.cookies.push(v.to_string());
     }
     pub fn text(status: u32, kind: &str, body: String) -> Self {
         let mut r = Self::new(status);
@@ -75,41 +84,133 @@ pub fn cookie<'a>(h: &'a Map, name: &str) -> &'a str {
     }
     ""
 }
-pub async fn session(token: &str) -> postgres::Result<Option<(String, String)>> {
-    if token.is_empty() {
-        return Ok(None);
-    }
-    let mut db = crate::channel::lease().await?;
-    let rows=db.client.query("SELECT csrf,coalesce(user_id::text,'') FROM rwf_sessions WHERE token=$1 AND expires_at>now()",&[Some(token.to_string())]).await?;
-    db.release().await;
-    Ok(rows
-        .first()
-        .map(|r| (r[0].clone().unwrap(), r[1].clone().unwrap())))
+// Stateless AEAD cookies (ChaCha20-Poly1305 via coil::cipher), modeled after
+// IHP's clientsession: zero database queries or tables for sessions.
+const SESSION_TTL: i64 = 30 * 86400;
+const SESSION_AAD: &[u8] = b"rwf_session:v1";
+static SESSION_KEY: Mutex<Option<[u8; 32]>> = Mutex::new(None);
+
+fn now_secs() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
-async fn rotate(old: &str, user: &str, logout: bool) -> postgres::Result<(String, String)> {
-    let mut db = crate::channel::lease().await?;
-    db.client.query("BEGIN", &[]).await?;
-    if !old.is_empty() {
-        db.client.query(
-            "DELETE FROM rwf_sessions WHERE token=$1",
-            &[Some(old.to_string())],
-        ).await?;
+
+fn load_session_key() -> [u8; 32] {
+    if let Ok(raw) = std::env::var("RWF_SESSION_KEY") {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() {
+            return coil::cipher::extract(b"rwf-session-v1", trimmed.as_bytes());
+        }
     }
-    let mut csrf = String::new();
-    let mut token = String::new();
-    if !logout {
-        token = crypto::token(32);
-        csrf = crypto::token(32);
-        db.client.query("INSERT INTO rwf_sessions(token,csrf,user_id,expires_at) VALUES($1,$2,$3,now()+interval '1 day')",
-            &[Some(token.clone()),Some(csrf.clone()),if user.is_empty(){None}else{Some(user.to_string())}]).await?;
+    let path = std::env::var("RWF_SESSION_KEY_FILE")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| ".rwf_session_key".to_string());
+    if let Ok(existing) = std::fs::read_to_string(&path) {
+        let trimmed = existing.trim();
+        if !trimmed.is_empty() {
+            return coil::cipher::extract(b"rwf-session-v1", trimmed.as_bytes());
+        }
     }
-    db.client.query("COMMIT", &[]).await?;
-    db.release().await;
-    let age = if logout { 0 } else { 86400 };
-    Ok((
+    let fresh = crypto::token(32);
+    let temp = format!("{path}.tmp.{}", crypto::token(8));
+    if let Ok(mut file) = std::fs::OpenOptions::new().write(true).create_new(true).open(&temp) {
+        if file.write_all(fresh.as_bytes()).is_ok() {
+            drop(file);
+            let _ = std::fs::hard_link(&temp, &path);
+        }
+        let _ = std::fs::remove_file(&temp);
+    }
+    if let Ok(existing) = std::fs::read_to_string(&path) {
+        let trimmed = existing.trim();
+        if !trimmed.is_empty() {
+            return coil::cipher::extract(b"rwf-session-v1", trimmed.as_bytes());
+        }
+    }
+    coil::cipher::extract(b"rwf-session-v1", fresh.as_bytes())
+}
+
+fn session_key() -> [u8; 32] {
+    let mut guard = SESSION_KEY.lock().unwrap();
+    if let Some(key) = *guard {
+        return key;
+    }
+    let key = load_session_key();
+    *guard = Some(key);
+    key
+}
+
+pub(crate) fn secure_cookie() -> bool {
+    std::env::var("RWF_OAUTH_ORIGIN")
+        .or_else(|_| std::env::var("RWF_ORIGIN"))
+        .unwrap_or_default()
+        .starts_with("https://")
+}
+
+pub(crate) fn seal_cookie(purpose: &[u8], payload: &str) -> String {
+    let key = session_key();
+    let nonce = crypto::random_bytes::<12>();
+    let mut data = payload.as_bytes().to_vec();
+    coil::cipher::seal(&key, &nonce, purpose, &mut data);
+    let mut raw = Vec::with_capacity(12 + data.len());
+    raw.extend_from_slice(&nonce);
+    raw.extend_from_slice(&data);
+    crypto::base64url_encode(&raw)
+}
+
+pub(crate) fn open_cookie(purpose: &[u8], token: &str) -> Option<String> {
+    if token.is_empty() || token.len() > 8192 {
+        return None;
+    }
+    let raw = crypto::base64url_decode(token)?;
+    if raw.len() < 12 + 16 {
+        return None;
+    }
+    let mut nonce = [0u8; 12];
+    nonce.copy_from_slice(&raw[..12]);
+    let mut data = raw[12..].to_vec();
+    let key = session_key();
+    if !coil::cipher::open(&key, &nonce, purpose, &mut data) {
+        return None;
+    }
+    String::from_utf8(data).ok()
+}
+
+pub fn session(token: &str) -> Option<(String, String)> {
+    let text = open_cookie(SESSION_AAD, token)?;
+    let value = crate::json::parse(&text).ok()?;
+    let exp = value.get("e")?.integer().ok()?;
+    if exp <= now_secs() {
+        return None;
+    }
+    let csrf = value.get("c")?.text().ok()?.to_string();
+    let user = value.get("u")?.text().ok()?.to_string();
+    if csrf.is_empty() {
+        return None;
+    }
+    Some((csrf, user))
+}
+
+pub(crate) fn session_cookie_header(user: &str, logout: bool, ttl_secs: i64) -> (String, String) {
+    let secure = if secure_cookie() { "; Secure" } else { "" };
+    if logout {
+        return (
+            String::new(),
+            format!("rwf_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0{secure}"),
+        );
+    }
+    let csrf = crypto::token(32);
+    let exp = now_secs() + ttl_secs;
+    let payload = format!("{{\"c\":{},\"u\":{},\"e\":{exp}}}", quote(&csrf), quote(user));
+    let sealed = seal_cookie(SESSION_AAD, &payload);
+    let age = if ttl_secs > 0 { ttl_secs } else { 0 };
+    (
         csrf,
-        format!("rwf_session={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={age}"),
-    ))
+        format!("rwf_session={sealed}; Path=/; HttpOnly; SameSite=Lax; Max-Age={age}{secure}"),
+    )
+}
+
+pub(crate) fn rotate(user: &str, logout: bool) -> (String, String) {
+    session_cookie_header(user, logout, SESSION_TTL)
 }
 pub fn under(path:&str, dir:&str) -> bool {
     let mut segments = path.split('/');
@@ -349,7 +450,6 @@ pub async fn dispatch_bytes(method:&str,url:&str,h:&Map,bytes:&[u8],fields:&Map,
                     shared,
                     fields,
                 ).await
-                .unwrap_or_else(|_| Response::new(500))
             };
         if !vary.is_empty() && !res.headers.contains_key("Vary") {
             res.header("Vary", &vary.join(", "));
@@ -441,15 +541,15 @@ async fn run(
     hx: bool,
     shared: usize,
     fields: &Map,
-) -> postgres::Result<Response> {
+) -> Response {
     let mutation = !matches!(r.method, "GET" | "QUERY" | "OPTIONS");
     let token = cookie(h, "rwf_session");
-    let current = if r.session { session(token).await? } else { None };
+    let current = if r.session { session(token) } else { None };
     let anonymous = current.is_none();
     let (mut csrf, user) = current.unwrap_or_default();
     let login = r.access == "signed" && user.is_empty();
     if login && !mutation {
-        return Ok(login_response());
+        return login_response();
     }
     let form_type = "application/x-www-form-urlencoded";
     let empty_form = media.is_empty()
@@ -459,7 +559,7 @@ async fn run(
     let form = media == form_type || empty_form;
     let omitted = r.optional_json && media.is_empty() && body.is_empty();
     if !r.media.is_empty() && !r.media.contains(&media) && !empty_form && !omitted {
-        return Ok(Response::new(415));
+        return Response::new(415);
     }
     let mut a = Action::new(r.name, &user, hx && r.html, api, locale, h);
     a.shared = shared;
@@ -478,13 +578,13 @@ async fn run(
     let a = a.run().await;
     let mut res = a.response;
     match a.kind.as_str() {
-        "csrf" if res.status == 303 => return Ok(login_response()),
+        "csrf" if res.status == 303 => return login_response(),
         "csrf" => {
             res.body = "Invalid CSRF token".to_string();
-            return Ok(res);
+            return res;
         }
         "checked" => {
-            return Ok(crate::forms::feedback(
+            return crate::forms::feedback(
                 r,
                 h,
                 path,
@@ -492,7 +592,15 @@ async fn run(
                 a.issues,
                 hx || preview.is_some(),
                 res.status,
-            ).await);
+            ).await;
+        }
+        "external" => {
+            let target = res.body.clone();
+            if !target.starts_with("https://") || !target.bytes().all(|b| b.is_ascii_graphic()) {
+                return Response::new(500);
+            }
+            res.header("Location", &target);
+            res.body.clear();
         }
         "in" | "out" | "location" => {
             let target = res.body.clone();
@@ -502,10 +610,10 @@ async fn run(
                 || target.contains('\n')
                 || target.contains('\r')
             {
-                return Ok(Response::new(500));
+                return Response::new(500);
             }
             if a.kind != "location" {
-                let (_, set) = rotate(token, &a.extra, a.kind == "out").await?;
+                let (_, set) = rotate(&a.extra, a.kind == "out");
                 res.header("Set-Cookie", &set);
             }
             if hx {
@@ -518,7 +626,7 @@ async fn run(
         }
         "html" => {
             if anonymous && r.session && !mutation && r.access != "visitor" {
-                let (new, set) = rotate("", "", false).await?;
+                let (new, set) = rotate("", false);
                 csrf = new;
                 res.header("Set-Cookie", &set);
             }
@@ -532,7 +640,7 @@ async fn run(
         "text" => res.header("Content-Type", "text/plain"),
         _ => {}
     }
-    Ok(res)
+    res
 }
 pub fn main() {
     crate::http::main();

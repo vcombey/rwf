@@ -1,0 +1,11 @@
+#![dialect(Rust)]
+use crate::rwf::*;
+use crate::generated::*;
+
+pub async fn action(_ctx: Context, _input: EmptyForm) -> Action<StartMicrosoftLoginResponse> {
+    match oauth::begin(Provider::microsoft(), url!(/auth/microsoft/callback)).await {
+        Ok(redirect) => Ok(StartMicrosoftLoginResponse::Status303(redirect)),
+        Err(OAuthError::Forbidden) => Ok(StartMicrosoftLoginResponse::Status403(String::new())),
+        Err(OAuthError::BadRequest) => Ok(StartMicrosoftLoginResponse::Status400(String::new())),
+    }
+}

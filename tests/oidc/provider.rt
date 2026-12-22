@@ -1,0 +1,80 @@
+#![dialect(Rust)]
+
+// One code per fixture. No sockets, JWT parser, key material or real identity.
+use crate::crypto;
+
+pub const ISSUER: &str = "https://issuer.example.test";
+pub const CLIENT: &str = "journal";
+pub const CALLBACK: &str = "https://journal.example.test/login/oidc/callback";
+
+pub struct Authorization {
+    pub client: String,
+    pub redirect_uri: String,
+    pub scope: String,
+    pub response_type: String,
+    pub state: String,
+    pub nonce: String,
+    pub method: String,
+    pub challenge: String,
+}
+
+pub struct Callback {
+    pub state: String,
+    pub iss: String,
+    pub code: Option<String>,
+    pub error: Option<String>,
+}
+
+// Test double for the result of a pinned ID-token verifier. A failed
+// verification and an access token alone cannot supply claims.
+pub enum Evidence { Rejected, AccessOnly, Id(Claims) }
+pub struct Claims {
+    pub iss: String,
+    pub sub: String,
+    pub aud: String,
+    pub azp: Option<String>,
+    pub nonce: String,
+    pub iat: u64,
+    pub exp: u64,
+}
+
+pub struct Provider {
+    code: String,
+    challenge: String,
+    pub evidence: Option<Evidence>,
+    pub attempts: u32,
+}
+
+pub fn authorize(request: Authorization, now: u64) -> Option<(Provider, Callback)> {
+    if request.client != CLIENT || request.redirect_uri != CALLBACK
+        || request.response_type != "code" || request.scope != "openid"
+        || request.method != "S256" || request.challenge.len() != 43
+        || request.state.is_empty() || request.nonce.is_empty() {
+        return None;
+    }
+    let code = crypto::token(32);
+    let response = Callback {
+        iss: ISSUER.to_string(), state: request.state, code: Some(code.clone()), error: None,
+    };
+    let claims = Claims {
+        iss: ISSUER.to_string(), sub: "reader-42".to_string(), aud: request.client,
+        azp: None, nonce: request.nonce, iat: now, exp: now + 60,
+    };
+    Some((Provider {
+        code, challenge: request.challenge, evidence: Some(Evidence::Id(claims)), attempts: 0,
+    }, response))
+}
+
+impl Provider {
+    pub fn exchange(&mut self, client: &str, redirect: &str, code: &str, verifier: &str) -> Option<Claims> {
+        self.attempts += 1;
+        if client != CLIENT || redirect != CALLBACK || !crypto::equal(code, &self.code)
+            || !crypto::equal(&crypto::s256(verifier), &self.challenge) {
+            return None;
+        }
+        match self.evidence.take()? {
+            Evidence::Id(claims) => Some(claims),
+            Evidence::Rejected | Evidence::AccessOnly => None,
+        }
+    }
+}
