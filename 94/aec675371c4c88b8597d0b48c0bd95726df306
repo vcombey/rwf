@@ -1,0 +1,22 @@
+compiler/contract.rt
+  h_cd624aa1b247f2 619-649,813-817,1007-1014,1021-1023,1039-1041,1045-1047,1283,1753,1758
+src/json.rt
+  h_cd624aa1b247f2 373-390,395-482,489,498-511,513-515,517-518
+tests/openapi.sh
+  h_cd624aa1b247f2 195-197
+tests/openapi/refinements.jq
+  h_cd624aa1b247f2 63-69
+tests/openapi/refinements.rt
+  h_cd624aa1b247f2 19-23,403-433
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "94aec675371c4c88b8597d0b48c0bd95726df306",
+  "prompts": {},
+  "humans": {
+    "h_cd624aa1b247f2": {
+      "author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    }
+  }
+}
