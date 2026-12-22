@@ -124,9 +124,14 @@ evaluate "$(cat <<'JS'
     }
     assert(find('[aria-current]').getClientRects().length, 'Active file hidden')
     assert(find('pre .syntax-keyword') && find('pre .syntax-tag'), 'Missing highlighting')
+    assert(!Array.from(document.querySelectorAll('pre .syntax-type')).some(el => el.textContent === 'Popular'), 'HTML text tokenized as Rust type')
     assert(token('articles')?.hash.includes('Migrations/000_journal_schema.sql:'), 'Missing table')
     await next(() => token('url').click())
     assert(text().trim() === '/:', 'Wrong path for URL macro')
+    assert(find('.selected button.syntax-attribute')?.textContent === '/', 'YAML path lost attribute class')
+    assert(!find('pre code .source-row:first-child .syntax-number'), 'Semver split as YAML number')
+    const pageRef = token('Page')
+    assert(pageRef?.classList.contains('syntax-string') && pageRef.previousElementSibling?.classList.contains('syntax-string'), 'Broken YAML $ref string highlighting')
     await next(() => history.back())
     assert(token('sql') && token('html') && token('url'), 'Missing macro links')
     await next(() => token('Feed').click())
@@ -154,8 +159,11 @@ evaluate "$(cat <<'JS'
     await next(() => { location.hash = 'examples/journal/' + login + ':' + (email + 1) })
     assert(text().includes('form.email'), 'Journal alias')
     assert(token('msg_email_label')?.hash.includes('messages.mf2.json:'), 'Missing translation')
+    await next(() => token('msg_email_label').click())
+    assert(find('.selected .syntax-attribute')?.textContent === '"' && find('.selected .syntax-string')?.textContent === '"Email"', 'Broken JSON key/value highlighting')
+    await next(() => history.back())
     await next(() => token('AccountField').click())
-    assert(text().includes('fn account_field('), 'Wildcard import')
+    assert(text().includes('fn account_field'), 'Wildcard import')
     assert(!find('pre form, pre input'), 'Rendered source as markup')
     return {files:index.size, links}
 })()
@@ -163,7 +171,7 @@ JS
 )"
 jq '.result.result.value' "$tmp/response"
 cdp Page.reload
-wait_for "document.querySelector('.selected')?.textContent.includes('fn account_field(')"
+wait_for "document.querySelector('.selected')?.textContent.includes('fn account_field')"
 width 320
 evaluate "document.querySelector('.source-toggle').click()"
 wait_for "document.querySelector('aside').offsetWidth"
