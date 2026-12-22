@@ -52,6 +52,10 @@ macro_rules! domain_impl {
             #[total]
             fn clone(&self) -> Self { Self { value: self.value.clone() } }
         }
+        impl PartialEq for $name {
+            fn eq(&self, other: &Self) -> bool { self.value == other.value }
+        }
+        impl Eq for $name {}
         impl $crate::rwf::Encode for $name {
             fn encode(&self) -> String { self.value.encode() }
         }

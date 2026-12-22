@@ -58,6 +58,14 @@ pub enum HomeFeed {
     Global(Option<UserId>),
     Following(UserId),
 }
+impl Clone for HomeFeed {
+    fn clone(&self) -> Self {
+        match self {
+            Self::Global(user) => Self::Global(user.clone()),
+            Self::Following(id) => Self::Following(id.clone()),
+        }
+    }
+}
 
 #[total]
 pub fn home(viewer: Option<UserId>, filter: Option<FeedFilter>) -> HomeFeed {

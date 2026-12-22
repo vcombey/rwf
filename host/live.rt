@@ -15,7 +15,7 @@ struct Page {
     owner: String,
     start: Instant,
     fragment: bool,
-    keys: Vec<(String, String)>,
+    tables: Vec<String>,
 }
 static PAGES: Mutex<Vec<(String, Page)>> = Mutex::new(Vec::new());
 
@@ -83,7 +83,7 @@ pub fn capture(req: &http::Request, r: &mut Response) {
         owner: who,
         start: Instant::now(),
         fragment: frag,
-        keys: std::mem::take(&mut r.watches),
+        tables: std::mem::take(&mut r.watches),
     };
     r.body = mark(&r.body, &key, frag);
     r.header("Cache-Control", "private, no-store");
@@ -94,18 +94,82 @@ pub fn capture(req: &http::Request, r: &mut Response) {
     }
     pages.push((key, page));
 }
-fn relevant(keys: &[(String, String)], changes: &[String]) -> bool {
+fn parse_notice(notice: &str) -> (&str, Option<i64>) {
+    match notice.split_once('\n') {
+        Some((table, rest)) => (table, rest.strip_prefix('@').and_then(|s| s.parse::<i64>().ok())),
+        None => (notice, None),
+    }
+}
+enum Triggered {
+    None,
+    Full,
+    Ids(Vec<i64>),
+}
+fn collect_changes(tables: &[String], changes: &[String]) -> Triggered {
+    let mut ids = Vec::new();
+    let mut matched = false;
     for notice in changes {
-        let (table, projection) = notice.split_once('\n').unwrap_or((notice, ""));
-        for (t, k) in keys {
-            if t == table
-                && (projection.is_empty() || k == "*" || projection.split('\n').any(|v| v == k))
-            {
-                return true;
-            }
+        let (table, id) = parse_notice(notice);
+        if !tables.iter().any(|t| t.as_str() == table) {
+            continue;
+        }
+        matched = true;
+        match id {
+            Some(change_id) => ids.push(change_id),
+            None => return Triggered::Full,
         }
     }
-    false
+    if !matched {
+        Triggered::None
+    } else {
+        Triggered::Ids(ids)
+    }
+}
+const MAX_BATCH_BYTES: usize = 65536;
+async fn load_batch(ids: &[i64]) -> crate::rwf::RefreshBatch {
+    let mut unique = Vec::new();
+    for &id in ids {
+        if !unique.contains(&id) {
+            unique.push(id);
+        }
+    }
+    if unique.is_empty() {
+        return crate::rwf::RefreshBatch::Full;
+    }
+    let array = format!(
+        "{{{}}}",
+        unique.iter().map(|id| id.to_string()).collect::<Vec<_>>().join(",")
+    );
+    let Ok(mut db) = crate::channel::lease().await else {
+        return crate::rwf::RefreshBatch::Full;
+    };
+    let rows = db.client.query(
+        "SELECT id, CASE WHEN octet_length(payload::text) <= 65536 THEN payload::text ELSE NULL END FROM rwf_runtime.change_notifications WHERE id = ANY($1::bigint[]) ORDER BY id ASC",
+        &[Some(array)],
+    ).await;
+    db.release().await;
+    let Ok(rows) = rows else {
+        return crate::rwf::RefreshBatch::Full;
+    };
+    if rows.len() != unique.len() {
+        return crate::rwf::RefreshBatch::Full;
+    }
+    let mut events = Vec::new();
+    let mut total = 0usize;
+    for row in rows {
+        let Some(text) = row.get(1).and_then(|c| c.as_deref()) else {
+            return crate::rwf::RefreshBatch::Full;
+        };
+        total += text.len();
+        if total > MAX_BATCH_BYTES {
+            return crate::rwf::RefreshBatch::Full;
+        }
+        let Ok(value) = crate::json::parse(text) else {
+            return crate::rwf::RefreshBatch::Full;
+        };
+        events.push(value);
+    }
+    crate::rwf::RefreshBatch::Events(events)
 }
 async fn replay(
     h: &Map,
@@ -114,7 +178,7 @@ async fn replay(
     changes: Option<&[String]>,
 ) -> Result<Option<(String, String)>, &'static str> {
     let who = owner(h);
-    let (url, locale, frag, refresh) = {
+    let (url, locale, frag, trigger) = {
         let pages = PAGES.lock().unwrap();
         let Some((_, page)) = pages.iter().find(|(k, _)| k == key) else {
             return Err("expired");
@@ -128,27 +192,36 @@ async fn replay(
         if !crypto::equal(&who, &page.owner) {
             return Err("expired");
         }
+        let trigger = match changes {
+            None => Triggered::Full,
+            Some(notices) => collect_changes(&page.tables, notices),
+        };
         (
             page.url.clone(),
             page.locale.clone(),
             page.fragment,
-            changes.map(|c| relevant(&page.keys, c)).unwrap_or(true),
+            trigger,
         )
     };
     let token = cookie(h, "rwf_session");
     if !token.is_empty() && session(token).await.map_err(|_| "retry")?.is_none() {
         return Err("auth");
     }
-    if !refresh {
-        return Ok(None);
-    }
+    let batch = match trigger {
+        Triggered::None => return Ok(None),
+        Triggered::Full => crate::rwf::RefreshBatch::Full,
+        Triggered::Ids(ids) => load_batch(&ids).await,
+    };
     let mut headers = Map::new();
     headers.insert("cookie".to_string(), get(h, "cookie").to_string());
     headers.insert("accept-language".to_string(), locale);
     if frag {
         headers.insert("hx-request".to_string(), "true".to_string());
     }
-    let r = dispatch("GET", &url, &headers, "", &Map::new(), "").await;
+    let r = dispatch_refresh("GET", &url, &headers, Some(batch)).await;
+    if r.unchanged {
+        return Ok(None);
+    }
     if r.status == 404 {
         return Err("gone");
     }
@@ -161,7 +234,7 @@ async fn replay(
     let hash = crypto::digest(&r.body);
     let mut pages = PAGES.lock().unwrap();
     if let Some((_, p)) = pages.iter_mut().find(|(k, _)| k == key) {
-        p.keys = r.watches;
+        p.tables = r.watches;
     }
     drop(pages);
     if hash == stamp {

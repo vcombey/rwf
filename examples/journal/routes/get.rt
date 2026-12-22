@@ -6,53 +6,58 @@ use crate::generated::*;
 pub async fn action(ctx: Visitor, tag: Option<String>, filter: Option<FeedFilter>, page: Option<PageNumber>) -> Action<HomeResponse> {
     let signed = ctx.user.is_some();
     let selection = home(ctx.user, filter);
-    crate::refresh::home(&selection, &tag, true);
-    let active = match &tag {
-        Some(t) if !t.is_empty() => format!("#{t}"),
-        _ => String::new(),
-    };
-    let popular = sql!("
-      SELECT coalesce(tag, '') AS label
-      FROM articles
-      CROSS JOIN LATERAL unnest(tags) AS tag
-      WHERE tag <> ''
-      GROUP BY tag
-      ORDER BY count(*) DESC, tag
-      LIMIT 40
-    ").await?;
-    let mut labels = Vec::new();
-    for row in popular { labels.push(row.label); }
-    let subscriptions = if signed {
-        html! {
-          <ui-button>
-            <a data-slot="button" href={url!(/?feed={FeedFilter::following()})}>
-              {"Following"}
-            </a>
-          </ui-button>
-        }
-    } else { html! {} };
-    Ok(HomeResponse::Status200(html! {
-      <header class="grid gap-2">
-        <h1 class="text-3xl font-semibold">Journal</h1>
-        <p>{"Read, write, and follow the people whose stories you want to keep up with."}</p>
-      </header>
-      <div class="grid items-start gap-6 md:grid-cols-[minmax(0,1fr)_12rem]">
-        <section>
-          <nav
-            hx-sync="body:replace"
-            class="flex flex-wrap items-center gap-2"
-            aria-label="Article feeds"
-          >
-            <ui-button><a data-slot="button" href={url!(/)}>{"Global feed"}</a></ui-button>
-            {subscriptions}
-            <strong class="empty:hidden">{active}</strong>
-          </nav>
-          <Feed source={Source::Home(selection, tag)} {page} />
-        </section>
-        <aside class="grid gap-2">
-          <header><h2 class="text-lg font-semibold">Popular tags</h2></header>
-          <div class="flex flex-wrap gap-2">{crate::components::social::tags(labels)}</div>
-        </aside>
-      </div>
-    }))
+    let selected = selection.clone();
+    let topic = tag.clone();
+    crate::refresh::home(&selected, &topic, true, async {
+        let active = match &tag {
+            Some(t) if !t.is_empty() => format!("#{t}"),
+            _ => String::new(),
+        };
+        let popular = sql!("
+          SELECT coalesce(tag, '') AS label
+          FROM articles
+          CROSS JOIN LATERAL unnest(tags) AS tag
+          WHERE tag <> ''
+          GROUP BY tag
+          ORDER BY count(*) DESC, tag
+          LIMIT 40
+        ").await?;
+        let mut labels = Vec::new();
+        for row in popular { labels.push(row.label); }
+        let subscriptions = if signed {
+            html! {
+              <ui-button>
+                <a data-slot="button" href={url!(/?feed={FeedFilter::following()})}>
+                  {"Following"}
+                </a>
+              </ui-button>
+            }
+        } else { html! {} };
+        Ok(HomeResponse::Status200(html! {
+          <header class="grid gap-2">
+            <h1 class="text-3xl font-semibold">Journal</h1>
+            <p>
+              {"Read, write, and follow the people whose stories you want to keep up with."}
+            </p>
+          </header>
+          <div class="grid items-start gap-6 md:grid-cols-[minmax(0,1fr)_12rem]">
+            <section>
+              <nav
+                hx-sync="body:replace"
+                class="flex flex-wrap items-center gap-2"
+                aria-label="Article feeds"
+              >
+                <ui-button><a data-slot="button" href={url!(/)}>{"Global feed"}</a></ui-button>
+                {subscriptions}
+                <strong class="empty:hidden">{active}</strong>
+              </nav>
+              <Feed source={Source::Home(selection, tag)} {page} />
+            </section>
+            <aside class="grid gap-2">
+              <header><h2 class="text-lg font-semibold">Popular tags</h2></header>
+              <div class="flex flex-wrap gap-2">{crate::components::social::tags(labels)}</div>
+            </aside>
+          </div>
+        }))
+    }).await
 }

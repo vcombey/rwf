@@ -101,8 +101,8 @@
             ],
             "file": "examples/journal/refresh.rt",
             "lines": [
-              20,
-              28
+              74,
+              114
             ],
             "detail": [
               "The other tab updates automatically. Open a different article and repeat the test. Its comment list stays unchanged.",
@@ -116,8 +116,8 @@
             "Une relation manquante indique une migration absente ou appliquée sur une autre base."
           ],
           [
-            "If changes appear only on reload, check <code>refresh.json</code> and the WebSocket connection.",
-            "Si les changements ne sont visibles qu’après rechargement, vérifiez <code>refresh.json</code> et la connexion WebSocket."
+            "If changes appear only on reload, check that <code>rwf install-refresh</code> ran and the WebSocket connected.",
+            "Si les changements ne sont visibles qu’après rechargement, vérifiez que <code>rwf install-refresh</code> a été exécuté et que la WebSocket est connectée."
           ]
         ]
       },
@@ -579,22 +579,22 @@
           "Suivez un article dans plusieurs onglets avec PostgreSQL et les WebSockets."
         ],
         "section": [
-          "Choose subscription keys",
-          "Choisir les clés d’abonnement"
+          "Write a typed refresh predicate",
+          "Écrire un prédicat de rafraîchissement typé"
         ],
         "file": "examples/journal/refresh.rt",
         "lines": [
-          20,
-          28
+          74,
+          114
         ],
         "detail": [
-          "An article watches comments by article ID, the article by slug and its author by user ID. The home feed uses wider subscriptions when a new article can change its contents.",
-          "Un article suit ses commentaires par identifiant d’article, sa page par slug et son auteur par identifiant utilisateur. Le fil utilise des abonnements plus larges quand une publication peut en modifier le contenu."
+          "Each Auto Refresh view chooses its tables with <code>watch!</code> and provides a typed predicate over <code>&amp;[Change&lt;Row&gt;]</code>. An article refreshes when its slug, comments, favorites, author or follow state change, and skips rendering otherwise.",
+          "Chaque vue Auto Refresh choisit ses tables avec <code>watch!</code> et fournit un prédicat typé sur <code>&amp;[Change&lt;Row&gt;]</code>. Un article ne se rafraîchit que lorsque son slug, ses commentaires, ses favoris, un utilisateur ou l’état de suivi changent."
         ],
         "tips": [
           [
-            "Declare keys in <code>refresh.json</code> to generate typed subscriptions and SQL. Run <code>rwf install-refresh</code> to install the framework functions and the application's subscription keys in one transaction.",
-            "Déclarez les clés dans <code>refresh.json</code> pour générer les abonnements typés et le SQL. Lancez <code>rwf install-refresh</code> pour installer les fonctions du framework et les clés d’abonnement de l’application dans une même transaction."
+            "Run <code>rwf install-refresh</code> after migrations to create <code>rwf_runtime.change_notifications</code> and attach triggers to application tables.",
+            "Lancez <code>rwf install-refresh</code> après les migrations pour créer <code>rwf_runtime.change_notifications</code> et installer les triggers sur les tables applicatives."
           ],
           [
             "Commit the transaction before checking the other tab. PostgreSQL delivers notifications on commit.",

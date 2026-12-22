@@ -50,8 +50,8 @@ repo="https://github.com/vcombey/rwf/blob/$(git rev-parse HEAD)"
 {
     printf 'export const framework = "%s/src/rwf.rt"\n' "$repo"
     printf 'export const api = new Map('
-    awk '/^pub (fn|struct|enum|type|const|trait) / || /^macro_rules! / {
-        name = $1 == "pub" ? $3 : $2
+    awk '/^pub (async )?(fn|struct|enum|type|const|trait) / || /^macro_rules! / {
+        name = $2 == "async" ? $4 : ($1 == "pub" ? $3 : $2)
         sub(/[^a-zA-Z0-9_].*/, "", name)
         print name, NR
     }' src/rwf.rt | jq -Rsc 'split("\n") | map(select(length > 0) | split(" ") | [.[0], (.[1]|tonumber)])'

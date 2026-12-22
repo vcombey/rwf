@@ -22,6 +22,7 @@ pub async fn test() {
     let mut db = postgres::connect(crate::channel::handle()).await.unwrap();
     let slug = crypto::token(12);
     let other = crypto::token(12);
+    let third = crypto::token(12);
     let email = format!("{slug}@example.test");
     db.query(
         "INSERT INTO users(email,password_hash) VALUES($1,'unused')",
@@ -36,12 +37,15 @@ pub async fn test() {
         method: "GET".to_string(),
         url: format!("/article/{slug}"),
         h: Map::new(),
-        body: Vec::new(),
+        body: String::new(),
     };
     let mut page = dispatch("GET", &req.url, &req.h, "", &Map::new(), "").await;
     assert_eq!(page.status, 200);
     let stamp = crypto::digest(&page.body);
-    let keys = page.watches.clone();
+    let tables = page.watches.clone();
+    assert!(tables.iter().any(|t| t == "articles"));
+    assert!(tables.iter().any(|t| t == "article_comments"));
+    assert!(!tables.iter().any(|t| t == "follows"));
     capture(&req, &mut page);
     let key = page
         .body
@@ -75,21 +79,39 @@ pub async fn test() {
     assert!(out.is_empty());
     let mut listener = postgres::connect(crate::channel::handle()).await.unwrap();
     listener.query("LISTEN rwf_rattle", &[]).await.unwrap();
+    async fn change(db:&mut postgres::Database, listener:&mut postgres::Database, sql:&str, args:&[Option<String>]) -> Vec<String> {
+        db.query(sql, args).await.unwrap();
+        listener.query("SELECT 1", &[]).await.unwrap();
+        let notices = listener.pending().await.unwrap();
+        assert_eq!(notices.len(), 1);
+        assert!(!notices[0].contains("private"));
+        assert!(notices[0].contains("\n@"));
+        notices
+    }
+    async fn will_refresh(url: &str, tables: &[String], notices: &[String]) -> bool {
+        let batch = match collect_changes(tables, notices) {
+            Triggered::None => return false,
+            Triggered::Full => return true,
+            Triggered::Ids(ids) => load_batch(&ids).await,
+        };
+        let mut h = Map::new();
+        h.insert("hx-request".to_string(), "true".to_string());
+        let r = dispatch_refresh("GET", url, &h, Some(batch)).await;
+        !r.unchanged
+    }
     for s in [&other, &slug] {
-        db.query(
+        let changes = change(
+            &mut db,
+            &mut listener,
             "UPDATE articles SET title='after-update' WHERE slug=$1",
             &[Some(s.to_string())],
-        ).await
-        .unwrap();
-        listener.query("SELECT 1", &[]).await.unwrap();
-        let changes = listener.pending().await.unwrap();
-        assert_eq!(changes.len(), 1);
-        assert_eq!(relevant(&keys, &changes), s == &slug);
+        ).await;
+        assert_eq!(will_refresh(&req.url, &tables, &changes).await, s == &slug);
         assert!(send(&headers, &mut subs, "1", Some(&changes), &mut out).await);
         assert_eq!(out.is_empty(), s == &other);
     }
     assert!(out.windows(12).any(|s| s == b"after-update"));
-    async fn fetch_keys(url: &str) -> Vec<(String,String)> {
+    async fn fetch_tables(url: &str) -> Vec<String> {
         let mut h = Map::new();
         h.insert("hx-request".to_string(), "true".to_string());
         let res = dispatch("GET", url, &h, "", &Map::new(), "").await;
@@ -105,48 +127,76 @@ pub async fn test() {
         .unwrap()[0][0]
         .clone()
         .unwrap();
-    let author = fetch_keys(&format!("/profile/{profile}")).await;
-    let feed = fetch_keys(&format!("/profile/{profile}/feed")).await;
-    let favorites = fetch_keys(&format!("/profile/{profile}/favorites")).await;
-    let topic = fetch_keys("/feed?tag=rust").await;
-    let home = fetch_keys("/?tag=rust").await;
-    async fn change(db:&mut postgres::Database, listener:&mut postgres::Database, sql:&str, args:&[Option<String>]) -> Vec<String> {
-        db.query(sql, args).await.unwrap();
-        listener.query("SELECT 1", &[]).await.unwrap();
-        let notices = listener.pending().await.unwrap();
-        assert_eq!(notices.len(), 1);
-        assert!(!notices[0].contains("private"));
-        notices
-    }
+    let author_url = format!("/profile/{profile}");
+    let feed_url = format!("/profile/{profile}/feed");
+    let favorites_url = format!("/profile/{profile}/favorites");
+    let topic_url = "/feed?tag=rust".to_string();
+    let home_url = "/?tag=rust".to_string();
+    let tagged_url = format!("/feed?tag=a%2509%0A%09%2F{}", "%C3%A9".repeat(80));
+    let author = fetch_tables(&author_url).await;
+    let feed = fetch_tables(&feed_url).await;
+    let favorites = fetch_tables(&favorites_url).await;
+    let topic = fetch_tables(&topic_url).await;
+    let home = fetch_tables(&home_url).await;
+    let tagged = fetch_tables(&tagged_url).await;
+
+    // Statement-level notice (e.g. TRUNCATE) falls back to full refresh.
+    assert!(will_refresh(&req.url, &tables, &["article_comments\n".to_string()]).await);
+
+    // Publishing a new article leaves the Favorites tab unchanged.
+    let insert_notices = change(
+        &mut db,
+        &mut listener,
+        "INSERT INTO articles(author_id,slug,title,body) SELECT id,$1,'fresh','body' FROM users WHERE email=$2",
+        &[Some(third.clone()), Some(email.clone())],
+    ).await;
+    assert!(!will_refresh(&favorites_url, &favorites, &insert_notices).await);
+    assert!(will_refresh(&author_url, &author, &insert_notices).await);
+
     let update = "UPDATE articles SET tags=ARRAY[$1::text] WHERE slug=$2";
-    assert!(relevant(&keys, &["article_comments".to_string()]));
-    let tagged = fetch_keys(&format!("/feed?tag=a%2509%0A%09%2F{}", "%C3%A9".repeat(80))).await;
     let long_tag = format!("a%09\n\t/{}", "é".repeat(80));
     let notices = change(&mut db,&mut listener,update, &[Some(long_tag), Some(other.clone())]).await;
-    assert!(relevant(&tagged, &notices));
-    assert!(!relevant(&topic, &notices));
+    assert!(will_refresh(&tagged_url, &tagged, &notices).await);
+    assert!(!will_refresh(&topic_url, &topic, &notices).await);
     for tag in ["sql", "rust", "other"] {
         let notices = change(&mut db,&mut listener,update, &[Some(tag.to_string()), Some(other.clone())]).await;
-        assert_eq!(relevant(&tagged, &notices), tag == "sql");
-        assert_eq!(relevant(&topic, &notices), tag != "sql");
-        for group in [&author, &feed, &favorites, &home] {
-            assert!(relevant(group, &notices));
-        }
-        assert!(!relevant(&keys, &notices));
+        assert_eq!(will_refresh(&tagged_url, &tagged, &notices).await, tag == "sql");
+        assert_eq!(will_refresh(&topic_url, &topic, &notices).await, tag != "sql");
+        assert!(will_refresh(&author_url, &author, &notices).await);
+        assert!(will_refresh(&feed_url, &feed, &notices).await);
+        assert!(will_refresh(&favorites_url, &favorites, &notices).await);
+        assert!(will_refresh(&home_url, &home, &notices).await);
+        assert!(!will_refresh(&req.url, &tables, &notices).await);
     }
     let add="INSERT INTO article_favorites(user_id,article_id) SELECT author_id,id FROM articles WHERE slug=$1";
-    for key in [&other, &slug] {
-        let notices = change(&mut db,&mut listener,add, &[Some(key.to_string())]).await;
-        assert_eq!(relevant(&keys, &notices), key == &slug);
+    for target in [&other, &slug] {
+        let notices = change(&mut db,&mut listener,add, &[Some(target.to_string())]).await;
+        assert_eq!(will_refresh(&req.url, &tables, &notices).await, target == &slug);
     }
     let notices=change(&mut db,&mut listener,"INSERT INTO article_comments(article_id,author_id,body) SELECT id,author_id,'private' FROM articles WHERE slug=$1",&[Some(other.clone())]).await;
-    assert!(!relevant(&keys, &notices));
+    assert!(!will_refresh(&req.url, &tables, &notices).await);
     let notices=change(&mut db,&mut listener,"UPDATE article_comments SET article_id=(SELECT id FROM articles WHERE slug=$1) WHERE article_id=(SELECT id FROM articles WHERE slug=$2)",&[Some(slug.clone()),Some(other.clone())]).await;
-    assert!(relevant(&keys, &notices));
-    let notices = change(&mut db,&mut listener,update, &[Some("x".repeat(9000)), Some(other.clone())]).await;
-    assert_eq!(notices[0], "articles");
-    assert!(relevant(&keys, &notices));
-    drop(change);
+    assert!(will_refresh(&req.url, &tables, &notices).await);
+
+    // An expired/pruned change_notifications entry falls back to full refresh.
+    let expired = change(&mut db,&mut listener,update, &[Some("expired".to_string()), Some(other.clone())]).await;
+    db.query("DELETE FROM rwf_runtime.change_notifications", &[]).await.unwrap();
+    if let Triggered::Ids(ids) = collect_changes(&tables, &expired) {
+        assert!(matches!(load_batch(&ids).await, crate::rwf::RefreshBatch::Full));
+    } else {
+        panic!("expected change ids");
+    }
+    assert!(will_refresh(&req.url, &tables, &expired).await);
+
+    // An oversized (> 64 KiB) row payload falls back to full refresh.
+    let huge = change(&mut db,&mut listener,update, &[Some("x".repeat(70000)), Some(other.clone())]).await;
+    if let Triggered::Ids(ids) = collect_changes(&tables, &huge) {
+        assert!(matches!(load_batch(&ids).await, crate::rwf::RefreshBatch::Full));
+    } else {
+        panic!("expected change ids");
+    }
+    assert!(will_refresh(&req.url, &tables, &huge).await);
+
     let token = crypto::token(32);
     db.query("INSERT INTO rwf_sessions(token,csrf,user_id,expires_at) SELECT $1,'test',id,now()+interval '1 hour' FROM users WHERE email=$2",&[Some(token.clone()),Some(email.clone())]).await.unwrap();
     let mut signed = req;
@@ -154,6 +204,7 @@ pub async fn test() {
         .h
         .insert("cookie".to_string(), format!("rwf_session={token}"));
     let mut protected = dispatch("GET", &signed.url, &signed.h, "", &Map::new(), "").await;
+    assert!(protected.watches.iter().any(|t| t == "follows"));
     capture(&signed, &mut protected);
     let id = protected
         .body
@@ -171,7 +222,7 @@ pub async fn test() {
     ).await
     .unwrap();
     assert!(matches!(
-        replay(&signed.h, id, "-", Some(&["unrelated".to_string()])).await,
+        replay(&signed.h, id, "-", Some(&["unrelated\n@1".to_string()])).await,
         Err("auth")
     ));
     subscribe("-1", &mut subs).unwrap();
@@ -179,6 +230,6 @@ pub async fn test() {
     db.query("DELETE FROM users WHERE email=$1", &[Some(email)]).await
         .unwrap();
     println!(
-        "PASS native LISTEN, row selection, cookie, masked rwf3 subscription, snapshot and replay"
+        "PASS native LISTEN, change_notifications, typed should_refresh, fallbacks, cookie, masked rwf3 subscription and replay"
     );
 }

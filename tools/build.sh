@@ -70,7 +70,6 @@ else
 fi
 if [[ $mode == generate ]]; then
     mkdir "$dest"
-    if [[ -f $pkg/refresh.sql ]]; then cp "$pkg/refresh.sql" "$dest/"; fi
     cp -R "$pkg/coil_dep" "$pkg/rwf_host" "$dest/"
     cp "$pkg"/{BUILD.bazel,sources.json,openapi.json} "$dest/"
     (cd "$pkg" && find . \( -name "*.rt" -o -name "*.antt" \) -type f -print0 | tar -cf - --null -T -) | tar -xf - -C "$dest"
