@@ -11,6 +11,8 @@ jobs:
           persist-credentials: false
       - name: Check launcher and project discovery
         run: bash tests/cli.sh
+      - name: Check shared layouts in Chromium
+        run: bash tests/layouts.sh
       - name: Test migrations and fixtures on a private socket
         run: bash tests/db.sh
       - name: Test the formatter
@@ -19,6 +21,8 @@ jobs:
         run: |
           bash tests/formatting.sh
           ./rwf fmt --check examples/journal starter
+      - name: Check HTML selection and HTMX swaps in Chrome
+        run: bash tests/htmx_browser.sh
       - name: Verify guide links before merging
         if: github.event_name == 'pull_request'
         run: |
@@ -38,13 +42,16 @@ jobs:
           bash tests/openapi.sh --prepare "$tmp"
           bash tools/stage.sh app "$tmp/views" "$PWD/starter" "$PWD/starter"
           bash tests/views.sh --prepare "$tmp/views"
+          bash tools/stage.sh app "$tmp/htmx" "$PWD/starter" "$PWD/starter"
+          bash tests/htmx.sh --prepare "$tmp/htmx"
           docker run --rm --network none --platform linux/amd64 --entrypoint /bin/bash \
             --user "$(id -u):$(id -g)" -v "$PWD:/repo:ro" -v "$tmp:/work" -w /opt/rattle/rattle \
             ghcr.io/ngomes82/rattle-toolchain@sha256:501c5389f850cc1356c63205587d2d76e04bedc8c134a5a1dbdc0458b72d5972 \
             -ec 'sha256sum -c ../binaries.sha256
                  export RATTLE_ROOT=$PWD
                  bash /repo/tests/openapi.sh --run /work
-                 bash /repo/tests/views.sh --run /work/views /work/gen/generator'
+                 bash /repo/tests/views.sh --run /work/views /work/gen/generator
+                 bash /repo/tests/htmx.sh --run /work/htmx /work/gen/generator'
   journal-policies:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -52,11 +59,24 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Verify the three Journal policies and reject three false specifications
+      - name: Verify Journal policies and the generated pagination bounds
         run: |
+          tmp=$(mktemp -d)
+          db=$(docker run --rm -d -e POSTGRES_HOST_AUTH_METHOD=trust postgres:17-alpine -c listen_addresses=127.0.0.1)
+          trap 'docker stop "$db" >/dev/null; rm -r "$tmp"' EXIT
+          bash tests/pagination.sh --prepare "$tmp"
+          chmod 755 "$tmp"
+          until docker exec "$db" pg_isready -h 127.0.0.1 -U postgres; do sleep 1; done
+          docker exec -i "$db" psql -X -v ON_ERROR_STOP=1 -U postgres <examples/journal/Migrations/000_journal_schema.sql
+          docker exec -i "$db" psql -X -v ON_ERROR_STOP=1 -U postgres <examples/journal/Migrations/001_identities.sql
           docker run --rm --platform linux/amd64 --entrypoint /bin/bash \
+            --network "container:$db" -e PGUSER=postgres -v "$tmp:/inputs:ro" \
             -v "$PWD:/repo:ro" -w /opt/rattle/rattle \
             ghcr.io/ngomes82/rattle-toolchain@sha256:501c5389f850cc1356c63205587d2d76e04bedc8c134a5a1dbdc0458b72d5972 \
             -ec 'sha256sum -c ../binaries.sha256
+                 if [[ ! -f /usr/include/curl/curl.h || ! -f /usr/include/openssl/evp.h ]]; then
+                   apt-get update && apt-get install -y --no-install-recommends libcurl4-openssl-dev libssl-dev
+                 fi
                  export RATTLE_ROOT=$PWD
-                 bash /repo/tests/policies.sh --jobs=3'
+                 bash /repo/tests/policies.sh --jobs=3
+                 bash /repo/tests/pagination.sh /inputs --jobs=3'

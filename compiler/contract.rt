@@ -94,6 +94,7 @@ impl Value {
         }
         out
     }
+    #[total]
     pub fn items(&self) -> &[Value] {
         match self {
             Value::List(xs) => xs.as_slice(),
@@ -552,8 +553,15 @@ impl Contract {
             for item in spec.at(keyword).items() { cases.push(self.expand(item,path,nodes)); }
             spec.put(keyword,Value::List(cases));
         }
-        for feature in ["allOf","if","then","else","patternProperties","multipleOf"] {
+        for feature in ["allOf","if","then","else","patternProperties"] {
             assert!(!spec.has(feature), "unsupported schema keyword {feature} in {}",v.encode());
+        }
+        if let Some(step) = spec.get("multipleOf") {
+            let valid = match step {
+                Value::Number(raw) => json::decimal_canonical(raw).map(|(sign, _, _)| sign > 0).unwrap_or(false),
+                _ => false,
+            };
+            assert!(valid, "invalid multipleOf in {}", v.encode());
         }
         if spec.has("pattern") {
             assert!(pattern::compile(spec.s("pattern")).is_some(),"unsupported pattern {}",spec.s("pattern"));
@@ -595,11 +603,49 @@ impl Contract {
     fn refined(&self, key: &str, raw: &Value) -> bool {
         let s = self.resolve(raw);
         !s.has("oneOf") && !s.has("anyOf") && !s.has("allOf") &&
-            !s.yes("nullable") && matches!(s.s("type"), "integer" | "string" | "boolean")
+            !s.yes("nullable")
             && !raw.s("$ref").starts_with("./Gen/Db.openapi.yaml#")
             && !self.domains.values().any(|n| n == key)
-            && ["minimum","maximum","minLength","maxLength","enum","not","pattern","format"]
-                .iter().any(|k| raw.has(k))
+            && match s.s("type") {
+                "integer" | "string" | "boolean" | "number" =>
+                    ["minimum","maximum","exclusiveMinimum","exclusiveMaximum","multipleOf",
+                     "minLength","maxLength","enum","const","not","pattern","format"]
+                        .iter().any(|k| raw.has(k)),
+                "array" => !self.links.contains_key(key)
+                    && ["minItems","maxItems","uniqueItems"].iter().any(|k| raw.has(k)),
+                _ => false,
+            }
+    }
+    fn array_item_enforced(&self, raw_item: &Value) -> bool {
+        let meta = |k: &str| {
+            matches!(k, "description" | "title" | "example" | "examples" | "default" | "deprecated" | "readOnly" | "writeOnly")
+                || k.starts_with("x-")
+        };
+        if raw_item.has("$ref") {
+            if !raw_item.entries().iter().all(|(k, _)| k.as_str() == "$ref" || meta(k.as_str())) {
+                return false;
+            }
+            let r = raw_item.s("$ref");
+            if r.starts_with("./Gen/Db.openapi.yaml#") { return true; }
+            if let Some(part) = r.strip_prefix("#/components/schemas/") {
+                let key = pointer(part);
+                if let Some(target) = self.schemas().get(&key) {
+                    return self.domains.values().any(|n| *n == model(&key)) || self.refined(&key, target);
+                }
+            }
+            return false;
+        }
+        let ty = raw_item.s("type");
+        if !matches!(ty, "string" | "integer" | "number" | "boolean") {
+            return false;
+        }
+        raw_item.entries().iter().all(|(k, _)| {
+            k.as_str() == "type" || meta(k.as_str()) || (k.as_str() == "format" && match ty {
+                "integer" => matches!(raw_item.s("format"), "int32" | "int64" | "uint32"),
+                "string" => !matches!(raw_item.s("format"), "uuid" | "ipv4" | "email" | "date" | "time" | "date-time"),
+                _ => false,
+            })
+        })
     }
     pub fn ty(&self, raw: &Value) -> String {
         let v = self.normalized_type(raw);
@@ -718,7 +764,13 @@ impl Contract {
         if spec.yes("nullable") { format!("Nullable<{ty}>") } else { ty }
     }
     pub fn models(&self, out: &mut String) {
-        out.push_str("pub fn schema_ref(key:&str)->Option<&'static str>{match key{\n");
+        out.push_str("ghost { from Rattle.core.specs.Text.Utf8 use AreScalars, encode_all };\n");
+        out.push_str("ghost { from Rattle.core.specs.Text.Str use IsAscii };\n");
+        out.push_str("ghost { from RattleIntegers.Integer use ◌%ℤ◌ };\n");
+        out.push_str("ghost { from Rattle.rwf_rules.specs use IsDateShape, IsEmailShape, IsUuid, matches_class };\n");
+        out.push_str("ghost { from native.List use drop, get_elem?, length, take };\n");
+        out.push_str("ghost { from std.Option use some };\n");
+        out.push_str("#[total] pub fn schema_ref(key:&str)->Option<&'static str>{match key{\n");
         if !self.links.is_empty() {
             for (key,_) in self.schemas().entries() {
                 let name=model(key);
@@ -754,23 +806,30 @@ impl Contract {
                     }
                 }
             }
-            out.push_str(&format!("domain!({domain},{},{:?});\n",base(column),spec.encode()));
+            emit_domain(out, domain, base(column), &spec);
         }
         for (key, raw) in self.schemas().entries() {
             let name = model(key);
             let schema = self.schema(raw);
             if self.refined(key, raw) {
-                out.push_str(&format!("domain!({name},{},{:?});\n",base(&schema),schema.encode()));
-                if let Some(target) = self.domains.get(schema.s("origin")) {
-                    out.push_str(&format!("impl Bind<{target}> for {name} {{}} impl Bind<{target}> for Option<{name}> {{}}\n"));
-                }
-                if let Some(Value::List(items)) = schema.get("enum") {
-                    for item in items {
-                        if let Ok(value) = item.text() {
-                            let method = model(value);
-                            out.push_str(&format!("impl {name} {{ pub fn {method}() -> Self {{ Self(String::from({value:?})) }} }}\n"));
-                        }
+                if schema.s("type") == "array" {
+                    let resolved = self.resolve(raw);
+                    let raw_items = resolved.at("items");
+                    let item = self.emit(raw_items, &format!("{name}Item"), out, true);
+                    let item_enforced = self.array_item_enforced(raw_items);
+                    emit_array_domain(out, &name, &item, &schema, item_enforced);
+                } else if (schema.has("enum") || schema.has("const"))
+                    && !schema.has("origin")
+                    && not_is_enum_only(&schema)
+                    && matches!(base(&schema), "String" | "i32" | "i64" | "u32" | "bool")
+                {
+                    emit_enum_domain(out, &name, base(&schema), &schema);
+                } else {
+                    emit_domain(out, &name, base(&schema), &schema);
+                    if let Some(target) = self.domains.get(schema.s("origin")) {
+                        out.push_str(&format!("impl Bind<{target}> for {name} {{}} impl Bind<{target}> for Option<{name}> {{}}\n"));
                     }
+                    emit_validated_enum_constructors(out, &name, base(&schema), &schema);
                 }
             } else if !self.domains.values().any(|n| *n == name) {
                 let local=if schema.yes("nullable") && (schema.s("type")=="object" || schema.has("anyOf") || schema.has("oneOf")) {
@@ -814,6 +873,1018 @@ impl Contract {
             _ => v.copy(),
         }
     }
+}
+
+fn format_ok_compile(kind: &str, s: &str) -> bool {
+    match kind {
+        "uuid" => rwf_rules::is_uuid(s),
+        "ipv4" => rwf_rules::is_ipv4(s),
+        "email" => rwf_rules::is_email(s),
+        "date" => rwf_rules::is_date(s),
+        "time" => rwf_rules::is_time(s),
+        "date-time" => rwf_rules::is_date_time(s),
+        _ => true,
+    }
+}
+
+fn value_same(a: &Value, b: &Value) -> bool {
+    if let (Value::Number(x), Value::Number(y)) = (a, b) {
+        return json::decimal_compare(x, y) == Ok(0);
+    }
+    a.encode() == b.encode()
+}
+
+fn not_excludes(schema: &Value, candidate: &Value) -> bool {
+    if let Some(Value::List(items)) = schema.get("not").and_then(|n| n.get("enum")) {
+        return items.iter().any(|item| value_same(item, candidate));
+    }
+    false
+}
+
+fn not_is_enum_only(schema: &Value) -> bool {
+    let Some(not_spec) = schema.get("not") else { return true; };
+    not_spec.has("enum")
+        && not_spec.entries().iter().all(|(k, _)| matches!(k.as_str(), "enum" | "type" | "description"))
+}
+
+fn gcd_i64(mut a: i64, mut b: i64) -> i64 {
+    while b != 0 {
+        let t = a % b;
+        a = b;
+        b = t;
+    }
+    a.abs()
+}
+
+// Compute the exact integer divisibility modulus implied by `multipleOf` on an integer schema.
+// For `type: integer, multipleOf: k / 10^s`, n is a multiple iff `(k / gcd(k, 10^s)) | n`.
+fn integer_multiple_of(schema: &Value) -> Option<i64> {
+    let Value::Number(step) = schema.get("multipleOf")? else { return None; };
+    let (scale, k) = json::decimal_step_scale(step)?;
+    let mut ten: i64 = 1;
+    for _ in 0..scale { ten = ten.checked_mul(10)?; }
+    let g = gcd_i64(k, ten);
+    Some(k / g)
+}
+
+// Parse an integer or fractional decimal bound into its exact integer limit.
+// For lower=true: minimum d => ceil(d); exclusiveMinimum d => floor(d) + 1.
+// For lower=false: maximum d => floor(d); exclusiveMaximum d => ceil(d) - 1.
+fn exact_decimal_int_limit(raw: &Value, lower: bool, strict: bool) -> Option<i64> {
+    let Value::Number(text) = raw else { return None; };
+    let (floor, exact) = json::decimal_floor_exact(text)?;
+    if lower {
+        if exact {
+            if strict { floor.checked_add(1) } else { Some(floor) }
+        } else {
+            // ceil(d) = floor + 1 whether strict or inclusive!
+            floor.checked_add(1)
+        }
+    } else {
+        if exact {
+            if strict { floor.checked_sub(1) } else { Some(floor) }
+        } else {
+            // floor(d) = floor whether strict or inclusive!
+            Some(floor)
+        }
+    }
+}
+
+// A schema fragment never becomes proof syntax. Emit only parsed integers.
+// Numeric exclusive bounds are OpenAPI 3.1. Boolean flags belong to 3.0.
+fn integer_bound(schema: &Value, lower: bool) -> Option<i64> {
+    let (key, exclusive) = if lower { ("minimum","exclusiveMinimum") }
+        else { ("maximum","exclusiveMaximum") };
+    let bool_strict = schema.yes(exclusive);
+    let from_inc = schema.get(key).and_then(|v| exact_decimal_int_limit(v, lower, bool_strict));
+    let from_exc = match schema.get(exclusive) {
+        Some(v @ Value::Number(_)) => exact_decimal_int_limit(v, lower, true),
+        _ => None,
+    };
+    match (from_inc, from_exc) {
+        (Some(a), Some(b)) => Some(if lower { a.max(b) } else { a.min(b) }),
+        (Some(a), None) => Some(a),
+        (None, Some(b)) => Some(b),
+        (None, None) => None,
+    }
+}
+
+fn antt_int(ty: &str, n: i64) -> String {
+    if ty == "u32" {
+        n.to_string()
+    } else if n < 0 {
+        format!("(pos 0 -ℤ pos {})", n.unsigned_abs())
+    } else {
+        format!("pos {n}")
+    }
+}
+
+fn antt_bytes(bytes: &[u8]) -> String {
+    if bytes.is_empty() {
+        "[]".to_string()
+    } else {
+        let parts: Vec<String> = bytes.iter().map(|b| b.to_string()).collect();
+        format!("[ {} ]", parts.join(", "))
+    }
+}
+
+fn antt_ranges(ranges: &[(u8, u8)]) -> String {
+    if ranges.is_empty() {
+        "[]".to_string()
+    } else {
+        let parts: Vec<String> = ranges.iter().map(|(a, b)| format!("({a}, {b})")).collect();
+        format!("[ {} ]", parts.join(", "))
+    }
+}
+
+fn rust_bytes(bytes: &[u8]) -> String {
+    let parts: Vec<String> = bytes.iter().map(|b| format!("{b}u8")).collect();
+    format!("&[{}]", parts.join(", "))
+}
+
+fn rust_ranges(ranges: &[(u8, u8)]) -> String {
+    let parts: Vec<String> = ranges.iter().map(|(a, b)| format!("({a}u8, {b}u8)")).collect();
+    format!("&[{}]", parts.join(", "))
+}
+
+fn exact_int_literal(item: &Value) -> Option<i64> {
+    let Value::Number(raw) = item else { return None; };
+    match json::decimal_floor_exact(raw) {
+        Some((n, true)) => Some(n),
+        _ => None,
+    }
+}
+
+fn not_string_values(schema: &Value) -> Option<Vec<String>> {
+    let Some(not_spec) = schema.get("not") else { return Some(Vec::new()); };
+    // Only compile `not: { enum: [...] }` (optional `type: "string"`).
+    if !not_spec.entries().iter().all(|(k, _)| matches!(k.as_str(), "enum" | "type" | "description")) {
+        return None;
+    }
+    if not_spec.has("type") && not_spec.s("type") != "string" {
+        return None;
+    }
+    let Value::List(items) = not_spec.get("enum")? else { return None; };
+    let mut out = Vec::new();
+    for item in items {
+        if let Ok(s) = item.text() {
+            if !out.iter().any(|x| x == s) { out.push(s.to_string()); }
+        }
+    }
+    Some(out)
+}
+
+fn not_int_values(schema: &Value, ty: &str) -> Option<Vec<i64>> {
+    let Some(not_spec) = schema.get("not") else { return Some(Vec::new()); };
+    if !not_spec.entries().iter().all(|(k, _)| matches!(k.as_str(), "enum" | "type" | "description")) {
+        return None;
+    }
+    if not_spec.has("type") && !matches!(not_spec.s("type"), "integer" | "number") {
+        return None;
+    }
+    let Value::List(items) = not_spec.get("enum")? else { return None; };
+    let mut out = Vec::new();
+    for item in items {
+        let Value::Number(raw) = item else { continue; };
+        if json::decimal_canonical(raw).is_err() { return None; }
+        let Some((n, true)) = json::decimal_floor_exact(raw) else { continue; };
+        if (ty == "i32" && i32::try_from(n).is_err()) || (ty == "u32" && u32::try_from(n).is_err()) {
+            continue;
+        }
+        if !out.contains(&n) { out.push(n); }
+    }
+    Some(out)
+}
+
+// Keep the full schema validator whenever a rule is not compiled here.
+// Whitelist metadata so a new validation keyword cannot be silently dropped.
+fn domain_validation(schema: &Value, direct: bool) -> String {
+    if direct && schema.entries().iter().all(|(k,_)| matches!(k.as_str(),
+        "type" | "description" | "origin" | "title" | "readOnly" | "writeOnly" | "example" | "examples" | "default" | "deprecated"
+    ) || k.starts_with("x-") || match schema.s("type") {
+        "integer" => matches!(k.as_str(), "minimum" | "maximum" | "format" | "exclusiveMinimum" | "exclusiveMaximum" | "multipleOf" | "not"),
+        "string" => matches!(k.as_str(), "minLength" | "maxLength" | "format" | "pattern" | "not"),
+        "number" => matches!(k.as_str(), "minimum" | "maximum" | "exclusiveMinimum" | "exclusiveMaximum" | "multipleOf"),
+        "boolean" => matches!(k.as_str(), "const" | "enum" | "not"),
+        "array" => matches!(k.as_str(), "items" | "minItems" | "maxItems"),
+        _ => false,
+    }) { "direct".to_string() } else { format!("{:?}",schema.encode()) }
+}
+
+fn validate_string_literal(s: &str, schema: &Value) -> bool {
+    if s.contains('\0') { return false; }
+    let val = Value::Text(s.to_string());
+    if let Some(c) = schema.get("const") {
+        if !value_same(&val, c) { return false; }
+    }
+    if not_excludes(schema, &val) { return false; }
+    let len = s.chars().count() as i64;
+    if let Some(min) = schema.get("minLength").and_then(|v| v.integer().ok()) {
+        if len < min { return false; }
+    }
+    if let Some(max) = schema.get("maxLength").and_then(|v| v.integer().ok()) {
+        if len > max { return false; }
+    }
+    if !format_ok_compile(schema.s("format"), s) { return false; }
+    if let Some(pat) = schema.get("pattern").and_then(|v| v.text().ok()) {
+        let Some(compiled) = pattern::compile(pat) else { return false; };
+        if !compiled.matches(s) { return false; }
+    }
+    true
+}
+
+fn validate_int_literal(n: i64, ty: &str, schema: &Value) -> bool {
+    if (ty == "i32" && i32::try_from(n).is_err()) || (ty == "u32" && u32::try_from(n).is_err()) {
+        return false;
+    }
+    let raw = n.to_string();
+    let val = Value::Number(raw.clone());
+    if let Some(c) = schema.get("const") {
+        if !value_same(&val, c) { return false; }
+    }
+    if not_excludes(schema, &val) { return false; }
+    for (key, exclusive, fail) in [("minimum", "exclusiveMinimum", -1), ("maximum", "exclusiveMaximum", 1)] {
+        if let Some(Value::Number(limit)) = schema.get(key) {
+            let Ok(order) = json::decimal_compare(&raw, limit) else { return false; };
+            if order == fail || (order == 0 && schema.yes(exclusive)) { return false; }
+        }
+        if let Some(Value::Number(limit)) = schema.get(exclusive) {
+            let Ok(order) = json::decimal_compare(&raw, limit) else { return false; };
+            if order != -fail { return false; }
+        }
+    }
+    if let Some(Value::Number(step)) = schema.get("multipleOf") {
+        if json::decimal_multiple_of(&raw, step) != Ok(true) { return false; }
+    }
+    true
+}
+
+fn validate_bool_literal(b: bool, schema: &Value) -> bool {
+    let val = Value::Bool(b);
+    if let Some(c) = schema.get("const") {
+        if !value_same(&val, c) { return false; }
+    }
+    !not_excludes(schema, &val)
+}
+
+fn enum_variant_name(raw: &str, used: &mut Vec<String>) -> String {
+    let mut base_name = String::new();
+    let mut cap = true;
+    for b in raw.bytes() {
+        if b.is_ascii_alphanumeric() {
+            if cap {
+                base_name.push((b as char).to_ascii_uppercase());
+                cap = false;
+            } else {
+                base_name.push(b as char);
+            }
+        } else {
+            cap = true;
+        }
+    }
+    if base_name.is_empty()
+        || !base_name.as_bytes()[0].is_ascii_alphabetic()
+        || base_name == "Self"
+    {
+        let mut hex = String::from("V_");
+        for b in raw.bytes() { hex.push_str(&format!("{b:02x}")); }
+        base_name = if raw.is_empty() { "Empty".to_string() } else { hex };
+    }
+    let mut candidate = base_name.clone();
+    let mut suffix = 2usize;
+    while used.contains(&candidate) {
+        candidate = format!("{base_name}_{suffix}");
+        suffix += 1;
+    }
+    used.push(candidate.clone());
+    candidate
+}
+
+fn is_reserved_method(m: &str) -> bool {
+    matches!(m,
+        "new" | "as_str" | "value" | "into_inner" | "clone" | "encode" | "decode" |
+        "column" | "parameter" | "deref" | "fmt" | "from_validated" |
+        "as" | "async" | "await" | "break" | "const" | "continue" | "crate" | "dyn" |
+        "else" | "enum" | "extern" | "false" | "fn" | "for" | "if" | "impl" | "in" |
+        "let" | "loop" | "match" | "mod" | "move" | "mut" | "pub" | "ref" | "return" |
+        "self" | "Self" | "static" | "struct" | "super" | "trait" | "true" | "type" |
+        "unsafe" | "use" | "where" | "while"
+    )
+}
+
+// Emit a closed Rattle enum for `enum` / `const` scalar schemas.
+// Every variant is validated against ALL schema rules at generation time.
+fn emit_enum_domain(out: &mut String, name: &str, ty: &str, schema: &Value) {
+    let candidates: Vec<&Value> = if let Some(Value::List(items)) = schema.get("enum") {
+        items.iter().collect()
+    } else if let Some(c) = schema.get("const") {
+        vec![c]
+    } else {
+        Vec::new()
+    };
+    let mut used_variants = Vec::new();
+    let mut used_methods = Vec::new();
+    if ty == "String" {
+        let mut entries: Vec<(String, String)> = Vec::new();
+        for item in candidates {
+            let Ok(s) = item.text() else { continue; };
+            if !validate_string_literal(s, schema) { continue; }
+            if entries.iter().any(|(_, v)| v == s) { continue; }
+            let variant = enum_variant_name(s, &mut used_variants);
+            entries.push((variant, s.to_string()));
+        }
+        if entries.is_empty() {
+            out.push_str(&format!("pub enum {name} {{}}
+impl Copy for {name} {{}}
+impl Clone for {name} {{ #[total] fn clone(&self) -> Self {{ match *self {{}} }} }}
+impl PartialEq for {name} {{ #[total] fn eq(&self, _other: &Self) -> bool {{ match *self {{}} }} }}
+impl Eq for {name} {{}}
+impl {name} {{
+    #[total] pub fn new(_value: String) -> crate::json::Parse<Self> {{ Err(crate::json::INVALID) }}
+    #[total] pub fn as_str(&self) -> &'static str {{ match *self {{}} }}
+    #[total] pub fn into_inner(self) -> String {{ match self {{}} }}
+}}
+impl std::fmt::Display for {name} {{ fn fmt(&self, _f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {{ match *self {{}} }} }}
+impl std::fmt::Debug for {name} {{ fn fmt(&self, _f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {{ match *self {{}} }} }}
+impl crate::rwf::Encode for {name} {{ fn encode(&self) -> String {{ match *self {{}} }} }}
+impl crate::json::Decode for {name} {{ fn decode(_value: &crate::json::Value) -> crate::json::Parse<Self> {{ Err(crate::json::INVALID) }} }}
+impl crate::rows::Column for {name} {{ fn column(_raw: Option<String>) -> crate::rwf::Task<Self> {{ Err(crate::rwf::Failure::Database) }} }}
+impl crate::wire::Parameter for {name} {{ fn parameter(&self) -> Option<String> {{ match *self {{}} }} }}
+impl crate::rwf::Bind<String> for {name} {{}}
+impl crate::rwf::Bind<String> for Option<{name}> {{}}
+impl crate::rwf::Bind<Vec<String>> for Vec<{name}> {{}}
+impl std::ops::Deref for {name} {{ type Target = str; fn deref(&self) -> &str {{ match *self {{}} }} }}\n"));
+            return;
+        }
+        let variant_defs: Vec<String> = entries.iter().map(|(v, _)| v.clone()).collect();
+        let mut match_new = String::new();
+        let mut match_str = String::new();
+        let mut helpers = String::new();
+        for (v, s) in &entries {
+            match_new.push_str(&format!("            {s:?} => Ok(Self::{v}),\n"));
+            match_str.push_str(&format!("            Self::{v} => {s:?},\n"));
+            let m = model(s);
+            if m != *v && !is_reserved_method(&m) && !used_methods.contains(&m) {
+                used_methods.push(m.clone());
+                helpers.push_str(&format!("    #[total] pub fn {m}() -> Self {{ Self::{v} }}\n"));
+            }
+        }
+        let mut len_checks = String::new();
+        if let Some(min) = schema.get("minLength").and_then(|v| v.integer().ok()) {
+            len_checks.push_str(&format!("        if value.as_str().chars().count() < {min} {{ return Err(\"too_short\"); }}\n"));
+        }
+        if let Some(max) = schema.get("maxLength").and_then(|v| v.integer().ok()) {
+            len_checks.push_str(&format!("        if value.as_str().chars().count() > {max} {{ return Err(\"too_long\"); }}\n"));
+        }
+        let min_bytes = entries.iter().map(|(_, s)| s.len()).min().unwrap_or(0);
+        let max_bytes = entries.iter().map(|(_, s)| s.len()).max().unwrap_or(0);
+        let mut str_ensures = String::new();
+        if min_bytes > 0 {
+            str_ensures.push_str(&format!("        ensures min_bytes {{ {min_bytes} ≤ length result.now }}\n"));
+        }
+        str_ensures.push_str(&format!("        ensures max_bytes {{ length result.now ≤ {max_bytes} }}\n"));
+        out.push_str(&format!("#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum {name} {{ {} }}
+impl {name} {{
+{helpers}    #[total]
+    pub fn new(value: String) -> crate::json::Parse<Self> {{
+        if value.as_str().contains('\\0') {{ return Err(crate::json::INVALID); }}
+{len_checks}        match value.as_str() {{
+{match_new}            _ => Err(crate::json::INVALID),
+        }}
+    }}
+    #[total]
+    pub fn as_str(&self) -> &'static str
+{str_ensures}    {{
+        match self {{
+{match_str}        }}
+    }}
+    #[total]
+    pub fn into_inner(self) -> String {{ String::from(self.as_str()) }}
+}}
+impl std::fmt::Display for {name} {{ fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {{ f.write_str(self.as_str()) }} }}
+impl crate::rwf::Encode for {name} {{ fn encode(&self) -> String {{ crate::encoding::quote(self.as_str()) }} }}
+impl crate::json::Decode for {name} {{
+    fn decode(value: &crate::json::Value) -> crate::json::Parse<Self> {{
+        Self::new(<String as crate::json::Decode>::decode(value)?)
+    }}
+}}
+impl crate::rows::Column for {name} {{
+    fn column(raw: Option<String>) -> crate::rwf::Task<Self> {{
+        Self::new(<String as crate::rows::Column>::column(raw)?).map_err(|_| crate::rwf::Failure::Database)
+    }}
+}}
+impl crate::wire::Parameter for {name} {{ fn parameter(&self) -> Option<String> {{ Some(String::from(self.as_str())) }} }}
+impl crate::rwf::Bind<String> for {name} {{}}
+impl crate::rwf::Bind<String> for Option<{name}> {{}}
+impl crate::rwf::Bind<Vec<String>> for Vec<{name}> {{}}
+impl std::ops::Deref for {name} {{ type Target = str; fn deref(&self) -> &str {{ self.as_str() }} }}\n",
+            variant_defs.join(", ")));
+    } else if matches!(ty, "i32" | "i64" | "u32") {
+        let mut entries: Vec<(String, i64)> = Vec::new();
+        for item in candidates {
+            let Some(n) = exact_int_literal(item) else { continue; };
+            if !validate_int_literal(n, ty, schema) { continue; }
+            if entries.iter().any(|(_, v)| *v == n) { continue; }
+            let raw_name = if n < 0 { format!("Neg{}", n.unsigned_abs()) } else { format!("V{n}") };
+            let variant = enum_variant_name(&raw_name, &mut used_variants);
+            entries.push((variant, n));
+        }
+        if entries.is_empty() {
+            out.push_str(&format!("pub enum {name} {{}}
+impl Copy for {name} {{}}
+impl Clone for {name} {{ #[total] fn clone(&self) -> Self {{ match *self {{}} }} }}
+impl PartialEq for {name} {{ #[total] fn eq(&self, _other: &Self) -> bool {{ match *self {{}} }} }}
+impl Eq for {name} {{}}
+impl {name} {{
+    #[total] pub fn new(_value: {ty}) -> crate::json::Parse<Self> {{ Err(crate::json::INVALID) }}
+    #[total] pub fn value(&self) -> {ty} {{ match *self {{}} }}
+    #[total] pub fn into_inner(self) -> {ty} {{ match self {{}} }}
+}}
+impl std::fmt::Display for {name} {{ fn fmt(&self, _f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {{ match *self {{}} }} }}
+impl std::fmt::Debug for {name} {{ fn fmt(&self, _f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {{ match *self {{}} }} }}
+impl crate::rwf::Encode for {name} {{ fn encode(&self) -> String {{ match *self {{}} }} }}
+impl crate::json::Decode for {name} {{ fn decode(_value: &crate::json::Value) -> crate::json::Parse<Self> {{ Err(crate::json::INVALID) }} }}
+impl crate::rows::Column for {name} {{ fn column(_raw: Option<String>) -> crate::rwf::Task<Self> {{ Err(crate::rwf::Failure::Database) }} }}
+impl crate::wire::Parameter for {name} {{ fn parameter(&self) -> Option<String> {{ match *self {{}} }} }}
+impl crate::rwf::Bind<{ty}> for {name} {{}}
+impl crate::rwf::Bind<{ty}> for Option<{name}> {{}}
+impl crate::rwf::Bind<Vec<{ty}>> for Vec<{name}> {{}}\n"));
+            return;
+        }
+        let variant_defs: Vec<String> = entries.iter().map(|(v, _)| v.clone()).collect();
+        let mut match_new = String::new();
+        let mut match_val = String::new();
+        for (v, n) in &entries {
+            match_new.push_str(&format!("            {n} => Ok(Self::{v}),\n"));
+            match_val.push_str(&format!("            Self::{v} => {n},\n"));
+        }
+        let min_v = entries.iter().map(|(_, n)| *n).min().unwrap();
+        let max_v = entries.iter().map(|(_, n)| *n).max().unwrap();
+        let op = if ty == "u32" { "≤" } else { "≤ℤ" };
+        let mut clauses = format!(
+            "        ensures minimum {{ {} {op} result }}\n        ensures maximum {{ result {op} {} }}\n",
+            antt_int(ty, min_v), antt_int(ty, max_v)
+        );
+        if let Some(step) = integer_multiple_of(schema) {
+            if step > 1 {
+                if ty == "u32" {
+                    clauses.push_str(&format!("        ensures multipleOf {{ result % {step} ≡ 0 }}\n"));
+                } else {
+                    clauses.push_str(&format!("        ensures multipleOf {{ result %ℤ pos {step} ≡ pos 0 }}\n"));
+                }
+            }
+        }
+        if let Some(excluded) = not_int_values(schema, ty) {
+            for (idx, bad) in excluded.iter().enumerate() {
+                clauses.push_str(&format!("        ensures not_{idx} {{ result ≢ {} }}\n", antt_int(ty, *bad)));
+            }
+        }
+        out.push_str(&format!("#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum {name} {{ {} }}
+impl {name} {{
+    #[total]
+    pub fn new(value: {ty}) -> crate::json::Parse<Self> {{
+        match value {{
+{match_new}            _ => Err(crate::json::INVALID),
+        }}
+    }}
+    #[total]
+    pub fn value(&self) -> {ty}
+{clauses}    {{
+        match self {{
+{match_val}        }}
+    }}
+    #[total]
+    pub fn into_inner(self) -> {ty}
+{clauses}    {{ self.value() }}
+}}
+impl std::fmt::Display for {name} {{ fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {{ write!(f, \"{{}}\", self.value()) }} }}
+impl crate::rwf::Encode for {name} {{ fn encode(&self) -> String {{ self.value().encode() }} }}
+impl crate::json::Decode for {name} {{
+    fn decode(value: &crate::json::Value) -> crate::json::Parse<Self> {{
+        Self::new(<{ty} as crate::json::Decode>::decode(value)?)
+    }}
+}}
+impl crate::rows::Column for {name} {{
+    fn column(raw: Option<String>) -> crate::rwf::Task<Self> {{
+        Self::new(<{ty} as crate::rows::Column>::column(raw)?).map_err(|_| crate::rwf::Failure::Database)
+    }}
+}}
+impl crate::wire::Parameter for {name} {{ fn parameter(&self) -> Option<String> {{ Some(self.value().to_string()) }} }}
+impl crate::rwf::Bind<{ty}> for {name} {{}}
+impl crate::rwf::Bind<{ty}> for Option<{name}> {{}}
+impl crate::rwf::Bind<Vec<{ty}>> for Vec<{name}> {{}}\n",
+            variant_defs.join(", ")));
+    } else if ty == "bool" {
+        let mut entries: Vec<(String, bool)> = Vec::new();
+        for item in candidates {
+            let Value::Bool(b) = item else { continue; };
+            if !validate_bool_literal(*b, schema) { continue; }
+            if entries.iter().any(|(_, v)| *v == *b) { continue; }
+            entries.push((if *b { "True".to_string() } else { "False".to_string() }, *b));
+        }
+        if entries.is_empty() {
+            out.push_str(&format!("pub enum {name} {{}}
+impl Copy for {name} {{}}
+impl Clone for {name} {{ #[total] fn clone(&self) -> Self {{ match *self {{}} }} }}
+impl PartialEq for {name} {{ #[total] fn eq(&self, _other: &Self) -> bool {{ match *self {{}} }} }}
+impl Eq for {name} {{}}
+impl {name} {{
+    #[total] pub fn new(_value: bool) -> crate::json::Parse<Self> {{ Err(crate::json::INVALID) }}
+    #[total] pub fn value(&self) -> bool {{ match *self {{}} }}
+    #[total] pub fn into_inner(self) -> bool {{ match self {{}} }}
+}}
+impl std::fmt::Display for {name} {{ fn fmt(&self, _f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {{ match *self {{}} }} }}
+impl std::fmt::Debug for {name} {{ fn fmt(&self, _f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {{ match *self {{}} }} }}
+impl crate::rwf::Encode for {name} {{ fn encode(&self) -> String {{ match *self {{}} }} }}
+impl crate::json::Decode for {name} {{ fn decode(_value: &crate::json::Value) -> crate::json::Parse<Self> {{ Err(crate::json::INVALID) }} }}
+impl crate::rows::Column for {name} {{ fn column(_raw: Option<String>) -> crate::rwf::Task<Self> {{ Err(crate::rwf::Failure::Database) }} }}
+impl crate::wire::Parameter for {name} {{ fn parameter(&self) -> Option<String> {{ match *self {{}} }} }}
+impl crate::rwf::Bind<bool> for {name} {{}}
+impl crate::rwf::Bind<bool> for Option<{name}> {{}}
+impl crate::rwf::Bind<Vec<bool>> for Vec<{name}> {{}}\n"));
+            return;
+        }
+        let variant_defs: Vec<String> = entries.iter().map(|(v, _)| v.clone()).collect();
+        let mut match_new = String::new();
+        let mut match_val = String::new();
+        for (v, b) in &entries {
+            match_new.push_str(&format!("            {b} => Ok(Self::{v}),\n"));
+            match_val.push_str(&format!("            Self::{v} => {b},\n"));
+        }
+        let clauses = if entries.len() == 1 {
+            format!("        ensures exact {{ result ≡ {} }}\n", entries[0].1)
+        } else {
+            String::new()
+        };
+        out.push_str(&format!("#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum {name} {{ {} }}
+impl {name} {{
+    #[total]
+    pub fn new(value: bool) -> crate::json::Parse<Self> {{
+        match value {{
+{match_new}            _ => Err(crate::json::INVALID),
+        }}
+    }}
+    #[total]
+    pub fn value(&self) -> bool
+{clauses}    {{
+        match self {{
+{match_val}        }}
+    }}
+    #[total]
+    pub fn into_inner(self) -> bool
+{clauses}    {{ self.value() }}
+}}
+impl std::fmt::Display for {name} {{ fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {{ write!(f, \"{{}}\", self.value()) }} }}
+impl crate::rwf::Encode for {name} {{ fn encode(&self) -> String {{ self.value().encode() }} }}
+impl crate::json::Decode for {name} {{
+    fn decode(value: &crate::json::Value) -> crate::json::Parse<Self> {{
+        Self::new(<bool as crate::json::Decode>::decode(value)?)
+    }}
+}}
+impl crate::rows::Column for {name} {{
+    fn column(raw: Option<String>) -> crate::rwf::Task<Self> {{
+        Self::new(<bool as crate::rows::Column>::column(raw)?).map_err(|_| crate::rwf::Failure::Database)
+    }}
+}}
+impl crate::wire::Parameter for {name} {{ fn parameter(&self) -> Option<String> {{ Some(self.value().to_string()) }} }}
+impl crate::rwf::Bind<bool> for {name} {{}}
+impl crate::rwf::Bind<bool> for Option<{name}> {{}}
+impl crate::rwf::Bind<Vec<bool>> for Vec<{name}> {{}}\n",
+            variant_defs.join(", ")));
+    }
+}
+
+// Fallback validated enum constructors for DB-origin string domains that stay structs.
+fn emit_validated_enum_constructors(out: &mut String, name: &str, ty: &str, schema: &Value) {
+    if ty != "String" { return; }
+    let Some(Value::List(items)) = schema.get("enum") else { return; };
+    let mut used = Vec::new();
+    for item in items {
+        let Ok(value) = item.text() else { continue; };
+        if !validate_string_literal(value, schema) { continue; }
+        let method = model(value);
+        if is_reserved_method(&method) || used.contains(&method) { continue; }
+        used.push(method.clone());
+        let literal = format!("String::from({value:?})");
+        out.push_str(&format!(
+            "impl {name} {{ pub fn {method}() -> Self {{ Self::new({literal}).expect(\"checked enum literal\") }} }}\n"
+        ));
+    }
+}
+
+// String's mathematical model is UTF-8 bytes. Quantify over the scalar
+// sequence that encodes those bytes, just as core::str::Chars::count does.
+fn text_domain(out: &mut String, name: &str, schema: &Value) {
+    let mut fields = String::new();
+    let mut checks = String::new();
+    let mut clauses = String::new();
+    let mut borrowed = String::new();
+    let mut direct = true;
+    let encoding = "(chars : List ℕ) → AreScalars chars →";
+    let has_length = schema.has("minLength") || schema.has("maxLength");
+    if has_length {
+        checks.push_str("        let count = value.as_str().chars().count();\n");
+    }
+    for (key, lower, error) in [("minLength",true,"too_short"),("maxLength",false,"too_long")] {
+        let Some(raw) = schema.get(key) else { continue; };
+        let n = raw.integer().expect("expected integer string length");
+        assert!(n >= 0, "{name}: negative {key}");
+        let (op, fact) = if lower { ("<", format!("{n} ≤ length chars")) }
+            else { (">", format!("length chars ≤ {n}")) };
+        fields.push_str(&format!("    ghost {key}: {{ {encoding} value ≡ encode_all chars → {fact} }},\n"));
+        checks.push_str(&format!("        if count {op} {n} {{ return Err({error:?}); }}\n"));
+        clauses.push_str(&format!("        ensures {key} {{ {encoding} result ≡ encode_all chars → {fact} }}\n"));
+        borrowed.push_str(&format!("        ensures {key} {{ {encoding} result.now ≡ encode_all chars → {fact} }}\n"));
+    }
+    // Compile `not: { enum: [...] }` directly with rwf_rules::bytes_eq
+    match not_string_values(schema) {
+        Some(excluded) => {
+            for (idx, bad) in excluded.iter().enumerate() {
+                let bytes = bad.as_bytes();
+                let r_bytes = rust_bytes(bytes);
+                let a_bytes = antt_bytes(bytes);
+                fields.push_str(&format!("    ghost not_{idx}: {{ value ≢ {a_bytes} }},\n"));
+                checks.push_str(&format!("        if rwf_rules::bytes_eq(value.as_bytes(), {r_bytes}) {{ return Err(crate::json::INVALID); }}\n"));
+                clauses.push_str(&format!("        ensures not_{idx} {{ result ≢ {a_bytes} }}\n"));
+                borrowed.push_str(&format!("        ensures not_{idx} {{ result.now ≢ {a_bytes} }}\n"));
+            }
+        }
+        None => { direct = false; }
+    }
+    // Compile known OpenAPI formats with verified rwf_rules validators + ghost invariants
+    let mut emitted_ascii = false;
+    let fmt = schema.s("format");
+    if !fmt.is_empty() {
+        let add_ascii = |emitted: &mut bool, fields: &mut String, clauses: &mut String, borrowed: &mut String| {
+            if !*emitted {
+                *emitted = true;
+                fields.push_str("    ghost is_ascii: { IsAscii value },\n");
+                clauses.push_str("        ensures is_ascii { IsAscii result }\n");
+                borrowed.push_str("        ensures is_ascii { IsAscii result.now }\n");
+            }
+        };
+        match fmt {
+            "uuid" => {
+                checks.push_str("        if !rwf_rules::is_uuid(value.as_str()) { return Err(crate::json::INVALID); }\n");
+                add_ascii(&mut emitted_ascii, &mut fields, &mut clauses, &mut borrowed);
+                fields.push_str("    ghost format_uuid: { IsUuid value },\n");
+                clauses.push_str("        ensures format_uuid { IsUuid result }\n");
+                borrowed.push_str("        ensures format_uuid { IsUuid result.now }\n");
+            }
+            "date" => {
+                checks.push_str("        if !rwf_rules::is_date(value.as_str()) { return Err(crate::json::INVALID); }\n");
+                add_ascii(&mut emitted_ascii, &mut fields, &mut clauses, &mut borrowed);
+                fields.push_str("    ghost format_date: { IsDateShape value },\n");
+                clauses.push_str("        ensures format_date { IsDateShape result }\n");
+                borrowed.push_str("        ensures format_date { IsDateShape result.now }\n");
+            }
+            "time" => {
+                checks.push_str("        if !rwf_rules::is_time(value.as_str()) { return Err(crate::json::INVALID); }\n");
+                add_ascii(&mut emitted_ascii, &mut fields, &mut clauses, &mut borrowed);
+                fields.push_str("    ghost format_time: { 9 ≤ length value },\n");
+                clauses.push_str("        ensures format_time { 9 ≤ length result }\n");
+                borrowed.push_str("        ensures format_time { 9 ≤ length result.now }\n");
+            }
+            "date-time" => {
+                checks.push_str("        if !rwf_rules::is_date_time(value.as_str()) { return Err(crate::json::INVALID); }\n");
+                add_ascii(&mut emitted_ascii, &mut fields, &mut clauses, &mut borrowed);
+                fields.push_str("    ghost format_datetime_len: { 20 ≤ length value },\n");
+                fields.push_str("    ghost format_datetime_date: { IsDateShape (take 10 value) },\n");
+                clauses.push_str("        ensures format_datetime_len { 20 ≤ length result }\n");
+                clauses.push_str("        ensures format_datetime_date { IsDateShape (take 10 result) }\n");
+                borrowed.push_str("        ensures format_datetime_len { 20 ≤ length result.now }\n");
+                borrowed.push_str("        ensures format_datetime_date { IsDateShape (take 10 result.now) }\n");
+            }
+            "ipv4" => {
+                checks.push_str("        if !rwf_rules::is_ipv4(value.as_str()) { return Err(crate::json::INVALID); }\n");
+                add_ascii(&mut emitted_ascii, &mut fields, &mut clauses, &mut borrowed);
+                fields.push_str("    ghost format_ipv4_min: { 7 ≤ length value },\n");
+                fields.push_str("    ghost format_ipv4_max: { length value ≤ 15 },\n");
+                clauses.push_str("        ensures format_ipv4_min { 7 ≤ length result }\n");
+                clauses.push_str("        ensures format_ipv4_max { length result ≤ 15 }\n");
+                borrowed.push_str("        ensures format_ipv4_min { 7 ≤ length result.now }\n");
+                borrowed.push_str("        ensures format_ipv4_max { length result.now ≤ 15 }\n");
+            }
+            "email" => {
+                checks.push_str("        if !rwf_rules::is_email(value.as_str()) { return Err(crate::json::INVALID); }\n");
+                add_ascii(&mut emitted_ascii, &mut fields, &mut clauses, &mut borrowed);
+                fields.push_str("    ghost format_email: { IsEmailShape value },\n");
+                clauses.push_str("        ensures format_email { IsEmailShape result }\n");
+                borrowed.push_str("        ensures format_email { IsEmailShape result.now }\n");
+            }
+            _ => {}
+        }
+    }
+    // Compile OpenAPI `pattern` to structural ghost invariants + static DFA
+    if let Some(pat) = schema.get("pattern").and_then(|v| v.text().ok()) {
+        let analysis = pattern::analyze(pat);
+        if let Some(cls) = analysis.anchored_class {
+            checks.push_str("        if !value.as_str().is_ascii() { return Err(crate::json::INVALID); }\n");
+            if !emitted_ascii {
+                emitted_ascii = true;
+                fields.push_str("    ghost is_ascii: { IsAscii value },\n");
+                clauses.push_str("        ensures is_ascii { IsAscii result }\n");
+                borrowed.push_str("        ensures is_ascii { IsAscii result.now }\n");
+            }
+            if cls.min_len > 0 {
+                let min_l = cls.min_len;
+                checks.push_str(&format!("        if value.as_bytes().len() < {min_l} {{ return Err(crate::json::INVALID); }}\n"));
+                fields.push_str(&format!("    ghost pattern_min: {{ {min_l} ≤ length value }},\n"));
+                clauses.push_str(&format!("        ensures pattern_min {{ {min_l} ≤ length result }}\n"));
+                borrowed.push_str(&format!("        ensures pattern_min {{ {min_l} ≤ length result.now }}\n"));
+            }
+            if let Some(max_l) = cls.max_len {
+                checks.push_str(&format!("        if value.as_bytes().len() > {max_l} {{ return Err(crate::json::INVALID); }}\n"));
+                fields.push_str(&format!("    ghost pattern_max: {{ length value ≤ {max_l} }},\n"));
+                clauses.push_str(&format!("        ensures pattern_max {{ length result ≤ {max_l} }}\n"));
+                borrowed.push_str(&format!("        ensures pattern_max {{ length result.now ≤ {max_l} }}\n"));
+            }
+            let r_ranges = rust_ranges(&cls.ranges);
+            let a_ranges = antt_ranges(&cls.ranges);
+            let neg = cls.negated;
+            checks.push_str(&format!("        if !rwf_rules::bytes_in_ranges(value.as_bytes(), {neg}, {r_ranges}) {{ return Err(crate::json::INVALID); }}\n"));
+            fields.push_str(&format!("    ghost pattern_bytes: {{ (i byte : ℕ) → i < length value → get_elem? value i ≡ some byte → matches_class {neg} {a_ranges} byte ≡ true }},\n"));
+            clauses.push_str(&format!("        ensures pattern_bytes {{ (i byte : ℕ) → i < length result → get_elem? result i ≡ some byte → matches_class {neg} {a_ranges} byte ≡ true }}\n"));
+            borrowed.push_str(&format!("        ensures pattern_bytes {{ (i byte : ℕ) → i < length result.now → get_elem? result.now i ≡ some byte → matches_class {neg} {a_ranges} byte ≡ true }}\n"));
+        } else {
+            // Emit structural prefix/suffix ghost invariants if recognized
+            if let Some(pref) = analysis.prefix {
+                let k = pref.len();
+                let r_b = rust_bytes(&pref);
+                let a_b = antt_bytes(&pref);
+                checks.push_str(&format!("        if !rwf_rules::bytes_starts_with(value.as_bytes(), {r_b}) {{ return Err(crate::json::INVALID); }}\n"));
+                fields.push_str(&format!("    ghost pattern_prefix: {{ ({k} ≤ length value) × (take {k} value ≡ {a_b}) }},\n"));
+                clauses.push_str(&format!("        ensures pattern_prefix {{ ({k} ≤ length result) × (take {k} result ≡ {a_b}) }}\n"));
+                borrowed.push_str(&format!("        ensures pattern_prefix {{ ({k} ≤ length result.now) × (take {k} result.now ≡ {a_b}) }}\n"));
+            }
+            if let Some(suf) = analysis.suffix {
+                let k = suf.len();
+                let r_b = rust_bytes(&suf);
+                let a_b = antt_bytes(&suf);
+                checks.push_str(&format!("        if !rwf_rules::bytes_ends_with(value.as_bytes(), {r_b}) {{ return Err(crate::json::INVALID); }}\n"));
+                fields.push_str(&format!("    ghost pattern_suffix: {{ ({k} ≤ length value) × (drop (length value - {k}) value ≡ {a_b}) }},\n"));
+                clauses.push_str(&format!("        ensures pattern_suffix {{ ({k} ≤ length result) × (drop (length result - {k}) result ≡ {a_b}) }}\n"));
+                borrowed.push_str(&format!("        ensures pattern_suffix {{ ({k} ≤ length result.now) × (drop (length result.now - {k}) result.now ≡ {a_b}) }}\n"));
+            }
+            // Compile to static total DFA when bounded; fall back to runtime NFA otherwise.
+            if let Some(dfa) = pattern::compile(pat).and_then(|p| p.to_dfa()) {
+                let offsets: Vec<String> = dfa.offsets.iter().map(|v| format!("{v}usize")).collect();
+                let edges: Vec<String> = dfa.edges.iter().map(|(a, b, n)| format!("({a}u32, {b}u32, {n}u16)")).collect();
+                let mid: Vec<String> = dfa.accept_mid.iter().map(|b| b.to_string()).collect();
+                let end: Vec<String> = dfa.accept_end.iter().map(|b| b.to_string()).collect();
+                checks.push_str(&format!(
+                    "        if !rwf_rules::run_dfa(value.as_str(), {}u16, {}u16, &[{}], &[{}], &[{}], &[{}], {}) {{ return Err(crate::json::INVALID); }}\n",
+                    dfa.start, dfa.dead, offsets.join(", "), edges.join(", "), mid.join(", "), end.join(", "), dfa.empty_accept
+                ));
+            } else {
+                direct = false;
+            }
+        }
+    }
+    let validator = domain_validation(schema, direct);
+    out.push_str(&format!("pub struct {name} {{
+    value: String,
+{fields}}}
+impl {name} {{
+    #[total]
+    fn from_validated(value: String) -> crate::json::Parse<Self> {{
+        if value.as_str().contains('\\0') {{ return Err(crate::json::INVALID); }}
+{checks}        Ok(Self {{ value }})
+    }}
+    #[total]
+    pub fn as_str(&self) -> &str
+{borrowed}    {{ self.value.as_str() }}
+    #[total]
+    pub fn into_inner(self) -> String
+{clauses}    {{ self.value }}
+}}
+domain_impl!({name},String,{validator});\n"));
+}
+
+// Compute exact scaled i64 limit for a decimal bound at scale 10^scale.
+fn scaled_decimal_limit(raw: &Value, scale: u8, lower: bool, strict: bool) -> Option<i64> {
+    let Value::Number(text) = raw else { return None; };
+    let (sign, sig, unit_exp) = json::decimal_canonical(text).ok()?;
+    if sign == 0 {
+        return Some(if strict { if lower { 1 } else { -1 } } else { 0 });
+    }
+    let eff_exp = unit_exp.checked_add(scale as i64)?;
+    let shifted = if eff_exp >= 0 {
+        format!("{}{sig}e{eff_exp}", if sign < 0 { "-" } else { "" })
+    } else {
+        format!("{}{sig}e{eff_exp}", if sign < 0 { "-" } else { "" })
+    };
+    let (floor, exact) = json::decimal_floor_exact(&shifted)?;
+    if lower {
+        if exact { if strict { floor.checked_add(1) } else { Some(floor) } }
+        else { floor.checked_add(1) }
+    } else {
+        if exact { if strict { floor.checked_sub(1) } else { Some(floor) } }
+        else { Some(floor) }
+    }
+}
+
+fn scaled_bound(schema: &Value, scale: u8, lower: bool) -> Option<i64> {
+    let (key, exclusive) = if lower { ("minimum", "exclusiveMinimum") }
+        else { ("maximum", "exclusiveMaximum") };
+    let bool_strict = schema.yes(exclusive);
+    let from_inc = schema.get(key).and_then(|v| scaled_decimal_limit(v, scale, lower, bool_strict));
+    let from_exc = match schema.get(exclusive) {
+        Some(v @ Value::Number(_)) => scaled_decimal_limit(v, scale, lower, true),
+        _ => None,
+    };
+    match (from_inc, from_exc) {
+        (Some(a), Some(b)) => Some(if lower { a.max(b) } else { a.min(b) }),
+        (Some(a), None) => Some(a),
+        (None, Some(b)) => Some(b),
+        (None, None) => None,
+    }
+}
+
+fn number_domain(out: &mut String, name: &str, schema: &Value) {
+    // Emit a verified fixed-scale i64 representation when `multipleOf` has a clean
+    // decimal scale and BOTH lower and upper bounds fit in i64 at that scale.
+    if let Some(Value::Number(step_raw)) = schema.get("multipleOf") {
+        if let Some((scale, step)) = json::decimal_step_scale(step_raw) {
+            if let (Some(lo), Some(hi)) = (scaled_bound(schema, scale, true), scaled_bound(schema, scale, false)) {
+                let mut fields = String::new();
+                let mut checks = String::new();
+                let mut clauses = String::new();
+                let lo_a = antt_int("i64", lo);
+                let hi_a = antt_int("i64", hi);
+                fields.push_str(&format!("    ghost minimum: {{ {lo_a} ≤ℤ scaled }},\n"));
+                fields.push_str(&format!("    ghost maximum: {{ scaled ≤ℤ {hi_a} }},\n"));
+                checks.push_str(&format!("        if scaled < {lo} {{ return Err(crate::json::INVALID); }}\n"));
+                checks.push_str(&format!("        if scaled > {hi} {{ return Err(crate::json::INVALID); }}\n"));
+                clauses.push_str(&format!("        ensures minimum {{ {lo_a} ≤ℤ result }}\n"));
+                clauses.push_str(&format!("        ensures maximum {{ result ≤ℤ {hi_a} }}\n"));
+                if step > 1 {
+                    fields.push_str(&format!("    ghost multipleOf: {{ scaled %ℤ pos {step} ≡ pos 0 }},\n"));
+                    checks.push_str(&format!("        if scaled % {step} != 0 {{ return Err(crate::json::INVALID); }}\n"));
+                    clauses.push_str(&format!("        ensures multipleOf {{ result %ℤ pos {step} ≡ pos 0 }}\n"));
+                }
+                let validator = domain_validation(schema, true);
+                out.push_str(&format!("pub struct {name} {{
+    value: Decimal,
+    scaled: i64,
+{fields}}}
+impl {name} {{
+    #[total]
+    fn from_validated(value: Decimal) -> crate::json::Parse<Self> {{
+        let Some(scaled) = rwf_rules::parse_scaled_i64(value.as_str(), {scale}u8) else {{ return Err(crate::json::INVALID); }};
+{checks}        Ok(Self {{ value, scaled }})
+    }}
+    #[total]
+    pub fn scaled(&self) -> i64
+{clauses}    {{ self.scaled }}
+    #[total]
+    pub fn as_str(&self) -> &str {{ self.value.as_str() }}
+    #[total]
+    pub fn into_inner(self) -> Decimal {{ self.value }}
+}}
+scaled_domain_impl!({name},{validator});\n"));
+                return;
+            }
+        }
+    }
+    out.push_str(&format!("domain!({name},Decimal,{:?});\n", schema.encode()));
+}
+
+fn emit_array_domain(out: &mut String, name: &str, item: &str, schema: &Value, item_enforced: bool) {
+    let mut fields = String::new();
+    let mut checks = String::new();
+    let mut clauses = String::new();
+    let mut borrowed = String::new();
+    let mut direct = item_enforced && !schema.yes("uniqueItems");
+    for (key, lower) in [("minItems", true), ("maxItems", false)] {
+        let Some(raw) = schema.get(key) else { continue; };
+        let Ok(n) = raw.integer() else { direct = false; continue; };
+        if n < 0 { direct = false; continue; }
+        let (op, fact, res_fact, ref_fact) = if lower {
+            ("<", format!("{n} ≤ length value"), format!("{n} ≤ length result"), format!("{n} ≤ length result.now"))
+        } else {
+            (">", format!("length value ≤ {n}"), format!("length result ≤ {n}"), format!("length result.now ≤ {n}"))
+        };
+        fields.push_str(&format!("    ghost {key}: {{ {fact} }},\n"));
+        checks.push_str(&format!("        if value.len() {op} {n} {{ return Err(crate::json::INVALID); }}\n"));
+        clauses.push_str(&format!("        ensures {key} {{ {res_fact} }}\n"));
+        borrowed.push_str(&format!("        ensures {key} {{ {ref_fact} }}\n"));
+    }
+    let validator = domain_validation(schema, direct);
+    out.push_str(&format!("pub struct {name} {{
+    value: Vec<{item}>,
+{fields}}}
+impl {name} {{
+    #[total]
+    fn from_validated(value: Vec<{item}>) -> crate::json::Parse<Self> {{
+{checks}        Ok(Self {{ value }})
+    }}
+    #[total]
+    pub fn as_slice(&self) -> &[{item}]
+{borrowed}    {{ self.value.as_slice() }}
+    #[total]
+    pub fn into_inner(self) -> Vec<{item}>
+{clauses}    {{ self.value }}
+}}
+array_domain_impl!({name},{item},{validator});\n"));
+}
+
+fn emit_domain(out: &mut String, name: &str, ty: &str, schema: &Value) {
+    if ty == "Decimal" {
+        return number_domain(out, name, schema);
+    }
+    if ty == "String" && (
+        schema.has("minLength") || schema.has("maxLength") || schema.has("pattern")
+        || matches!(schema.s("format"), "uuid" | "ipv4" | "email" | "date" | "time" | "date-time")
+        || schema.has("not")
+    ) {
+        return text_domain(out, name, schema);
+    }
+    let mut fields = String::new();
+    let mut checks = String::new();
+    let mut clauses = String::new();
+    let mut direct = true;
+    if matches!(ty, "i32" | "i64" | "u32") {
+        for (key, strict) in [("minimum","exclusiveMinimum"), ("maximum","exclusiveMaximum")] {
+            if let Some(raw) = schema.get(key) {
+                if exact_decimal_int_limit(raw, key == "minimum", schema.yes(strict)).is_none() {
+                    direct = false;
+                }
+            }
+            if let Some(raw) = schema.get(strict) {
+                if !matches!(raw, Value::Bool(_)) {
+                    if exact_decimal_int_limit(raw, key == "minimum", true).is_none() {
+                        direct = false;
+                    }
+                }
+            }
+            let Some(n) = integer_bound(schema, key == "minimum") else { continue; };
+            if (ty == "i32" && i32::try_from(n).is_err()) ||
+                (ty == "u32" && u32::try_from(n).is_err()) {
+                direct = false;
+                continue;
+            }
+            let op = if ty == "u32" { "≤" } else { "≤ℤ" };
+            let bound = antt_int(ty, n);
+            let (test, fact, result) = if key == "minimum" {
+                (format!("value < {n}"), format!("{bound} {op} value"), format!("{bound} {op} result"))
+            } else {
+                (format!("value > {n}"), format!("value {op} {bound}"), format!("result {op} {bound}"))
+            };
+            fields.push_str(&format!("    ghost {key}: {{ {fact} }},\n"));
+            checks.push_str(&format!("        if {test} {{ return Err(crate::json::INVALID); }}\n"));
+            clauses.push_str(&format!("        ensures {key} {{ {result} }}\n"));
+        }
+        if schema.has("multipleOf") {
+            match integer_multiple_of(schema) {
+                Some(k) if k > 1 && ((ty == "i32" && i32::try_from(k).is_ok()) || (ty == "u32" && u32::try_from(k).is_ok()) || ty == "i64") => {
+                    if ty == "u32" {
+                        fields.push_str(&format!("    ghost multipleOf: {{ value % {k} ≡ 0 }},\n"));
+                        clauses.push_str(&format!("        ensures multipleOf {{ result % {k} ≡ 0 }}\n"));
+                    } else {
+                        fields.push_str(&format!("    ghost multipleOf: {{ value %ℤ pos {k} ≡ pos 0 }},\n"));
+                        clauses.push_str(&format!("        ensures multipleOf {{ result %ℤ pos {k} ≡ pos 0 }}\n"));
+                    }
+                    checks.push_str(&format!("        if value % {k} != 0 {{ return Err(crate::json::INVALID); }}\n"));
+                }
+                Some(1) => {} // Every integer is a multiple of 1 (e.g. multipleOf: 0.5 or 1)
+                _ => { direct = false; }
+            }
+        }
+        match not_int_values(schema, ty) {
+            Some(excluded) => {
+                for (idx, bad) in excluded.iter().enumerate() {
+                    let b = antt_int(ty, *bad);
+                    fields.push_str(&format!("    ghost not_{idx}: {{ value ≢ {b} }},\n"));
+                    checks.push_str(&format!("        if value == {bad} {{ return Err(crate::json::INVALID); }}\n"));
+                    clauses.push_str(&format!("        ensures not_{idx} {{ result ≢ {b} }}\n"));
+                }
+            }
+            None => { direct = false; }
+        }
+    }
+    if fields.is_empty() {
+        out.push_str(&format!("domain!({name},{ty},{:?});\n",schema.encode()));
+        return;
+    }
+    let validator = domain_validation(schema,direct);
+    out.push_str(&format!("pub struct {name} {{\n    value: {ty},\n{fields}}}
+impl {name} {{
+    #[total]
+    fn from_validated(value: {ty}) -> crate::json::Parse<Self> {{
+{checks}        Ok(Self {{ value }})
+    }}
+    #[total]
+    pub fn value(&self) -> {ty}
+{clauses}    {{ self.value }}
+    #[total]
+    pub fn into_inner(self) -> {ty}
+{clauses}    {{ self.value }}
+}}
+domain_impl!({name},{ty},{validator});\n"));
 }
 
 fn impossible(spec:&Value) -> bool {

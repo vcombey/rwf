@@ -1,4 +1,4 @@
-#![dialect(Rust)]
+#![dialect(Rattle)]
 use crate::rwf::*;
 use crate::generated::*;
 
@@ -54,7 +54,7 @@ pub fn textarea(prefix: &str, field: Control, label: &str, rows: &str) -> Html {
     })
 }
 
-pub fn account_field(prefix: &str, field: Control, label: &str, action: Url) -> Html {
+pub fn account_field<R: Fragment<method::POST>>(prefix: &str, field: Control, label: &str, action: RouteUrl<R>) -> Html {
     let key = field.feedback.name;
     let value = field.text();
     let id = format!("{prefix}-{key}");

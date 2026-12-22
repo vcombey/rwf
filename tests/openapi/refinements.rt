@@ -1,0 +1,435 @@
+// Exhaustive runtime, codec, SQL column, enum-soundness, NFA-vs-DFA and
+// downstream #[total] proof-consumer checks against the generator's real output.
+
+#[total]
+fn safe_div(a: i32, d: &generated::NonZeroDivisor) -> i32 {
+    a / d.value()
+}
+
+#[total]
+fn total_cents(price: &generated::Price, qty: &generated::Quantity) -> i64 {
+    price.scaled() * (qty.value() as i64)
+}
+
+#[total]
+fn first_tag(tags: &generated::NonEmptyTags) -> &str {
+    tags.as_slice()[0].as_str()
+}
+
+#[total]
+fn first_minlen_name(names: &generated::MinLenNames) -> &str {
+    names.as_slice()[0].as_str()
+}
+
+#[total]
+fn uuid_hyphen(u: &generated::UuidField) -> u8 {
+    u.as_str().as_bytes()[8]
+}
+
+#[total]
+fn date_sep(d: &generated::DateField) -> u8 {
+    d.as_str().as_bytes()[4]
+}
+
+#[total]
+fn endpoint_first_byte(e: &generated::Endpoint) -> u8 {
+    e.as_str().as_bytes()[0]
+}
+
+#[total]
+fn step_u32_quotient(x: &generated::StepU32) -> u32 {
+    x.value() / 5
+}
+
+#[total]
+fn status_rank(s: generated::Status) -> u32 {
+    match s {
+        generated::Status::Draft => 0,
+        generated::Status::Published => 1,
+        generated::Status::Archived => 2,
+    }
+}
+
+#[total]
+fn mixed_double(m: generated::MixedRule) -> i32 {
+    m.value() * 2
+}
+
+#[total]
+fn accepted_flag(a: generated::Accepted) -> bool {
+    a.value()
+}
+
+#[total]
+fn impossible_enum(e: generated::EmptyEnum) -> i32 {
+    match e {}
+}
+
+fn check_dfa_eq(pat: &str, samples: &[&str], check: impl Fn(&str) -> bool) {
+    let compiled = pattern::compile(pat).expect("valid pattern");
+    for &s in samples {
+        let nfa = compiled.matches(s);
+        let dom = check(s);
+        assert_eq!(dom, nfa, "DFA/NFA mismatch on pattern {pat:?} input {s:?}: domain={dom}, nfa={nfa}");
+    }
+}
+
+fn main() {
+    use generated::*;
+    use rows::Column;
+    use rwf::Encode;
+
+    // 1. Signed, unsigned, 64-bit, fractional, exclusive, out-of-range integer bounds
+    assert_eq!(Temperature::new(-10).unwrap().value(), -10);
+    assert_eq!(Temperature::new(4).unwrap().clone().into_inner(), 4);
+    assert!(Temperature::new(-11).is_err());
+    assert!(Temperature::new(5).is_err());
+
+    assert!(Rank::new(0).is_err());
+    assert_eq!(Rank::new(1).unwrap().value(), 1);
+    assert_eq!(Rank::new(10).unwrap().value(), 10);
+    assert!(Rank::new(11).is_err());
+
+    assert!(Counter::new(2147483648).is_err());
+    assert_eq!(Counter::new(2147483649).unwrap().value(), 2147483649);
+
+    assert_eq!(SignedNeg::new(-100).unwrap().value(), -100);
+    assert_eq!(SignedNeg::new(-10).unwrap().value(), -10);
+    assert!(SignedNeg::new(-101).is_err());
+    assert!(SignedNeg::new(-9).is_err());
+
+    assert!(ExtremeI64::new(i64::MIN).is_ok());
+    assert!(ExtremeI64::new(i64::MAX).is_ok());
+
+    assert!(OverflowExclusive::new(i64::MIN).is_err());
+    assert!(OverflowExclusive::new(0).is_err());
+
+    assert!(HugeBoundOnI32::new(i32::MIN).is_ok());
+    assert!(HugeBoundOnI32::new(i32::MAX).is_ok());
+
+    // Fractional & scientific bounds on integers (compiled to exact integer ghost bounds!)
+    assert!(PartialRange::new(0).is_err());
+    assert_eq!(PartialRange::new(1).unwrap().value(), 1);
+    assert_eq!(PartialRange::new(3).unwrap().value(), 3);
+    assert!(PartialRange::new(4).is_err());
+
+    assert!(NegFracRange::new(-3).is_err());
+    assert_eq!(NegFracRange::new(-2).unwrap().value(), -2);
+    assert_eq!(NegFracRange::new(-1).unwrap().value(), -1);
+    assert!(NegFracRange::new(0).is_err());
+
+    assert!(StrictFracRange::new(1).is_err());
+    assert_eq!(StrictFracRange::new(2).unwrap().value(), 2);
+    assert_eq!(StrictFracRange::new(4).unwrap().value(), 4);
+    assert!(StrictFracRange::new(5).is_err());
+
+    assert!(SciIntBound::new(9).is_err());
+    assert_eq!(SciIntBound::new(10).unwrap().value(), 10);
+    assert_eq!(SciIntBound::new(25).unwrap().value(), 25);
+    assert!(SciIntBound::new(26).is_err());
+
+    // 2. multipleOf on integers (unsigned, signed, fractional step)
+    assert_eq!(step_u32_quotient(&StepU32::new(0).unwrap()), 0);
+    assert_eq!(step_u32_quotient(&StepU32::new(25).unwrap()), 5);
+    assert!(StepU32::new(1).is_err());
+    assert!(StepU32::new(24).is_err());
+
+    assert_eq!(StepI32::new(-15).unwrap().value(), -15);
+    assert_eq!(StepI32::new(0).unwrap().value(), 0);
+    assert_eq!(StepI32::new(15).unwrap().value(), 15);
+    assert!(StepI32::new(-14).is_err());
+    assert!(StepI32::new(3).is_err());
+    assert!(StepI32::new(20).is_err());
+
+    assert_eq!(FracStepInt::new(-3).unwrap().value(), -3);
+    assert_eq!(FracStepInt::new(0).unwrap().value(), 0);
+    assert_eq!(FracStepInt::new(6).unwrap().value(), 6);
+    assert!(FracStepInt::new(1).is_err());
+    assert!(FracStepInt::new(2).is_err());
+    assert!(FracStepInt::new(4).is_err());
+
+    assert_eq!(HalfStepInt::new(0).unwrap().value(), 0);
+    assert_eq!(HalfStepInt::new(7).unwrap().value(), 7);
+    assert!(HalfStepInt::new(-1).is_err());
+
+    // 3. not: { enum: [...] } on integers & division-by-zero proof consumer
+    assert!(NonZeroDivisor::new(0).is_err());
+    assert!(NonZeroDivisor::new(-1).is_err());
+    assert!(NonZeroDivisor::new(1001).is_err());
+    let nz = NonZeroDivisor::new(4).unwrap();
+    assert_eq!(safe_div(100, &nz), 25);
+
+    assert!(ExcludedInts::new(13).is_err());
+    assert!(ExcludedInts::new(666).is_err());
+    assert_eq!(ExcludedInts::new(12).unwrap().value(), 12);
+    assert_eq!(ExcludedInts::new(0).unwrap().value(), 0);
+
+    // 4. Closed enums & const (strings, ints, bools, weird identifiers, soundness bug regression)
+    assert_eq!(status_rank(Status::Draft), 0);
+    assert_eq!(status_rank(Status::Published), 1);
+    assert_eq!(status_rank(Status::Archived), 2);
+    assert_eq!(Status::new("published".to_string()).unwrap(), Status::Published);
+    assert_eq!(Status::Published.as_str(), "published");
+    assert_eq!(Status::Published.encode(), "\"published\"");
+    assert!(Status::new("unknown".to_string()).is_err());
+    assert!(Status::column(Some("draft".to_string())).is_ok());
+    assert!(Status::column(Some("bad".to_string())).is_err());
+
+    assert_eq!(Level::ok().as_str(), "ok");
+    assert_eq!(Level::Ok.as_str(), "ok");
+    assert!(Level::new("long".to_string()).is_err());
+    assert!(Level::new("no".to_string()).is_err());
+
+    // Soundness bug regressions: invalid enum literals were stripped at codegen!
+    assert!(MailEnum::new("not-an-email".to_string()).is_err());
+    assert_eq!(MailEnum::new("ok@example.com".to_string()).unwrap().as_str(), "ok@example.com");
+    assert!(PatternEnum::new("BAD123".to_string()).is_err());
+    assert_eq!(PatternEnum::good(), PatternEnum::Good);
+    assert!(NotEnum::new("a".to_string()).is_err());
+    assert_eq!(NotEnum::b(), NotEnum::B);
+    assert!(LengthPatternEnum::new("BAD123".to_string()).is_err());
+    assert_eq!(LengthPatternEnum::good(), LengthPatternEnum::Good);
+    assert!(EmptyEnum::new("bad".to_string()).is_err());
+    assert!(EmptyEnum::new("123".to_string()).is_err());
+    assert!(read_json_EmptyEnum(r#""bad""#).is_err());
+    let _ = impossible_enum as fn(EmptyEnum) -> i32;
+
+    // Weird enum literals round-trip cleanly without identifier collisions
+    for lit in ["", "a-b", "a_b", "123", "self", "Self", "ok/path"] {
+        let v = WeirdEnum::new(lit.to_string()).unwrap();
+        assert_eq!(v.as_str(), lit);
+        let decoded = read_json_WeirdEnum(&v.encode()).unwrap();
+        assert_eq!(decoded, v);
+    }
+    assert!(WeirdEnum::new("other".to_string()).is_err());
+
+    // Integer enums & const
+    assert!(MixedRule::new(3).is_err());
+    assert_eq!(mixed_double(MixedRule::new(4).unwrap()), 8);
+    assert_eq!(MixedRule::V2.value(), 2);
+
+    assert!(FilteredIntEnum::new(-2).is_err());
+    assert!(FilteredIntEnum::new(1).is_err());
+    assert!(FilteredIntEnum::new(2).is_err());
+    assert!(FilteredIntEnum::new(3).is_err());
+    assert_eq!(FilteredIntEnum::V0.value(), 0);
+    assert_eq!(FilteredIntEnum::V4.value(), 4);
+
+    assert_eq!(ApiVersion::new("v2".to_string()).unwrap(), ApiVersion::V2);
+    assert!(ApiVersion::new("v1".to_string()).is_err());
+    assert_eq!(MagicCode::new(42).unwrap().value(), 42);
+    assert!(MagicCode::new(41).is_err());
+
+    // Boolean const & contradictory bool
+    assert!(accepted_flag(Accepted::new(true).unwrap()));
+    assert!(Accepted::new(false).is_err());
+    assert!(ImpossibleBool::new(true).is_err());
+    assert!(ImpossibleBool::new(false).is_err());
+
+    // 5. Strings: Unicode length + not: { enum: [...] } + general not
+    assert!(Initials::new("é".to_string()).is_err());
+    assert_eq!(Initials::new("é🐈".to_string()).unwrap().clone().into_inner(), "é🐈");
+    assert!(Initials::new("a\0b".to_string()).is_err());
+    assert!(Initials::column(Some("🐈🐈🐈".to_string())).is_ok());
+    assert!(Initials::column(Some("🐈🐈🐈🐈".to_string())).is_err());
+    assert!(read_json_Initials(r#""é🐈""#).is_ok());
+    assert!(read_json_Initials(r#""é""#).is_err());
+
+    assert!(PathSeg::new("".to_string()).is_err());
+    assert!(PathSeg::new(".".to_string()).is_err());
+    assert!(PathSeg::new("..".to_string()).is_err());
+    assert!(PathSeg::new("admin".to_string()).is_err());
+    assert_eq!(PathSeg::new("ok-slug".to_string()).unwrap().as_str(), "ok-slug");
+    assert_eq!(PathSeg::new("...é".to_string()).unwrap().as_str(), "...é");
+
+    // General `not` subschema (non-enum) validated at runtime!
+    assert!(NotPrefix::new("admin".to_string()).is_err());
+    assert!(NotPrefix::new("admin_user".to_string()).is_err());
+    assert!(NotPrefix::new("alice".to_string()).is_ok());
+
+    // 6. All 6 verified formats (direct + #[total] + ghost!)
+    let u = UuidField::new("550e8400-e29b-41d4-a716-446655440000".to_string()).unwrap();
+    assert_eq!(uuid_hyphen(&u), b'-');
+    assert!(UuidField::new("550E8400-E29B-41D4-A716-446655440000".to_string()).is_ok());
+    for bad in [
+        "550e8400-e29b-41d4-a716-44665544000",   // too short
+        "550e8400-e29b-41d4-a716-4466554400000", // too long
+        "550e8400xe29b-41d4-a716-446655440000",  // bad separator
+        "550e8400-e29b-41d4-a716-44665544000g",  // non-hex
+        "550e8400-e29b-41d4-a716-4466554400é",   // non-ascii
+    ] {
+        assert!(UuidField::new(bad.to_string()).is_err(), "uuid should reject {bad}");
+    }
+
+    for ok in ["a@b", "user.name+tag@sub.example.com", "a!#$%&'*+/=?^_`{|}~-@x-y.z"] {
+        assert!(EmailField::new(ok.to_string()).is_ok(), "email should accept {ok}");
+    }
+    let long_local = format!("{}@a.com", "a".repeat(65));
+    let long_label = format!("a@{}.com", "b".repeat(64));
+    for bad in [
+        "no-at", "@domain.com", "user@", "a@@b.com", ".a@b.com", "a.@b.com",
+        "a..b@c.com", "a@.b.com", "a@b.com.", "a@-b.com", "a@b-.com",
+        "a b@c.com", "é@b.com", long_local.as_str(), long_label.as_str(),
+    ] {
+        assert!(EmailField::new(bad.to_string()).is_err(), "email should reject {bad}");
+    }
+
+    let d = DateField::new("2024-02-29".to_string()).unwrap();
+    assert_eq!(date_sep(&d), b'-');
+    assert!(DateField::new("2000-02-29".to_string()).is_ok());
+    assert!(DateField::new("2026-12-31".to_string()).is_ok());
+    for bad in [
+        "2023-02-29", "1900-02-29", "2024-04-31", "2024-00-10", "2024-13-01",
+        "2024-01-00", "2024-01-32", "2024/01/01", "2024-1-01",
+    ] {
+        assert!(DateField::new(bad.to_string()).is_err(), "date should reject {bad}");
+    }
+
+    for ok in ["00:00:00Z", "23:59:59z", "12:30:45.123456+02:30", "08:15:00-05:00"] {
+        assert!(TimeField::new(ok.to_string()).is_ok(), "time should accept {ok}");
+    }
+    for bad in [
+        "24:00:00Z", "12:60:00Z", "12:00:60Z", "12:00:00", "12:00:00.Z",
+        "12:00:00+24:00", "12:00:00+01:60", "1:00:00Z",
+    ] {
+        assert!(TimeField::new(bad.to_string()).is_err(), "time should reject {bad}");
+    }
+
+    for ok in ["2026-12-21T23:59:59Z", "2024-02-29t00:00:00.5+01:00"] {
+        assert!(DateTimeField::new(ok.to_string()).is_ok(), "date-time should accept {ok}");
+    }
+    for bad in ["2023-02-29T00:00:00Z", "2026-12-21 12:00:00Z", "2026-12-21T25:00:00Z"] {
+        assert!(DateTimeField::new(bad.to_string()).is_err(), "date-time should reject {bad}");
+    }
+
+    for ok in ["0.0.0.0", "255.255.255.255", "192.168.1.1", "10.0.0.1"] {
+        assert!(Ipv4Field::new(ok.to_string()).is_ok(), "ipv4 should accept {ok}");
+    }
+    for bad in ["01.2.3.4", "256.0.0.1", "1.2.3", "1.2.3.4.5", "1.2.3.4.", ".1.2.3", "1.2.3.a"] {
+        assert!(Ipv4Field::new(bad.to_string()).is_err(), "ipv4 should reject {bad}");
+    }
+
+    // Unknown format stays an OpenAPI annotation (not rejected)
+    assert!(UriAnnotation::new("anything".to_string()).is_ok());
+
+    // 7. Regex patterns across all 3 tiers + NFA-vs-DFA equivalence checks!
+    let samples = &[
+        "", "a", "ab", "abc", "abcd", "ABC", "éé", "🐈", "0123", "1234", "12345",
+        "deadbeef", "deadbeef01234567", "deadbeef012345678", "hello_world-1",
+        "1.0.2", "1.0.2-beta", "1x0x2", "YQ==", "YQ=!", "YWJj",
+        "/v1/tax/calculations/a/line_items", "/v1/tax/calculations/é/line_items/extra",
+        "/v1/tax/calculations//line_items", "report-1.json", "report.txt", ".json",
+        "https://example.com/a/b", "http://a.b", "ftp://a.b",
+        "prefix foo42 suffix", "foo", "start here", "at the end", "middle",
+        "  hello_1   abc", "no_space", "a\nb", "aaaaaaaaab", "aaaaaaaaaa",
+    ];
+    assert!(Latin::new("éé".to_string()).is_err());
+    assert!(Latin::new("ab".to_string()).is_ok());
+    check_dfa_eq("^[0-9a-f]{8,16}$", samples, |s| HexToken::new(s.to_string()).is_ok());
+    check_dfa_eq("^[\\w-]+$", samples, |s| WordSlug::new(s.to_string()).is_ok());
+    check_dfa_eq("^\\d{4}$", samples, |s| PinCode::new(s.to_string()).is_ok());
+    check_dfa_eq("^[A-Z]{2,}$", samples, |s| AtLeastTwo::new(s.to_string()).is_ok());
+    check_dfa_eq("^\\d+\\.\\d+\\.\\d+$", samples, |s| Version::new(s.to_string()).is_ok());
+    check_dfa_eq("^/v1/tax/calculations/[^/]+/line_items", samples, |s| Endpoint::new(s.to_string()).is_ok());
+    check_dfa_eq("^[a-z0-9_-]+\\.json$", samples, |s| JsonFile::new(s.to_string()).is_ok());
+    check_dfa_eq("^https?://[a-z0-9.-]+(/[a-z0-9._~/-]*)?$", samples, |s| HttpUrl::new(s.to_string()).is_ok());
+    check_dfa_eq("foo\\d+", samples, |s| UnanchoredWord::new(s.to_string()).is_ok());
+    check_dfa_eq("^start|end$", samples, |s| AltAnchored::new(s.to_string()).is_ok());
+    check_dfa_eq("^$", samples, |s| EmptyOnly::new(s.to_string()).is_ok());
+    check_dfa_eq("^\\s*\\w+\\s+\\D+$", samples, |s| Shorthands::new(s.to_string()).is_ok());
+    // Tier 3 (DFA > 128 states -> runtime NFA fallback still exact!)
+    check_dfa_eq("a[ab]{8}b", samples, |s| BigNfa::new(s.to_string()).is_ok());
+
+    let ep = Endpoint::new("/v1/tax/calculations/tx_1/line_items".to_string()).unwrap();
+    assert_eq!(endpoint_first_byte(&ep), b'/');
+
+    // 8. Decimals: fixed-scale proven i64 + arbitrary precision + unbounded multipleOf
+    let p = Price::new(rwf::Decimal::new("12.50").unwrap()).unwrap();
+    assert_eq!(p.as_str(), "12.50"); // wire spelling preserved!
+    assert_eq!(p.scaled(), 1250);
+    let q = Quantity::new(1000).unwrap();
+    assert_eq!(total_cents(&p, &q), 1250000);
+    assert_eq!(Price::new(rwf::Decimal::new("0").unwrap()).unwrap().scaled(), 0);
+    assert_eq!(Price::new(rwf::Decimal::new("-0").unwrap()).unwrap().scaled(), 0);
+    assert_eq!(Price::new(rwf::Decimal::new("1e2").unwrap()).unwrap().scaled(), 10000);
+    assert_eq!(Price::new(rwf::Decimal::new("0.0100").unwrap()).unwrap().scaled(), 1);
+    assert_eq!(Price::new(rwf::Decimal::new("999999.99").unwrap()).unwrap().scaled(), 99999999);
+    assert!(Price::new(rwf::Decimal::new("-0.01").unwrap()).is_err());
+    assert!(Price::new(rwf::Decimal::new("1000000").unwrap()).is_err());
+    assert!(Price::new(rwf::Decimal::new("12.345").unwrap()).is_err());
+    assert!(Price::column(Some("42.05".to_string())).is_ok());
+    assert!(Price::column(Some("42.055".to_string())).is_err());
+
+    assert_eq!(NickelPrice::new(rwf::Decimal::new("-10.00").unwrap()).unwrap().scaled(), -1000);
+    assert_eq!(NickelPrice::new(rwf::Decimal::new("0.15").unwrap()).unwrap().scaled(), 15);
+    assert!(NickelPrice::new(rwf::Decimal::new("0.01").unwrap()).is_err());
+    assert!(NickelPrice::new(rwf::Decimal::new("0.03").unwrap()).is_err());
+    assert!(NickelPrice::new(rwf::Decimal::new("10.05").unwrap()).is_err());
+
+    assert!(StrictPrice::new(rwf::Decimal::new("0").unwrap()).is_err());
+    assert!(StrictPrice::new(rwf::Decimal::new("100").unwrap()).is_err());
+    assert_eq!(StrictPrice::new(rwf::Decimal::new("0.01").unwrap()).unwrap().scaled(), 1);
+    assert_eq!(StrictPrice::new(rwf::Decimal::new("99.99").unwrap()).unwrap().scaled(), 9999);
+
+    // Arbitrary precision Amount (refined newtype)
+    assert!(Amount::new(rwf::Decimal::new("-5.500").unwrap()).is_ok());
+    assert!(Amount::new(rwf::Decimal::new("-5.50000000000000001").unwrap()).is_err());
+    assert!(Amount::new(rwf::Decimal::new("9007199254740992").unwrap()).is_err());
+
+    // Unbounded multipleOf: huge exponents MUST NOT be rejected by i64 limits!
+    assert!(UnboundedStep::new(rwf::Decimal::new("1e30").unwrap()).is_ok());
+    assert!(UnboundedStep::new(rwf::Decimal::new("0.75").unwrap()).is_ok());
+    assert!(UnboundedStep::new(rwf::Decimal::new("0.1").unwrap()).is_err());
+    assert!(UnboundedStep::new(rwf::Decimal::new("-0.25").unwrap()).is_err());
+
+    assert!(TinyStep::new(rwf::Decimal::new("3e-12").unwrap()).is_ok());
+    assert!(TinyStep::new(rwf::Decimal::new("1").unwrap()).is_ok());
+    assert!(TinyStep::new(rwf::Decimal::new("5e-13").unwrap()).is_err());
+
+    // 9. Arrays: minItems, maxItems, uniqueItems + panic-free indexing
+    assert!(NonEmptyTags::new(vec![]).is_err());
+    let tags = NonEmptyTags::new(vec!["rust".to_string(), "rattle".to_string()]).unwrap();
+    assert_eq!(first_tag(&tags), "rust");
+    assert_eq!(tags.len(), 2);
+    assert!(NonEmptyTags::new(vec!["a".to_string(); 6]).is_err());
+    assert!(read_json_NonEmptyTags(r#"["ok"]"#).is_ok());
+    assert!(read_json_NonEmptyTags(r#"[]"#).is_err());
+
+    assert!(read_json_UniqueScores(r#"[1, 2, 3]"#).is_ok());
+    assert!(read_json_UniqueScores(r#"[1, 1.0]"#).is_err()); // exact numeric equality!
+    assert!(read_json_UniqueScores(r#"[]"#).is_err());
+    assert!(read_json_UniqueScores(r#"[1, 2, 3, 4, 5]"#).is_err());
+
+    // 10. Codex review regressions: inline array item validation, integral decimal not/enum, huge multipleOf
+    assert!(MinLenNames::new(vec!["x".to_string()]).is_err());
+    assert!(read_json_MinLenNames(r#"["x"]"#).is_err());
+    let ok_names = MinLenNames::new(vec!["hello".to_string()]).unwrap();
+    assert_eq!(first_minlen_name(&ok_names), "hello");
+    assert!(read_json_MinLenNames(r#"["hello"]"#).is_ok());
+
+    let ini = Initials::new("ab".to_string()).unwrap();
+    let ref_list = RefInitialsList::new(vec![ini]).unwrap();
+    assert_eq!(ref_list.as_slice()[0].as_str(), "ab");
+    assert!(read_json_RefInitialsList(r#"["a"]"#).is_err());
+    assert!(read_json_RefInitialsList(r#"["ab"]"#).is_ok());
+
+    assert!(FloatNotInt::new(1).is_err());
+    assert!(FloatNotInt::new(2).is_err());
+    assert!(read_json_FloatNotInt("1").is_err());
+    assert_eq!(FloatNotInt::new(0).unwrap().value(), 0);
+    assert_eq!(FloatNotInt::new(3).unwrap().value(), 3);
+
+    assert_eq!(FloatEnumInt::new(1).unwrap().value(), 1);
+    assert_eq!(FloatEnumInt::new(2).unwrap().value(), 2);
+    assert!(FloatEnumInt::new(3).is_err());
+
+    // Overflow-free u128 multipleOf (39-digit step > 2^127) and >u128 arbitrary-precision fallback (51-digit step)
+    assert!(HugeStep::new(rwf::Decimal::new("400000000000000000000000000000000000002").unwrap()).is_ok());
+    assert!(HugeStep::new(rwf::Decimal::new("400000000000000000000000000000000000003").unwrap()).is_err());
+    assert!(HugeStep::new(rwf::Decimal::new("200000000000000000000000000000000000001e5").unwrap()).is_ok());
+    assert!(GiantStep::new(rwf::Decimal::new("300000000000000000000000000000000000000000000000003").unwrap()).is_ok());
+    assert!(GiantStep::new(rwf::Decimal::new("300000000000000000000000000000000000000000000000004").unwrap()).is_err());
+    assert!(GiantStep::new(rwf::Decimal::new("100000000000000000000000000000000000000000000000001e7").unwrap()).is_ok());
+
+    println!("PASS exhaustive refinements: bounds, fractional ints, multipleOf, not, closed enums, formats, 3-tier regexes, scaled/arbitrary decimals, and constrained arrays");
+}

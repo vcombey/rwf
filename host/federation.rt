@@ -6,7 +6,7 @@ use crate::{channel, crypto, host, oauth_native, oidc, transport};
 use crate::encoding::quote;
 use crate::host::{Map, get};
 use crate::json::{Value, parse};
-use crate::rwf::{ExternalUrl, Redirect, Url};
+use crate::rwf::{ExternalUrl, Redirect, RouteUrl, Supports, method};
 use std::fmt::Write;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -345,7 +345,7 @@ fn oauth_cookie(value: &str, age: i64) -> String {
     format!("rwf_oauth={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={age}{secure}")
 }
 
-fn valid_callback_path(callback: &Url) -> Option<&str> {
+fn valid_callback_path<R>(callback: &RouteUrl<R>) -> Option<&str> {
     let path = callback.as_str();
     if !path.starts_with('/') || path.starts_with("//") || path.contains(['?', '#', '\\']) {
         return None;
@@ -353,7 +353,7 @@ fn valid_callback_path(callback: &Url) -> Option<&str> {
     Some(path)
 }
 
-pub async fn begin(provider: Provider, callback: Url) -> Result<Redirect, OAuthError> {
+pub async fn begin<R: Supports<method::GET>>(provider: Provider, callback: RouteUrl<R>) -> Result<Redirect, OAuthError> {
     security_headers();
     let (headers, user, csrf) = channel::current(|a| (a.headers.clone(), a.user.clone(), a.csrf.clone()));
     if headers.contains_key("hx-request") { return Err(OAuthError::BadRequest); }
@@ -428,7 +428,7 @@ pub async fn begin(provider: Provider, callback: Url) -> Result<Redirect, OAuthE
     Ok(Redirect::External(ExternalUrl::https(location)))
 }
 
-async fn finish(provider: Provider, callback: Url) -> Result<(Settings, String, Option<Access>), OAuthError> {
+async fn finish<R: Supports<method::GET>>(provider: Provider, callback: RouteUrl<R>) -> Result<(Settings, String, Option<Access>), OAuthError> {
     security_headers();
     let (headers, raw_query, user, csrf) = channel::current(|a| (
         a.headers.clone(),
@@ -526,13 +526,13 @@ async fn finish(provider: Provider, callback: Url) -> Result<(Settings, String, 
     Ok((s, subject, access))
 }
 
-pub async fn login(provider: Provider, callback: Url) -> Result<(Identity, Option<Access>), OAuthError> {
+pub async fn login<R: Supports<method::GET>>(provider: Provider, callback: RouteUrl<R>) -> Result<(Identity, Option<Access>), OAuthError> {
     if !provider.login { return Err(OAuthError::BadRequest); }
     let (s, subject, access) = finish(provider, callback).await?;
     Ok((Identity { issuer: s.issuer, subject }, access))
 }
 
-pub async fn delegate(provider: Provider, callback: Url) -> Result<Access, OAuthError> {
+pub async fn delegate<R: Supports<method::GET>>(provider: Provider, callback: RouteUrl<R>) -> Result<Access, OAuthError> {
     if provider.login { return Err(OAuthError::BadRequest); }
     let (_, _, access) = finish(provider, callback).await?;
     access.ok_or(OAuthError::BadRequest)

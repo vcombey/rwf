@@ -1,36 +1,59 @@
-#![dialect(Rust)]
+#![dialect(Rattle)]
 use crate::rwf::*;
 use crate::generated::*;
 
 pub async fn username(value: &mut String, owner: &Option<UserId>) -> Task<Option<Message>> {
     *value = value.trim().to_string();
     let Ok(name) = Username::new(value.clone()) else { return Ok(Some(Message::UsernameInvalid)); };
+    Ok(if username_taken(name, owner).await? { Some(Message::UsernameTaken) } else { None })
+}
+
+async fn username_taken(name: Username, owner: &Option<UserId>) -> Task<bool> {
     let current = owner.clone();
     let conflict = sql!("
       SELECT id FROM users WHERE username = {name} AND id IS DISTINCT FROM {current}::uuid LIMIT 1
     ").await.optional()?;
-    Ok(if conflict.is_some() { Some(Message::UsernameTaken) } else { None })
+    Ok(conflict.is_some())
 }
 
 pub async fn email(value: &str, owner: &Option<UserId>) -> Task<Option<Message>> {
+    Ok(if email_taken(value, owner).await? { Some(Message::EmailTaken) } else { None })
+}
+
+async fn email_taken(value: &str, owner: &Option<UserId>) -> Task<bool> {
     let current = owner.clone();
     let address = value.trim().to_string();
     let conflict = sql!("
       SELECT id FROM users WHERE email = lower({address}) AND id IS DISTINCT FROM {current}::uuid LIMIT 1
     ").await.optional()?;
-    Ok(if conflict.is_some() { Some(Message::EmailTaken) } else { None })
+    Ok(conflict.is_some())
 }
 
+#[total]
 pub fn image(value: &str) -> Option<Message> {
     let s = value.trim();
     if s.is_empty() || s.starts_with("https://") || s.starts_with("http://") { None }
     else { Some(Message::ImageInvalid) }
 }
 
+#[derive(Drop)]
+pub enum Conflict { Username, Email }
+
+impl Conflict {
+    #[total]
+    pub fn message(&self) -> Message {
+        match self {
+            Self::Username => Message::UsernameTaken,
+            Self::Email => Message::EmailTaken,
+        }
+    }
+}
+
 // Validation is a snapshot. Another request can commit before this write.
 // Recheck both owners, excluding the current user for a settings update.
-pub async fn conflict(name: &AccountUsername, address: &Email, owner: &Option<UserId>) -> Task<Message> {
-    if let Some(error) = username(&mut name.to_string(), owner).await? { return Ok(error); }
-    if let Some(error) = email(address, owner).await? { return Ok(error); }
+pub async fn conflict(name: &AccountUsername, address: &Email, owner: &Option<UserId>) -> Task<Conflict> {
+    let username = Username::new(name.trim().to_string()).map_err(|_| Failure::Database)?;
+    if username_taken(username, owner).await? { return Ok(Conflict::Username); }
+    if email_taken(address, owner).await? { return Ok(Conflict::Email); }
     Err(Failure::Database)
 }

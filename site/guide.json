@@ -319,6 +319,18 @@
             ]
           },
           {
+            "id": "route-loading",
+            "title": [
+              "Show a loading view",
+              "Afficher une vue de chargement"
+            ],
+            "file": "examples/journal/routes/article/loading.rt",
+            "detail": [
+              "The nearest <code>loading.rt</code> above the destination wins. After 150 ms, a boosted link uses a local template. A direct visit or reload can stream the same view after access checks. JavaScript displays the result. A late error keeps HTTP 200 and adds <code>noindex</code>. HTMX and JSON keep the actual status.",
+              "RWF choisit le fichier <code>loading.rt</code> le plus proche de la page demandée. Après 150 ms, un lien HTMX utilise un modèle déjà présent. En accès direct ou au rechargement, le serveur peut envoyer la même vue après les contrôles d’accès. JavaScript affiche le résultat. Une erreur tardive conserve le statut HTTP 200 et ajoute <code>noindex</code>. HTMX et JSON gardent le statut réel."
+            ]
+          },
+          {
             "id": "view-components",
             "title": [
               "Call a view component",
@@ -400,8 +412,8 @@
             ],
             "file": "examples/journal/model/account.rt",
             "lines": [
-              1,
-              22
+              5,
+              16
             ],
             "detail": [
               "Journal checks conflicts against PostgreSQL. The unique constraint remains authoritative when two requests arrive together.",
@@ -761,8 +773,8 @@
         ],
         "file": "examples/journal/components/feed.rt",
         "lines": [
-          83,
-          96
+          107,
+          122
         ],
         "detail": [
           "The eleventh result determines whether to display a next link. Each pair of URLs targets the page and its feed fragment with the same filters.",
@@ -825,6 +837,22 @@
           "Le test du lanceur simule les succès et échecs de compilation. La dernière commande vérifie toute l’application. Exécutez-la avec le schéma installé sur une base isolée."
         ],
         "steps": [
+          {
+            "id": "bounds",
+            "title": [
+              "Use OpenAPI bounds in a proof",
+              "Utiliser les bornes OpenAPI dans une preuve"
+            ],
+            "file": "examples/journal/components/feed.rt",
+            "lines": [
+              45,
+              48
+            ],
+            "detail": [
+              "OpenAPI limits PageNumber to 99,999. RWF generates ghost fields for the bounds. Rattle uses them to prove that multiplying by ten fits in an i32. The title constructor also proves that the title contains between 1 and 200 Unicode scalar values.",
+              "OpenAPI limite PageNumber à 99 999. RWF génère des champs ghost pour ces bornes. Rattle s’en sert pour prouver que le produit par dix tient dans un i32. Le constructeur du titre prouve aussi que celui-ci contient entre 1 et 200 valeurs scalaires Unicode."
+            ]
+          },
           {
             "id": "proof",
             "title": [

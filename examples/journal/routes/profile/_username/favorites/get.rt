@@ -1,4 +1,4 @@
-#![dialect(Rust)]
+#![dialect(Rattle)]
 use crate::rwf::*;
 use crate::components::profile::{profile, Tab};
 use crate::generated::*;

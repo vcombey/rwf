@@ -1,13 +1,12 @@
-#![dialect(Rust)]
+#![dialect(Rattle)]
 
+use crate::components::feed::HomeFeed;
 use crate::generated::{ArticleId, ArticleSlug, UserId, subscriptions::*};
 
-pub fn home(viewer: &Option<UserId>, following: bool, tag: &Option<String>, popular: bool) {
+pub fn home(selection: &HomeFeed, tag: &Option<String>, popular: bool) {
     users::all();
     article_favorites::all();
-    if following {
-        if let Some(id) = viewer { follows::viewer(id); }
-    }
+    if let HomeFeed::Following(id) = selection { follows::viewer(id); }
     match tag {
         Some(topic) if !topic.is_empty() => {
             articles::tag(topic);

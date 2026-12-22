@@ -1,4 +1,4 @@
-#![dialect(Rust)]
+#![dialect(Rattle)]
 use crate::rwf::*;
 use crate::generated::*;
 
@@ -11,6 +11,7 @@ pub fn layout(page: Html, locale: &str, _signed: bool) -> Html {
           <meta name="viewport" content="width=device-width, initial-scale=1" />
           {head}
           <link rel="stylesheet" href="/static/app.css" />
+          <link rel="stylesheet" href="/static/loading.css" />
           <script type="module" src="/static/ui-sdk/web.js"></script>
           <script type="module" src="/static/journal.mjs"></script>
         </head>
@@ -24,6 +25,7 @@ pub fn layout(page: Html, locale: &str, _signed: bool) -> Html {
             </section>
           </template>
           <nav
+            hx-sync="body:replace"
             lang={locale}
             aria-label={msg_main_navigation(locale)}
             class="flex flex-wrap items-center justify-between gap-3 py-4"

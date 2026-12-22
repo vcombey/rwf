@@ -1,0 +1,64 @@
+#![dialect(Rust)]
+use crate::{channel, crypto, forms, generated, live, postgres};
+use crate::host::{get, Map, Response};
+use crate::rwf::escape;
+use std::time::{Duration, Instant};
+
+// The URL macro associates typed links with the destination's loading module.
+// Collect after composition so discarded views never contribute templates.
+pub fn templates(html: &mut String, locale: &str) {
+    let mut keys = Vec::new();
+    let mut views = String::new();
+    for rest in html.split(" data-rwf-loading=\"").skip(1) {
+        let Some((key,_)) = rest.split_once('"') else { continue; };
+        if keys.contains(&key) { continue; }
+        keys.push(key);
+        let view = generated::loading_view(key,locale).into_string();
+        if !view.is_empty() {
+            views.push_str(&format!("<template data-rwf-view=\"{}\" lang=\"{}\">{view}</template>",escape(key),escape(locale)));
+        }
+    }
+    if !views.is_empty() {
+        let end = html.rfind("</body>").unwrap_or(html.len());
+        html.insert_str(end,&views);
+    }
+}
+
+// Only a direct document GET owns a socket. Internal dispatch, history restores,
+// live replays and HTMX must always receive an ordinary complete response.
+pub struct Stream<'a> {
+    pub socket: &'a coil::TcpStream,
+    pub start: Instant,
+    pub id: String,
+    pub cookie: String,
+}
+
+impl Stream<'_> {
+    pub async fn begin(&mut self, shell: &str, locale: &str, headers: &Map, session: &str) -> postgres::Result<()> {
+        let Some((prefix,_)) = shell.rsplit_once("</body>") else { return Ok(()); };
+        let mut response = Response::new(200);
+        if !session.is_empty() { response.header("Set-Cookie",session); }
+        live::ensure_cookie(headers,&mut response);
+        self.cookie = get(&response.headers,"Set-Cookie").to_string();
+        self.id = crypto::token(16);
+        let mut bytes = format!("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: private, no-store\r\nX-Request-Id: {}\r\n",self.id);
+        for (k,v) in response.headers { bytes.push_str(&format!("{k}: {v}\r\n")); }
+        bytes.push_str("\r\n");
+        bytes.push_str(&forms::layout(prefix,locale));
+        let sent = channel::handle().timeout(Duration::from_secs(30),self.socket.write_all(bytes.as_bytes())).await;
+        if !matches!(sent,Some(Ok(()))) { return Err("loading write failed"); }
+        Ok(())
+    }
+
+    pub fn finish(&self, out: &mut impl std::io::Write, r: Response) {
+        // Transport the final document as inert text. Even a literal closing
+        // template tag in the result cannot terminate the envelope.
+        let error = r.status>=400;
+        let html = if get(&r.headers,"Content-Type")=="text/html" { r.body }
+            else { format!("<main><h1>{}</h1><p>{}</p></main>",r.status,escape(&r.body)) };
+        let tail = format!("<template data-rwf-result=\"{}\">{}</template></body></html>",r.status,escape(&html));
+        let _ = out.write_all(tail.as_bytes());
+        eprintln!("{{\"event_name\":\"http.response\",\"request_id\":\"{}\",\"operation\":\"{}\",\"status\":200,\"action_status\":{},\"duration_ms\":{},\"cause\":\"{}\"}}",
+            self.id,r.operation,r.status,r.elapsed_ms,if error {"late_error"} else {"ok"});
+    }
+}

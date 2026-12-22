@@ -1,4 +1,4 @@
-#![dialect(Rust)]
+#![dialect(Rattle)]
 use crate::rwf::*;
 use crate::generated::*;
 use crate::model::account;
@@ -10,6 +10,7 @@ pub async fn validate(_ctx: &Context, field: RegisterField, value: &mut String) 
     }
 }
 
+#[total]
 pub fn issue(field: RegisterField, code: &str) -> Option<Message> {
     if !matches!(code, "too_short" | "invalid_value") { return None; }
     match field {
@@ -19,8 +20,17 @@ pub fn issue(field: RegisterField, code: &str) -> Option<Message> {
     }
 }
 
+#[total]
 pub fn preview_message(field: RegisterField) -> Option<Message> {
     if matches!(field, RegisterField::Username) { Some(Message::UsernameAvailable) } else { None }
+}
+
+#[total]
+fn conflict_field(issue: account::Conflict) -> RegisterField {
+    match issue {
+        account::Conflict::Username => RegisterField::Username,
+        account::Conflict::Email => RegisterField::Email,
+    }
 }
 
 pub async fn action(ctx: Context, input: Registration) -> Action<RegisterResponse> {
@@ -35,12 +45,8 @@ pub async fn action(ctx: Context, input: Registration) -> Action<RegisterRespons
         Ok(Some(row)) => Ok(RegisterResponse::Status303(Redirect::SignIn(row.id,url!(/)))),
         Ok(None) | Err(Failure::Database) => {
             let issue = account::conflict(&input.username, &input.email, &None).await?;
-            let field = match issue {
-                Message::UsernameTaken => RegisterField::Username,
-                Message::EmailTaken => RegisterField::Email,
-                _ => return Err(Failure::Database),
-            };
-            Err(field.reject(issue, &ctx))
+            let message = issue.message();
+            Err(conflict_field(issue).reject(message, &ctx))
         }
         Err(other) => Err(other),
     }

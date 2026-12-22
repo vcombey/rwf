@@ -362,10 +362,10 @@ pub async fn dispatch(
     fields: &Map,
     expected: &str,
 ) -> Response {
-    dispatch_bytes(method,url,h,body.as_bytes(),fields,expected).await
+    dispatch_bytes(method,url,h,body.as_bytes(),fields,expected,None).await
 }
 
-pub async fn dispatch_bytes(method:&str,url:&str,h:&Map,bytes:&[u8],fields:&Map,expected:&str) -> Response {
+pub async fn dispatch_bytes(method:&str,url:&str,h:&Map,bytes:&[u8],fields:&Map,expected:&str,delivery:Option<&mut crate::loading::Stream<'_>>) -> Response {
     let method = if method == "HEAD" { "GET" } else { method };
     let (path, query) = url.split_once('?').unwrap_or((url, ""));
     if !path.starts_with('/') || path.starts_with("//") || path.contains('\\') || path.contains('#')
@@ -449,6 +449,7 @@ pub async fn dispatch_bytes(method:&str,url:&str,h:&Map,bytes:&[u8],fields:&Map,
                     hx && !api,
                     shared,
                     fields,
+                    delivery,
                 ).await
             };
         if !vary.is_empty() && !res.headers.contains_key("Vary") {
@@ -503,6 +504,7 @@ pub async fn dispatch_bytes(method:&str,url:&str,h:&Map,bytes:&[u8],fields:&Map,
         result.header("Vary", &format!("Accept-Language, Accept, {HX}"));
     }
     if get(&result.headers, "Content-Type") == "text/html" {
+        crate::loading::templates(&mut result.body,&locale);
         let vary = get(&result.headers, "Vary");
         if !vary.contains("Accept-Language") {
             let joined = if vary.is_empty() {
@@ -541,6 +543,7 @@ async fn run(
     hx: bool,
     shared: usize,
     fields: &Map,
+    delivery: Option<&mut crate::loading::Stream<'_>>,
 ) -> Response {
     let mutation = !matches!(r.method, "GET" | "QUERY" | "OPTIONS");
     let token = cookie(h, "rwf_session");
@@ -575,7 +578,28 @@ async fn run(
     }
     a.check = mutation && r.session && (r.access != "visitor" || !token.is_empty());
     a.views = fields.clone();
-    let a = a.run().await;
+    let needs_session = anonymous && r.session && !mutation && r.access != "visitor";
+    let mut set_cookie = String::new();
+    let a = if let Some(stream) = delivery.filter(|_| !api && r.html && generated::can_stream(r.name)) {
+        // Acquire the session before streaming headers.
+        if needs_session {
+            (csrf, set_cookie) = rotate("", false);
+            a.csrf = csrf.clone();
+        }
+        let wait = std::time::Duration::from_millis(150).saturating_sub(stream.start.elapsed());
+        let mut pending = Box::pin(a.run());
+        match crate::channel::handle().timeout(wait,pending.as_mut()).await {
+            Some(done) => done,
+            None => {
+                if let Some(shell) = generated::loading_shell(r.name,path,locale,!user.is_empty()) {
+                    if stream.begin(&shell,locale,h,&set_cookie).await.is_err() {
+                        return Response::new(500);
+                    }
+                }
+                pending.await
+            }
+        }
+    } else { a.run().await };
     let mut res = a.response;
     match a.kind.as_str() {
         "csrf" if res.status == 303 => return login_response(),
@@ -625,10 +649,9 @@ async fn run(
             res.body.clear();
         }
         "html" => {
-            if anonymous && r.session && !mutation && r.access != "visitor" {
-                let (new, set) = rotate("", false);
-                csrf = new;
-                res.header("Set-Cookie", &set);
+            if needs_session {
+                if set_cookie.is_empty() { (csrf, set_cookie) = rotate("", false); }
+                res.header("Set-Cookie", &set_cookie);
             }
             res.header("Content-Type", "text/html");
             if shared > 0 && !res.body.starts_with("<html>") && !res.body.starts_with("<html ") {

@@ -1,4 +1,4 @@
-#![dialect(Rust)]
+#![dialect(Rattle)]
 use crate::rwf::*;
 use crate::generated::*;
 use crate::model::draft::required;
@@ -12,6 +12,7 @@ pub async fn validate(_ctx: &Context, field: CreateArticleField, value: &mut Str
     })
 }
 
+#[total]
 pub fn issue(field: CreateArticleField, code: &str) -> Option<Message> {
     if !matches!(code, "too_short" | "invalid_value") { return None; }
     match field {
@@ -28,5 +29,5 @@ pub async fn action<F: RedirectOrJson<PublishedArticle>>(user: SignedIn, input: 
       VALUES (journal_slug({input.title}), {user.id}, {input.title}, {input.description}, {input.body}, journal_tags(coalesce({input.tags}, '')))
       RETURNING slug
     ").await?;
-    Ok(CreateArticleResponse::Success(F::select(row, |a| url!(/article/{a.slug}))))
+    Ok(CreateArticleResponse::Success(F::select(row, |a| url!(/article/{a.slug}).page())))
 }

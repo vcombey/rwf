@@ -1,4 +1,5 @@
-#[total]
+#![total]
+
 pub fn status(rows: u32) -> u16
     ensures { result ≡ specs.status rows }
 {

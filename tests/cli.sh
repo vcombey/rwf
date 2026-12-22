@@ -25,6 +25,21 @@ grep -q 'Missing application verification source specs/policy.rt' log
 touch laws/policy.rt
 if bash "${cli%/*}/tools/stage.sh" app "$dir/collision" laws laws 2>log; then exit 1; fi
 grep -q 'policy.rt conflicts with the verification library specs/policy.rt' log
+# Cross two batch boundaries. Treat both jq syntax in paths and UTF-8 source
+# contents as data, and rediscover the files after a rename and a removal.
+mkdir packed
+for ((i=0; i<128; i++)); do printf 'module %s\n' "$i" >"packed/$i.rt"; done
+odd=$'a $foo "bar"\n.rt'
+printf 'été\n$foo\n' >"packed/$odd"
+bash "${cli%/*}/tools/stage.sh" app "$dir/first" packed hello
+jq -e --arg odd "$odd" 'length == 129 and .[$odd] == "été\n$foo\n" and
+    (. as $files | all(range(0;128); $files["\(.).rt"] == "module \(.)\n"))' first/source.json >/dev/null
+mv "packed/$odd" packed/renamed.rt
+unlink packed/0.rt
+bash "${cli%/*}/tools/stage.sh" app "$dir/second" packed hello
+jq -e --arg odd "$odd" 'length == 128 and .["renamed.rt"] == "été\n$foo\n" and
+    (has($odd) or has("0.rt") | not)' second/source.json >/dev/null
+echo 'PASS batched staging, special paths, renames and deletions'
 # A downloaded project has the same installation path as any local app.
 cat >psql <<'PSQL'
 #!/bin/sh
@@ -74,6 +89,11 @@ echo '{}' >openapi.json
 jq -e 'has("model/account/login.rt")' source.json >/dev/null || exit 1
 mkdir -p model/account
 echo '#![dialect(Rust)]' >model/account/login.rt
+if test "${1:-}" = --incremental; then
+    if test -f .rwf-previous; then cat .rwf-previous >> "$EVENTS.cache"
+    else echo cold >> "$EVENTS.cache"; fi
+    jq -r '.["model/account/login.rt"]' source.json | head -1 >.rwf-next
+fi
 echo generated >> "$EVENTS"
 GEN
 cat >program <<'APP'
@@ -112,7 +132,8 @@ DATABASE_URL='postgresql://j%6Furnal@localhost:5432/journal' "$cli" build --out 
 "$cli" generate --app hello --out generated
 [[ -f generated/model/account/login.rt && -e generated/openapi.json && ! -e generated/source.json ]]
 [[ -s generated/coil_dep/src/lib.rs && -s generated/coil_dep/proofs/Lib.antt && -s generated/coil_dep/BUILD.bazel ]]
-[[ -s generated/rwf_host/proofs/Lib.antt ]]
+[[ -s generated/rwf_host/proofs/Lib.antt && -s generated/rwf_host/rules.rt ]]
+grep -Fq '#![total]' generated/rwf_host/rules.rt
 cmp generated/coil_dep/LICENSE result/COIL-LICENSE
 # Never trust a cache hit until the archive has been checked.
 mkdir bad-cache
@@ -123,6 +144,7 @@ grep -q 'Coil checksum mismatch' log
 echo 'PASS runtime source staging, license and corrupted cache rejection'
 echo 'PASS build and dev require both verdicts, map diagnostics and reject remote database URLs'
 : >events.labels
+: >events.cache
 : >events
 "$cli" dev --app hello >log 2>&1 &
 active=$!
@@ -150,5 +172,20 @@ await_event served 2
 [[ $(awk '/served/ {print $3}' events) == $'auto\n8091' ]]
 [[ $(sort -u events.labels | wc -l) -eq 1 ]]
 [[ $(grep -c '^generator' events) == 4 ]]
+# First rebuild sees the previous verdict. The rejected source must never
+# become a reusable snapshot. An obsolete but verified build may be reused.
+[[ $(cat events.cache) == $'cold\n#![dialect(Rust)]\n#![dialect(Rust)]\nintermediate' ]]
 if kill -0 "$initial" 2>/dev/null; then exit 1; fi
+# A corrupted snapshot and a different verified generator both force misses.
+for sum in "$dir"/rwf-*/generator.sum; do
+    [[ -s $sum ]]
+    echo corrupted >"${sum%.sum}"
+done
+echo changed >hello/model/account/login.rt
+await_event served 3
+echo '# different generator' >>generator
+echo another >hello/model/account/login.rt
+await_event served 4
+[[ $(tail -2 events.cache) == $'cold\ncold' ]]
+echo 'PASS dev discards corrupted and incompatible snapshots'
 echo 'PASS dev keeps the previous process on failure and discards obsolete builds'

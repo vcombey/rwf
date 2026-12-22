@@ -15,11 +15,24 @@ case $1 in
         # Paths and source text are data, never interpolated into jq programs.
         (
             cd "$app"
+            # Bound argv and process startup. Only integer slots enter the jq
+            # program. Both paths and complete file contents remain data.
+            pack() {
+                local file i=0 fields= args=()
+                while IFS= read -r -d '' file; do
+                    case ${file#./} in routes/*) ;; */*) mkdir -p "$out/${file%/*}" ;; esac
+                    args+=(--arg "k$i" "${file#./}" --rawfile "v$i" "$file")
+                    fields+="${fields:+,}(\$k$i):\$v$i"
+                    i=$((i+1))
+                    if (( i == 64 )); then
+                        jq -nc "${args[@]}" "{$fields}"
+                        i=0 fields= args=()
+                    fi
+                done
+                if (( i )); then jq -nc "${args[@]}" "{$fields}"; fi
+            }
             find . -type d ! -name . \( -name '.*' -o -name build -o -name generated -o -name Gen -o -name vendor -o -name node_modules -o -name dist -o -name static -o -name tests -o -name proofs -o -name specs \) -prune -o -type f -name '*.rt' -print0 |
-            while IFS= read -r -d '' file; do
-                case ${file#./} in routes/*) ;; */*) mkdir -p "$out/${file%/*}" ;; esac
-                jq -Rsc --arg file "${file#./}" '{($file): .}' <"$file"
-            done
+            pack
         ) | jq -sc 'add // {}' > "$out/source.json"
         if command -v yaml2json >/dev/null; then
             yaml2json <"$contract/openapi.yaml" >"$out/openapi.input.json"
@@ -47,12 +60,18 @@ if [[ $1 == generator ]]; then
 else
     cp "$root/native/postgres.rt" "$out/postgres.rt"
 fi
+# Separate crate so totality is the default even when the caller uses IO.
+mkdir -p "$out/rwf_host/specs" "$out/rwf_host/proofs" "$out/rwf_host/tactic/proofs"
+cp "$root/native/rules.rt" "$out/rwf_host/rules.rt"
+cp "$root/native/specs/Lib.antt" "$out/rwf_host/specs/Lib.antt"
+cp "$root/native/proofs/Lib.antt" "$out/rwf_host/proofs/Lib.antt"
+cp "$root/native/proofs/Invariants.antt" "$out/rwf_host/proofs/Invariants.antt"
 bash "$root/tools/coil.sh" "$out"
 cat > "$out/BUILD.bazel" <<'BUILD'
 load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_library")
 rattle_binary(name = "app", root = "main.rt", proved = True,
               const_eval = True,
-              specs = [], proofs = ["//" + package_name() + "/rwf_host:proofs/Lib.antt"], srcs = glob(["**/*.rt"]), deps = ["//" + package_name() + "/coil_dep:coil", "@rattle//library/std"])
+              specs = [], proofs = ["//" + package_name() + "/rwf_host/tactic:proofs/Lib.antt"], srcs = glob(["**/*.rt"]), deps = ["//" + package_name() + "/rwf_host:rwf_rules", "//" + package_name() + "/coil_dep:coil", "@rattle//library/std"])
 BUILD
 
 # A project can ship a core-free policy library with checked specifications.
@@ -75,15 +94,21 @@ if [[ $1 == app && ( -e $3/specs || -e $3/proofs ) ]]; then
 load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_library")
 rattle_library(name = "policy", root = "policy.rt", srcs = ["policy.rt"], uses_core = False)
 rattle_binary(name = "app", root = "main.rt", proved = True, const_eval = True,
-              specs = [], proofs = ["//" + package_name() + "/rwf_host:proofs/Lib.antt"], srcs = glob(["**/*.rt"], exclude = ["policy.rt"]),
-              deps = ["//" + package_name() + "/coil_dep:coil", ":policy", "@rattle//library/std"])
+              specs = [], proofs = ["//" + package_name() + "/rwf_host/tactic:proofs/Lib.antt"], srcs = glob(["**/*.rt"], exclude = ["policy.rt"]),
+              deps = ["//" + package_name() + "/rwf_host:rwf_rules", "//" + package_name() + "/coil_dep:coil", ":policy", "@rattle//library/std"])
 BUILD
 fi
 
 # Ask AnTT to discharge the host's thread-local drop obligations.
-mkdir -p "$out/rwf_host/proofs"
-echo 'exports_files(["proofs/Lib.antt"])' >"$out/rwf_host/BUILD.bazel"
-echo 'pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic' >"$out/rwf_host/proofs/Lib.antt"
+cat >"$out/rwf_host/BUILD.bazel" <<'BUILD'
+load("@rattle//bazel:rules.bzl", "rattle_library")
+rattle_library(name = "rwf_rules", root = "rules.rt", srcs = ["rules.rt"],
+               visibility = ["//visibility:public"])
+BUILD
+cat >"$out/rwf_host/tactic/BUILD.bazel" <<'BUILD'
+exports_files(["proofs/Lib.antt"])
+BUILD
+echo 'pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic' >"$out/rwf_host/tactic/proofs/Lib.antt"
 
 # Separate packages keep Coil's proof tactic and the app's policy independent.
 cat >"$out/coil_dep/BUILD.bazel" <<'BUILD'

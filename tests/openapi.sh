@@ -23,12 +23,18 @@ prepare() {
     jq '.components.schemas["copilot-code-review-request-denied"].allOf[1].properties.message={type:"integer"}' "$fixtures/github.json" >"$tmp/conflict"
     jq '.components.schemas.Loop={anyOf:[{"$ref":"#/components/schemas/Loop"},{type:"integer"}]}' "$fixtures/github.json" >"$tmp/loop"
     jq '.components.schemas.Regex={type:"string",pattern:"(?=unsupported)"}' "$fixtures/github.json" >"$tmp/pattern"
+    jq '.components.schemas.NegLook={type:"string",pattern:"(?!abc)"}' "$fixtures/github.json" >"$tmp/neglook"
+    jq '.components.schemas.Backref={type:"string",pattern:"(a)\\1"}' "$fixtures/github.json" >"$tmp/backref"
+    jq '.components.schemas.ZeroStep={type:"integer",multipleOf:0}' "$fixtures/github.json" >"$tmp/zerostep"
+    jq '.components.schemas.NegStep={type:"number",multipleOf:-0.5}' "$fixtures/github.json" >"$tmp/negstep"
+    jq '.components.schemas.Cond={type:"object",if:{type:"object"},then:{type:"object"}}' "$fixtures/github.json" >"$tmp/cond"
+    jq '.components.schemas.PatProp={type:"object",patternProperties:{"^x-":{type:"string"}}}' "$fixtures/github.json" >"$tmp/patprop"
     jq '.components.schemas["basic-error"].additionalProperties=false' "$fixtures/github.json" >"$tmp/closed"
     jq '.components.schemas.country_spec.properties.supported_bank_account_currencies.properties = {additional:{type:"string"}}' "$fixtures/stripe.json" >"$tmp/mixed"
     jq '.components.securitySchemes.basicAuth.scheme="digest" |
         .paths["/zen"].get = {operationId:"metaGetZen", responses:{"200":{description:"ok"}}}' "$fixtures/stripe.json" >"$tmp/secured"
     bash "$root/tools/stage.sh" app "$tmp/more" "$fixtures/requests" "$root/starter"
-    jq '.info.description=("x"*1048577)' "$fixtures/requests.json" >"$tmp/more/openapi.input.json"
+    jq -f "$fixtures/refinements.jq" "$fixtures/requests.json" >"$tmp/more/openapi.input.json"
 }
 if [[ ${1:-} == --prepare ]]; then tmp=$2; prepare; exit; fi
 if [[ ${1:-} == --run ]]; then tmp=$2
@@ -83,6 +89,12 @@ reject union 'empty anyOf'
 reject conflict 'conflicting allOf field message'
 reject loop 'cyclic OpenAPI reference without a child value'
 reject pattern 'unsupported pattern'
+reject neglook 'unsupported pattern'
+reject backref 'unsupported pattern'
+reject zerostep 'invalid multipleOf'
+reject negstep 'invalid multipleOf'
+reject cond 'unsupported schema keyword if'
+reject patprop 'unsupported schema keyword patternProperties'
 reject closed 'unsupported allOf branch constraint additionalProperties'
 echo '{}' >empty
 cp source.json handlers
@@ -156,3 +168,36 @@ cd "$tmp/more"
 "$gen"
 compile more
 bash "$fixtures/replay.sh" ./more
+grep -Fq 'ghost minLength:' generated.rt
+grep -Fq 'ghost maxLength:' generated.rt
+grep -Fq 'ghost minimum: { (pos 0 -ℤ pos 10) ≤ℤ value }' generated.rt
+grep -Fq 'ghost maximum: { value ≤ℤ pos 4 }' generated.rt
+grep -Fq 'ghost minimum: { 1 ≤ value }' generated.rt
+grep -Fq 'ghost minimum: { pos 2147483649 ≤ℤ value }' generated.rt
+grep -Fq 'ghost multipleOf: { value % 5 ≡ 0 }' generated.rt
+grep -Fq 'ghost multipleOf: { value %ℤ pos 5 ≡ pos 0 }' generated.rt
+grep -Fq 'ghost multipleOf: { value %ℤ pos 3 ≡ pos 0 }' generated.rt
+grep -Fq 'ghost not_0: { value ≢ pos 0 }' generated.rt
+grep -Fq 'ghost not_0: { value ≢ [ 46 ] }' generated.rt
+grep -Fq 'ghost format_uuid: { IsUuid value }' generated.rt
+grep -Fq 'ghost format_email: { IsEmailShape value }' generated.rt
+grep -Fq 'ghost format_date: { IsDateShape value }' generated.rt
+grep -Fq 'ghost pattern_bytes:' generated.rt
+grep -Fq 'ghost pattern_prefix:' generated.rt
+grep -Fq 'ghost pattern_suffix:' generated.rt
+grep -Fq 'ghost minItems: { 1 ≤ length value }' generated.rt
+grep -Fq 'ghost maximum: { scaled ≤ℤ pos 99999999 }' generated.rt
+grep -Fq 'pub enum Status { Draft, Published, Archived }' generated.rt
+grep -Fq 'pub enum EmptyEnum {}' generated.rt
+grep -Fq 'domain_impl!(Version,String,direct);' generated.rt
+grep -Fq 'domain_impl!(BigNfa,String,' generated.rt
+if grep -Fq 'domain_impl!(BigNfa,String,direct)' generated.rt; then echo "BigNfa should fall back to runtime NFA" >&2; exit 1; fi
+grep -Fq 'array_domain_impl!(RefInitialsList,Initials,direct);' generated.rt
+if grep -Fq 'array_domain_impl!(MinLenNames,String,direct)' generated.rt; then echo "MinLenNames must keep runtime item validation" >&2; exit 1; fi
+grep -Fq 'ghost not_0: { value ≢ pos 1 }' generated.rt
+if grep -Eq 'pub fn (NotAnEmail|BAD123)\b|pub enum (MailEnum|PatternEnum|LengthPatternEnum) \{[^}]*(NotAnEmail|BAD123)' generated.rt; then echo "Unsound enum constructor leaked into generated.rt" >&2; exit 1; fi
+sed '/^fn main() { host::main(); }$/d' main.rt >entry
+cat "$fixtures/refinements.rt" >>entry
+mv entry main.rt
+compile refinements
+./refinements

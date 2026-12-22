@@ -1,4 +1,4 @@
-#![dialect(Rust)]
+#![dialect(Rattle)]
 use crate::rwf::*;
 use crate::generated::*;
 use crate::model::draft::required;
@@ -12,6 +12,7 @@ pub async fn validate(_ctx: &Context, field: UpdateArticleField, value: &mut Str
     })
 }
 
+#[total]
 pub fn issue(field: UpdateArticleField, code: &str) -> Option<Message> {
     if !matches!(code, "too_short" | "invalid_value") { return None; }
     match field {
@@ -35,7 +36,7 @@ pub async fn action(user: SignedIn, slug: ArticleSlug, input: ArticleForm) -> Ac
       RETURNING slug
     ").await.optional()?;
     match policy::update(if updated.is_some() { 1 } else { 0 }) {
-        303 => Ok(UpdateArticleResponse::Status303(Redirect::To(url!(/article/{slug})))),
+        303 => Ok(UpdateArticleResponse::Status303(Redirect::To(url!(/article/{slug}).page()))),
         404 => Err(Failure::Missing),
         _ => Err(Failure::Database),
     }

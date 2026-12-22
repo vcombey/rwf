@@ -21,6 +21,7 @@ scalar!(u32);
 scalar!(i32);
 scalar!(i64);
 scalar!(bool);
+scalar!(crate::json::Decimal);
 
 impl<T: Parameter> Parameter for Option<T> {
     fn parameter(&self) -> Option<String> {

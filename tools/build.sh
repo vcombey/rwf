@@ -50,7 +50,24 @@ if [[ $mode == sync ]]; then
     bash "$root/tools/sync.sh" "$app" "$pkg/missing.json"
     exit
 fi
-(cd "$pkg" && "$workspace/bazel-bin/${gen##*/}/app")
+generator=$workspace/bazel-bin/${gen##*/}/app
+cache=
+if [[ $mode == dev && $session =~ ^rwf-[a-zA-Z0-9]+$ ]]; then
+    # This directory belongs to rwf dev's mktemp, outside the application.
+    # A new verified generator or a damaged snapshot forces a cold pass.
+    cache=$(dirname "$dest")/generator
+    digest() { openssl dgst -sha256 -r <"$1" | cut -d' ' -f1; }
+    revision=$(digest "$generator")
+    if [[ -f $cache && -f $cache.sum ]]; then
+        cp "$cache" "$pkg/.rwf-previous"
+        if [[ $(cat "$cache.sum") != "$revision $(digest "$pkg/.rwf-previous")" ]]; then
+            unlink "$pkg/.rwf-previous"
+        fi
+    fi
+    (cd "$pkg" && "$generator" --incremental)
+else
+    (cd "$pkg" && "$generator")
+fi
 if [[ $mode == generate ]]; then
     mkdir "$dest"
     if [[ -f $pkg/refresh.sql ]]; then cp "$pkg/refresh.sql" "$dest/"; fi
@@ -61,6 +78,11 @@ if [[ $mode == generate ]]; then
     exit
 fi
 verify "$pkg"
+if [[ -n $cache && -f $pkg/.rwf-next ]]; then
+    checksum=$(digest "$pkg/.rwf-next")
+    mv "$pkg/.rwf-next" "$cache"
+    printf '%s %s\n' "$revision" "$checksum" >"$cache.sum"
+fi
 if [[ $mode != check ]]; then
     mkdir "$dest"
     cp "$workspace/bazel-bin/${pkg##*/}/app" "$dest/app"

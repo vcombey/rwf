@@ -1,0 +1,16 @@
+{"mode": "offline", "rounds": 1, "sizes": [3000], "memory_mib": 2800, "distinct": false, "compare": true, "generation_only": true}
+{"routes": 3000, "baseline_stage_s": 19.5772}
+{"routes": 3000, "stage_host_s": 1.5849}
+{"generator_build_s": 6.706, "actions_us": {}, "rev": "3237c1496bb7566637d2bacf51c67d8c984d4e56"}
+{"routes": 3000, "case": "cold", "iteration": 0, "baseline_s": 22.4549, "full_s": 1.6078}
+{"routes": 3000, "case": "cold", "iteration": 0, "generation_s": 2.112, "generated_bytes": 5129621, "reused": 0, "distinct_sql": 1}
+{"routes": 3000, "case": "cold", "iteration": 0, "byte_parity": true}
+{"routes": 3000, "case": "unchanged", "iteration": 1, "generation_s": 1.9101, "generated_bytes": 5129621, "reused": 3002, "distinct_sql": 1}
+{"routes": 3000, "case": "unchanged", "iteration": 1, "baseline_s": 38.3584, "full_s": 2.0799}
+{"routes": 3000, "case": "unchanged", "iteration": 1, "byte_parity": true}
+{"routes": 3000, "case": "edit", "iteration": 2, "generation_s": 3.1233, "generated_bytes": 5129621, "reused": 3001, "distinct_sql": 1}
+{"routes": 3000, "case": "edit", "iteration": 2, "baseline_s": 36.8649, "full_s": 4.7698}
+{"routes": 3000, "case": "edit", "iteration": 2, "byte_parity": true}
+{"routes": 3000, "offline_database_rejected": true}
+{"routes": 3000, "case": "sql_error", "first_s": 0.5097, "diagnostic": "routes/board1/get.rt:8:16: sql! PostgreSQL prepare failed"}
+{"routes": 3000, "cgroup_peak": 682246144, "memory_events": {"low": "0", "high": "0", "max": "0", "oom": "0", "oom_kill": "0", "oom_group_kill": "0", "sock_throttled": "0"}}

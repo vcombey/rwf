@@ -33,6 +33,13 @@ integer!(i32);
 integer!(u32);
 integer!(i64);
 
+impl Column for crate::json::Decimal {
+    fn column(raw: Option<String>) -> Task<Self> {
+        let text = raw.ok_or(Failure::Database)?;
+        crate::json::Decimal::new(&text).map_err(|_| Failure::Database)
+    }
+}
+
 impl<T: Column> Column for Option<T> {
     fn column(raw: Option<String>) -> Task<Self> {
         match raw { None => Ok(None), Some(s) => Ok(Some(T::column(Some(s))?)) }

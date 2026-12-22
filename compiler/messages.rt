@@ -104,6 +104,6 @@ pub fn emit(data:&Value,out:&mut String) {
         let expr=expression(key,default,inputs(key,raw.text().unwrap()).1,&args);
         out.push_str(&format!("_=>{expr} }} }}\n"));
     }
-    out.push_str(&format!("pub enum Message{{{messages}}} impl Message {{pub fn code(self)->&'static str{{match self{{{codes}}}}}}}\n"));
+    out.push_str(&format!("pub enum Message{{{messages}}} impl Message {{#[total] pub fn code(self)->&'static str{{match self{{{codes}}}}}}}\n"));
     out.push_str(&format!("pub fn issue_message(locale:&str,code:&str,rule:&crate::json::Value)->String {{match code {{ {cases} _=>code.replace(\"_\",\" \") }} }}\n"));
 }

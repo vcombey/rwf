@@ -1,7 +1,8 @@
-#![dialect(Rust)]
+#![dialect(Rattle)]
 use crate::rwf::*;
 use crate::generated::*;
 
+#[total]
 pub fn issue(field: LoginField, code: &str) -> Option<Message> {
     if matches!(field, LoginField::Email) && matches!(code, "too_short" | "invalid_value") {
         Some(Message::EmailInvalid)

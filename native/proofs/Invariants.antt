@@ -1,0 +1,93 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use
+    Bool, List, Some, cond, drop, eqb, false, length, pos, take, true, ℤ, ◌&&◌, ◌||◌, ◌≡◌, ◌≤ℤ◌
+from Rattle.rwf_rules.crate.given use
+    byte_in_ranges-given, bytes_ends_with-given, bytes_eq-given, bytes_in_ranges-given,
+    bytes_starts_with-given, is_date_bytes-given, is_email-given, is_ipv4-given,
+    is_time_bytes-given, is_uuid-given, parse_scaled_i64-given
+from Rattle.rwf_rules.specs use in_ranges, is_digit, is_hex, matches_class
+from native.List use get_elem?
+
+abbrev pub bytes_eq {𝓁} : bytes_eq-given {𝓁, _}
+bytes_eq = record {
+  loop-i = λ now. (now.i ≤ length now.a.now) × ((j : ℕ) → j < now.i → get_elem? now.a.now j ≡ get_elem? now.b.now j);
+  loop-i-measure = λ now. length now.a - now.i;
+}
+
+abbrev pub bytes_starts_with {𝓁} : bytes_starts_with-given {𝓁, _}
+bytes_starts_with = record {
+  loop-i = λ now. (now.i ≤ length now.prefix.now) × ((j : ℕ) → j < now.i → get_elem? now.text.now j ≡ get_elem? now.prefix.now j);
+  loop-i-measure = λ now. length now.prefix - now.i;
+}
+
+abbrev pub bytes_ends_with {𝓁} : bytes_ends_with-given {𝓁, _}
+bytes_ends_with = record {
+  loop-i = λ now. (now.i ≤ length now.suffix.now) × ((j : ℕ) → j < now.i → get_elem? now.text.now (now.offset + j) ≡ get_elem? now.suffix.now j);
+  loop-i-measure = λ now. length now.suffix - now.i;
+}
+
+abbrev pub byte_in_ranges {𝓁} : byte_in_ranges-given {𝓁, _}
+byte_in_ranges = record {
+  loop-pair = λ now. in_ranges now.pair-iterator now.byte ≡ in_ranges now.ranges.now now.byte;
+}
+
+abbrev pub bytes_in_ranges {𝓁} : bytes_in_ranges-given {𝓁, _}
+bytes_in_ranges = record {
+  loop-i = λ now. (now.i ≤ length now.text.now) × ((j byte : ℕ) → j < now.i → get_elem? now.text.now j ≡ Some byte → matches_class now.negated now.ranges.now byte ≡ true);
+  loop-i-measure = λ now. length now.text - now.i;
+}
+
+abbrev pub is_uuid {𝓁} : is_uuid-given {𝓁, _}
+is_uuid = record {
+  loop-i = λ now. (now.i ≤ 36) × ((j byte : ℕ) → j < now.i → get_elem? now.b.now j ≡ Some byte → cond (eqb j 8 || eqb j 13 || eqb j 18 || eqb j 23) (eqb byte 45) (is_hex byte) ≡ true);
+  loop-i-measure = λ now. 36 - now.i;
+}
+
+abbrev pub is_date_bytes {𝓁} : is_date_bytes-given {𝓁, _}
+is_date_bytes = record {
+  loop-i = λ now. (now.i ≤ 10) × ((j byte : ℕ) → j < now.i → get_elem? now.b.now j ≡ Some byte → cond (eqb j 4 || eqb j 7) (eqb byte 45) (is_digit byte) ≡ true);
+  loop-i-measure = λ now. 10 - now.i;
+}
+
+abbrev pub is_time_bytes {𝓁} : is_time_bytes-given {𝓁, _}
+is_time_bytes = record {
+  loop-pos = λ now. now.pos ≤ length now.b.now;
+  loop-pos-measure = λ now. length now.b - now.pos;
+}
+
+abbrev pub is_ipv4 {𝓁} : is_ipv4-given {𝓁, _}
+is_ipv4 = record {
+  loop-parts = λ now. (now.parts ≤ 4) × (now.i ≤ length now.b.now);
+  loop-parts-measure = λ now. 4 - now.parts;
+  loop-i = λ now. (now.start ≤ now.i) × (now.i ≤ length now.b.now) × (now.i - now.start ≤ 3) × (now.val ≤ 255);
+  loop-i-measure = λ now. length now.b - now.i;
+}
+
+abbrev pub is_email {𝓁} : is_email-given {𝓁, _}
+is_email = record {
+  loop-i = λ now. (now.i ≤ length now.b.now) × (now.at ≡ length now.b.now);
+  loop-i-measure = λ now. length now.b - now.i;
+  loop-j = λ now. (now.j ≤ now.at) × (now.seg ≤ now.j);
+  loop-j-measure = λ now. now.at - now.j;
+  loop-k = λ now. (now.k ≤ length now.b.now) × (now.label ≤ 63);
+  loop-k-measure = λ now. length now.b - now.k;
+}
+
+abbrev pub parse_scaled_i64 {𝓁} : parse_scaled_i64-given {𝓁, _}
+parse_scaled_i64 = record {
+  loop-scan = λ now. (now.scan ≤ length now.b.now) × (now.exp_pos ≡ length now.b.now);
+  loop-scan-measure = λ now. length now.b - now.scan;
+  loop-epos = λ now. (now.epos ≤ length now.b.now) × (pos 0 ≤ℤ now.exp) × (now.exp ≤ℤ pos 10000009);
+  loop-epos-measure = λ now. length now.b - now.epos;
+  loop-p = λ now. (now.p ≤ now.exp_pos) × (pos 0 ≤ℤ now.frac_digits) × (now.frac_digits ≤ℤ pos 1000000);
+  loop-p-measure = λ now. now.exp_pos - now.p;
+  loop-q = λ now. (now.q ≤ now.exp_pos) × (now.first_nz ≤ now.exp_pos) × (now.last_nz ≤ now.exp_pos) × ((now.first_nz < now.exp_pos) → (now.first_nz ≤ now.last_nz) × (now.last_nz < now.q));
+  loop-q-measure = λ now. now.exp_pos - now.q;
+  loop-r = λ now. now.r ≤ now.last_nz + 1;
+  loop-r-measure = λ now. now.last_nz + 1 - now.r;
+  loop-z = λ now. now.z ≤ now.shift_u;
+  loop-z-measure = λ now. now.shift_u - now.z;
+}

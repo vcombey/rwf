@@ -1,4 +1,4 @@
-#![dialect(Rust)]
+#![dialect(Rattle)]
 use crate::rwf::*;
 use crate::generated::*;
 
@@ -6,6 +6,7 @@ pub async fn validate(_ctx: &Context, _field: CommentField, value: &mut String) 
     Ok(crate::model::draft::required(value, Message::EnterComment, true))
 }
 
+#[total]
 pub fn issue(_field: CommentField, code: &str) -> Option<Message> {
     if code == "too_short" { Some(Message::EnterComment) } else { None }
 }

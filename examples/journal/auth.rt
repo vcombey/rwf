@@ -1,9 +1,9 @@
-#![dialect(Rust)]
+#![dialect(Rattle)]
 use crate::rwf::*;
 use crate::generated::*;
 
 pub fn login_url() -> Option<Url> {
-    Some(url!(/login))
+    Some(url!(/login).page())
 }
 
 pub async fn sign_in_identity(identity: Identity) -> Task<Redirect> {
@@ -15,5 +15,5 @@ pub async fn sign_in_identity(identity: Identity) -> Task<Redirect> {
     if let Some(row) = account {
         return Ok(Redirect::SignIn(row.user_id, url!(/)));
     }
-    Ok(Redirect::To(url!(/login)))
+    Ok(Redirect::To(url!(/login).page()))
 }

@@ -27,7 +27,7 @@ pub async fn action<F: Format<Greeting>>(_config: Config, name: String) -> Actio
 - **HTML and HTMX** share actions, typed links and validation. [Post a comment](examples/journal/routes/article/_slug/comments/get.rt) without losing your place.
 - **Auto Refresh** uses PostgreSQL notifications and WebSockets. [Choose which changes a page watches](examples/journal/refresh.rt) by table or key.
 - **Translations** come from [a MessageFormat 2 catalog](examples/journal/messages.mf2.json). [Login](examples/journal/routes/login/post.rt) uses the request locale for errors.
-- **Dependent types** let you state a property of a function. The [Journal policies](examples/journal/specs/policy.rt) check how a supplied length or row count maps to an HTTP status. This property does not verify the database, the supplied count or the entire application.
+- **Dependent types** carry OpenAPI bounds into [Journal’s pagination calculation](examples/journal/README.md#what-rattle-checks-in-the-feed). RWF generates ghost fields for integer bounds and Unicode string lengths. Pure [framework rules](native/rules.rt) use `#![total]` by default. The [Journal policies](examples/journal/specs/policy.rt) check how a supplied length or row count maps to an HTTP status. This property does not verify the database, the supplied count or the entire application.
 
 ## View components
 
@@ -56,6 +56,40 @@ fn preview(title: &str, author: &str) -> Html {
 
 Inside an element, `{expr}` escapes text and inserts an `Html` fragment directly. Plain text and explicit strings can share a line, as in `<p>Hello,{" "}{name}!</p>`. Use explicit strings for literal braces or a less-than sign. When migrating older views, replace `@{page}` with `{page}`. Ordinary function calls such as `{tags(items)}` still work. See the [component design](docs/adr/0001-view-component-calls.md) for examples.
 
+## Route loading views
+
+Add [`routes/loading.rt`](examples/journal/routes/loading.rt) to show a placeholder when opening a page takes longer than 150 ms. Use `pub fn loading() -> Html` for a language-independent skeleton. To translate the view, declare the locale as in [Journal's article view](examples/journal/routes/article/loading.rt).
+
+```rust
+#![dialect(Rust)]
+use crate::rwf::*;
+use crate::generated::*;
+
+pub fn loading(locale: &str) -> Html {
+    html! { <p role="status">{msg_loading_article(locale)}</p> }
+}
+```
+
+The closest loading file above the destination GET wins. Keep it synchronous and independent of user data. A boosted link with a typed `href={url!(...)}` uses a template already in the current document. Links sharing a loading file reuse the same template in the page language. Forms, fragment requests and Auto Refresh leave the page in place.
+
+On a direct visit or reload, the server can stream the layout and placeholder while the action runs. JavaScript applies the final document from the same response. Authentication runs first. Routes with dynamic response headers or possible redirects wait for a complete response. Once streaming starts, the HTTP status stays 200 even if the action later fails. RWF shows the error page, marks it `noindex` and logs the action status. JSON and HTMX requests retain their HTTP status.
+
+### Typed HTML and HTMX destinations
+
+Write the HTTP method once, on the element that sends the request. Given Journal's routes, a link and a form can share the same destination.
+
+```rust
+let login = url!(/login);
+html! {
+    <a href={login.clone()}>Sign in</a>
+    <form method="post" action={login}><input name="email" /></form>
+}
+```
+
+A button with `hx-delete={url!(/login)}` fails to compile. RWF checks the operation's path and query arguments and requires an HTML response or redirect for a default swap. Use `hx-swap="none"` for a mutation that returns 204. Keep `method` and `action` on forms to retain validation and native submission.
+
+A reusable component can accept `action: RouteUrl<R>` with `R: Supports<method::POST>` for form submission or `R: Fragment<method::POST>` for an HTML selection. Use `.page()` when passing a multi-method destination to an API expecting a page-only `Url`. The generator checks simple ID selectors against declarations in application sources. Test dynamic selectors, conditional content and the resulting DOM in a browser. See [the comparison and tests in French](docs/htmx-typing.md).
+
 ## Start a project
 
 ```sh
@@ -77,6 +111,8 @@ rwf dev --port 8000
 ```
 
 Visit [the greeting](http://127.0.0.1:8000/hello/Ada) and edit `routes/hello/_name/get.rt`. The development server keeps the last verified build available during a rebuild. A failed check leaves it running.
+
+Within one `rwf dev` session, the generator reuses unchanged view expansions and route code. Changing a module path or function signature invalidates the view cache. Each build still checks every distinct prepared SQL query against PostgreSQL, checks each call's projection, and requires both Bazel verdicts. The cache lives in the private development directory and disappears when the session ends. See the [compilation benchmarks](benchmarks/compilation/README.md).
 
 ## Sessions and optional OAuth / OpenID Connect
 
@@ -116,6 +152,8 @@ A `layout.rt` wraps pages in its directory and subdirectories. Put the child whe
 On a boosted page link, RWF uses `HX-Current-URL` to skip shared layouts on the server and `HX-Retarget` to update the deepest shared layout's child. For example, a layout in `routes/profile/_username/` persists across Alice's tabs and reruns when opening Bob's profile. Query parameters do not change layout identity. Opening a URL directly or signing in loads the full document.
 
 An explicit `hx-get` or a boosted link targeting a local element receives the action's HTML without route layouts. If a local update uses `hx-push-url`, keep the new URL consistent with the layouts on screen. See the [navigation decision](docs/adr/0004-shared-layout-navigation.md).
+
+The starter and Journal put `hx-sync="body:replace"` on navigation links or their navigation menu. A second click cancels the previous request. Back and forward cancel it with `htmx:abort`. Keep forms and independent previews outside that group. Use `hx-push-url="false"` for a boosted preview that should leave the address bar unchanged.
 
 ## Async execution
 

@@ -1,12 +1,12 @@
-#![dialect(Rust)]
+#![dialect(Rattle)]
 use crate::rwf::*;
-use crate::components::feed::{feed, Source};
+use crate::components::feed::{feed, home, Source};
 use crate::generated::*;
 
 pub async fn action(ctx: Visitor, tag: Option<String>, filter: Option<FeedFilter>, page: Option<PageNumber>) -> Action<HomeResponse> {
     let signed = ctx.user.is_some();
-    let following = filter.is_some() && signed;
-    crate::refresh::home(&ctx.user, following, &tag, true);
+    let selection = home(ctx.user, filter);
+    crate::refresh::home(&selection, &tag, true);
     let active = match &tag {
         Some(t) if !t.is_empty() => format!("#{t}"),
         _ => String::new(),
@@ -38,12 +38,16 @@ pub async fn action(ctx: Visitor, tag: Option<String>, filter: Option<FeedFilter
       </header>
       <div class="grid items-start gap-6 md:grid-cols-[minmax(0,1fr)_12rem]">
         <section>
-          <nav class="flex flex-wrap items-center gap-2" aria-label="Article feeds">
+          <nav
+            hx-sync="body:replace"
+            class="flex flex-wrap items-center gap-2"
+            aria-label="Article feeds"
+          >
             <ui-button><a data-slot="button" href={url!(/)}>{"Global feed"}</a></ui-button>
             {subscriptions}
             <strong class="empty:hidden">{active}</strong>
           </nav>
-          <Feed user_id={ctx.user} source={Source::Home(tag, following)} {page} />
+          <Feed source={Source::Home(selection, tag)} {page} />
         </section>
         <aside class="grid gap-2">
           <header><h2 class="text-lg font-semibold">Popular tags</h2></header>

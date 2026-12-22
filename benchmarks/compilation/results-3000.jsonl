@@ -1,0 +1,8 @@
+{"mode": "offline", "rounds": 1, "sizes": [3000]}
+{"routes": 3000, "stage_host_s": 65.9075}
+{"generator_build_s": 26.9552, "actions_us": {}, "rev": "3237c1496bb7566637d2bacf51c67d8c984d4e56"}
+{"routes": 3000, "case": "cold", "iteration": 0, "generation_s": 72.2873, "generated_bytes": 5129621}
+{"routes": 3000, "case": "cold", "iteration": 0, "compile_failed_s": 136.7554}
+{"routes": 3000, "case": "sql_error", "first_s": 2.8184, "diagnostic": "routes/board1/get.rt:8:16: sql! PostgreSQL prepare failed"}
+{"routes": 3000, "failure": "compiler exited -9"}
+{"routes": 3000, "cgroup_peak": 2936012800, "memory_events": {"low": "0", "high": "0", "max": "51955", "oom": "1", "oom_kill": "1", "oom_group_kill": "0", "sock_throttled": "0"}}

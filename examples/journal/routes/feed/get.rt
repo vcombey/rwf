@@ -1,11 +1,11 @@
-#![dialect(Rust)]
+#![dialect(Rattle)]
 use crate::rwf::*;
-use crate::components::feed::{feed, Source};
+use crate::components::feed::{feed, home, Source};
 use crate::generated::*;
 
 pub async fn action(ctx: Visitor, tag: Option<String>, filter: Option<FeedFilter>, page: Option<PageNumber>) -> Action<FeedResponse> {
-    let following = filter.is_some() && ctx.user.is_some();
-    crate::refresh::home(&ctx.user, following, &tag, false);
-    let posts = feed(ctx.user, Source::Home(tag, following), page).await?;
+    let selection = home(ctx.user, filter);
+    crate::refresh::home(&selection, &tag, false);
+    let posts = feed(Source::Home(selection, tag), page).await?;
     Ok(FeedResponse::Status200(posts))
 }

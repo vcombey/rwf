@@ -1,16 +1,20 @@
-#![dialect(Rust)]
+#![dialect(Rattle)]
+use std::marker::Unconditional;
 use crate::rwf::*;
 use crate::generated::*;
-use crate::components::social::{favorite, tags};
+use crate::components::social::{favorite, favorite_action, tags};
+use crate::components::profile::Tab;
 
-fn page_link(link: &impl Fn(PageNumber) -> (Url, Url), page: i32, label: &str) -> Html {
+fn page_link(link: &(impl Fn(PageNumber) -> (Url, Url) + Unconditional), page: i32, label: &str) -> Html {
     let Ok(number) = PageNumber::new(page) else { return html! {}; };
+    let page = number.value();
     let (href, target) = link(number);
     html! {
       <ui-pagination-item>
         <ui-pagination-link page={(page+1).to_string()}>
           <a
             data-slot="pagination-link"
+            hx-sync="body:replace"
             hx-target="#article-feed"
             hx-swap="outerHTML"
             hx-get={target}
@@ -24,9 +28,16 @@ fn page_link(link: &impl Fn(PageNumber) -> (Url, Url), page: i32, label: &str) -
     }
 }
 
-fn pagination(link: impl Fn(PageNumber) -> (Url, Url), page: i32, more: bool) -> Html {
+#[total]
+fn pagination_count(page: Option<&PageNumber>, more: bool) -> i32 {
+    let index = match page { Some(n) => n.value(), None => 0 };
+    index + if more { 2 } else { 1 }
+}
+
+fn pagination(link: impl Fn(PageNumber) -> (Url, Url) + Unconditional + Drop, number: Option<PageNumber>, more: bool) -> Html {
+    let page = match &number { Some(n) => n.value(), None => 0 };
     if page == 0 && !more { return html! {}; }
-    let count = page + if more { 2 } else { 1 };
+    let count = pagination_count(number.as_ref(), more);
     html! {
       <ui-pagination aria-label="Pagination" page={(page+1).to_string()} page-count={count.to_string()}>
         <ui-pagination-list data-slot="pagination-list">
@@ -37,19 +48,39 @@ fn pagination(link: impl Fn(PageNumber) -> (Url, Url), page: i32, more: bool) ->
     }
 }
 
-pub enum Source {
-    Home(Option<String>, bool),
-    Profile(Username, bool),
+#[total]
+fn page_offset(page: &PageNumber) -> i32 {
+    page.value() * 10
 }
 
-pub async fn feed(user_id: Option<UserId>, source: Source, page: Option<PageNumber>) -> Task<Html> {
-    let (author, favorites, tag, following) = match source {
-        Source::Home(tag, following) => (None, false, tag, following),
-        Source::Profile(name, favorites) => (Some(name), favorites, None, false),
+#[derive(Drop)]
+pub enum HomeFeed {
+    Global(Option<UserId>),
+    Following(UserId),
+}
+
+#[total]
+pub fn home(viewer: Option<UserId>, filter: Option<FeedFilter>) -> HomeFeed {
+    match (viewer, filter) {
+        (Some(id), Some(_)) => HomeFeed::Following(id),
+        (user, _) => HomeFeed::Global(user),
+    }
+}
+
+#[derive(Drop)]
+pub enum Source {
+    Home(HomeFeed, Option<String>),
+    Profile(Option<UserId>, Username, Tab),
+}
+
+pub async fn feed(source: Source, page: Option<PageNumber>) -> Task<Html> {
+    let (author, favorites, tag, following, user_id) = match source {
+        Source::Home(HomeFeed::Global(viewer), tag) => (None, false, tag, false, viewer),
+        Source::Home(HomeFeed::Following(id), tag) => (None, false, tag, true, Some(id)),
+        Source::Profile(viewer, name, tab) => (Some(name), matches!(tab, Tab::Favorites), None, false, viewer),
     };
-    let index = page.map(|v| v.into_inner()).unwrap_or(0);
     let tag = tag.unwrap_or_default();
-    let offset = index * 10;
+    let offset = match &page { Some(n) => page_offset(n), None => 0 };
     let mut rows = sql!("
       SELECT
         a.slug,
@@ -108,19 +139,20 @@ pub async fn feed(user_id: Option<UserId>, source: Source, page: Option<PageNumb
                   class="flex flex-wrap items-center justify-between gap-2 text-sm text-(--ui-muted-foreground)"
                 >
                   <div>
-                    <a href={url!(/profile/{a.username})}>{a.username}</a>
+                    <a hx-sync="body:replace" href={url!(/profile/{a.username})}>
+                      {a.username}
+                    </a>
                     <small class="ms-2">{a.published}</small>
                   </div>
                   <Favorite
                     slug={&a.slug}
                     count={a.total}
-                    mine={a.favorited}
-                    signed={user_id.is_some()}
+                    action={favorite_action(user_id.is_some(), a.favorited)}
                   />
                 </header>
                 <section>
                   <h2 class="text-lg font-semibold">
-                    <a href={url!(/article/{a.slug})}>{a.title}</a>
+                    <a hx-sync="body:replace" href={url!(/article/{a.slug})}>{a.title}</a>
                   </h2>
                   <p>{a.description}</p>
                 </section>
@@ -133,7 +165,7 @@ pub async fn feed(user_id: Option<UserId>, source: Source, page: Option<PageNumb
     Ok(html! {
       <div id="article-feed">
         {entries}
-        <Pagination {link} page={index} {more} />
+        <Pagination {link} number={page} {more} />
       </div>
     })
 }
