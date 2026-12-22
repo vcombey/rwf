@@ -151,7 +151,14 @@ request POST "$path" 201 '"node_id":"empty"' '{}'
 request POST "$path" 422 '"failure_reason":"INVALID_REVIEW_EFFORT"' '{"review_effort":"other"}'
 grep -Fq '"message":"unknown effort"' response
 request POST "$path" 422 'invalid_value' '{"review_effort":true}'
-echo 'PASS GitHub 3.1, 11 operations, 22 requests, public identifiers and typed headers'
+# The local fixture labels each input state. A missing required body must
+# still fail in the MCP adapter before it can reach the action.
+review='{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"pulls/request-copilot-code-review","arguments":{"owner":"example","repo":"demo","pull_number":42'
+request POST /mcp 200 '"node_id":"omitted"' "$review"'}}}'
+request POST /mcp 200 '"node_id":"null"' "$review"',"body":null}}}'
+request POST /mcp 200 '"node_id":"empty"' "$review"',"body":{}}}}'
+request POST /mcp 200 '"code":-32602' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"actions/create-repo-variable","arguments":{"owner":"example","repo":"demo"}}}'
+echo 'PASS GitHub 3.1, 11 operations, 22 HTTP and 4 MCP requests, public identifiers and typed headers'
 
 cd "$tmp/stripe"
 reject mixed 'field collision'

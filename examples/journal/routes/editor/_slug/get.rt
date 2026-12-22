@@ -1,6 +1,7 @@
 #![dialect(Rattle)]
 use crate::rwf::*;
 use crate::generated::*;
+use crate::components::editor::editor;
 
 pub async fn action(user: SignedIn, slug: ArticleSlug, form: UpdateArticleView) -> Action<EditArticleResponse> {
     let a = sql!("
@@ -8,8 +9,14 @@ pub async fn action(user: SignedIn, slug: ArticleSlug, form: UpdateArticleView) 
       FROM articles
       WHERE slug = {slug} AND author_id = {user.id}
     ").await?;
-    Ok(EditArticleResponse::Status200(crate::components::editor::editor(
-        url!(/editor/{slug}), "Edit article", form.title.or(a.title.into_inner()),
-        form.description.or(a.description.into_inner()), form.body.or(a.body.into_inner()), form.tags.or(a.tags.join(","))
-    )))
+    Ok(EditArticleResponse::Status200(html! {
+      <Editor
+        action={url!(/editor/{slug})}
+        heading="Edit article"
+        title={form.title.or(a.title.into_inner())}
+        description={form.description.or(a.description.into_inner())}
+        body={form.body.or(a.body.into_inner())}
+        tags={form.tags.or(a.tags.join(","))}
+      />
+    }))
 }

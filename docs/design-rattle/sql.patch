@@ -1,0 +1,32 @@
+--- a/examples/journal/model/account.rt
++++ b/examples/journal/model/account.rt
+@@ -8,7 +8,7 @@
+     let current = owner.clone();
+     let conflict = sql!("
+-      SELECT id FROM users WHERE username = {name} AND id IS DISTINCT FROM {current}::uuid LIMIT 1
+-    ").await.optional()?;
+-    Ok(if conflict.is_some() { Some(Message::UsernameTaken) } else { None })
++      SELECT EXISTS (SELECT 1 FROM users WHERE username = {name} AND id IS DISTINCT FROM {current}::uuid) AS taken
++    ").await?;
++    Ok(if conflict.taken { Some(Message::UsernameTaken) } else { None })
+ }
+
+@@ -17,7 +17,7 @@
+     let address = value.trim().to_string();
+     let conflict = sql!("
+-      SELECT id FROM users WHERE email = lower({address}) AND id IS DISTINCT FROM {current}::uuid LIMIT 1
+-    ").await.optional()?;
+-    Ok(if conflict.is_some() { Some(Message::EmailTaken) } else { None })
++      SELECT EXISTS (SELECT 1 FROM users WHERE email = lower({address}) AND id IS DISTINCT FROM {current}::uuid) AS taken
++    ").await?;
++    Ok(if conflict.taken { Some(Message::EmailTaken) } else { None })
+ }
+
+--- a/examples/journal/routes/profile/_username/feed/get.rt
++++ b/examples/journal/routes/profile/_username/feed/get.rt
+@@ -6,4 +6,4 @@
+ pub async fn action(ctx: Context, username: Username, page: Option<PageNumber>, favorites: Option<bool>) -> Action<ProfileFeedResponse> {
+     let profile = sql!("
+-      SELECT id FROM users WHERE username = {username} LIMIT 1
++      SELECT id FROM users WHERE username = {username}
+     ").await?;

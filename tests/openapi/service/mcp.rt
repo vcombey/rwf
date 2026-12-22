@@ -1,0 +1,6 @@
+#![dialect(Rust)]
+use crate::generated::McpTool;
+
+pub fn tools() -> Vec<McpTool> {
+    vec![McpTool::PullsRequestCopilotCodeReview, McpTool::ActionsCreateRepoVariable]
+}

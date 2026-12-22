@@ -461,11 +461,11 @@
             "file": "examples/journal/model/account.rt",
             "lines": [
               17,
-              29
+              31
             ],
             "detail": [
-              "Journal checks conflicts against PostgreSQL. The unique constraint remains authoritative when two requests arrive together.",
-              "Journal recherche les conflits dans PostgreSQL. La contrainte d’unicité tranche les soumissions simultanées."
+              "Journal uses SELECT EXISTS to check whether another account already owns the username. The unique constraint remains authoritative when two requests arrive together.",
+              "Journal utilise SELECT EXISTS pour vérifier si un autre compte possède déjà ce nom. La contrainte d’unicité tranche les soumissions simultanées."
             ]
           }
         ],
@@ -569,8 +569,8 @@
             ],
             "file": "examples/journal/mcp.rt",
             "detail": [
-              "Journal selects three operations from the generated enumeration. Check the individual operations in OpenAPI before adding a tool.",
-              "Journal sélectionne trois opérations dans l’énumération générée. Vérifiez les opérations dans OpenAPI avant d’ajouter un outil."
+              "Journal selects three operations from the generated enumeration. Check each operation in OpenAPI. For an optional JSON request body, you can omit <code>body</code> from the tool arguments. Passing <code>null</code> requires a nullable schema. Journal’s search requires a body, so pass <code>body: {}</code> to search without filters.",
+              "Journal sélectionne trois opérations dans l’énumération générée. Vérifiez chaque opération dans OpenAPI. Si le corps JSON est facultatif, vous pouvez omettre <code>body</code> dans les arguments de l’outil. La valeur <code>null</code> exige un schéma qui l’accepte. La recherche de Journal exige un corps. Passez <code>body: {}</code> pour chercher sans filtre."
             ]
           }
         ],

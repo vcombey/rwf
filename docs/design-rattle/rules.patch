@@ -1,0 +1,100 @@
+--- a/examples/journal/model/draft.rt
++++ b/examples/journal/model/draft.rt
+@@ -7,2 +7,22 @@
+     None
+ }
++
++pub enum Rule { Trim(Message), Preserve(Message), Optional }
++
++impl Rule {
++    pub fn validate(self, value: &mut String) -> Option<Message> {
++        match self {
++            Self::Trim(error) => required(value, error, true),
++            Self::Preserve(error) => required(value, error, false),
++            Self::Optional => None,
++        }
++    }
++
++    pub fn issue(self, code: &str) -> Option<Message> {
++        if !matches!(code, "too_short" | "invalid_value") { return None; }
++        match self {
++            Self::Trim(error) | Self::Preserve(error) => Some(error),
++            Self::Optional => None,
++        }
++    }
++}
+--- a/examples/journal/routes/articles/post.rt
++++ b/examples/journal/routes/articles/post.rt
+@@ -2,23 +2,21 @@
+ use crate::rwf::*;
+ use crate::generated::*;
+-use crate::model::draft::required;
++use crate::model::draft::Rule;
++
++fn rule(field: CreateArticleField) -> Rule {
++    match field {
++        CreateArticleField::Title => Rule::Trim(Message::EnterTitle),
++        CreateArticleField::Description => Rule::Trim(Message::EnterDescription),
++        CreateArticleField::Body => Rule::Preserve(Message::EnterBody),
++        CreateArticleField::Tags => Rule::Optional,
++    }
++}
+
+ pub async fn validate(_ctx: &Context, field: CreateArticleField, value: &mut String) -> Task<Option<Message>> {
+-    Ok(match field {
+-        CreateArticleField::Title => required(value, Message::EnterTitle, true),
+-        CreateArticleField::Description => required(value, Message::EnterDescription, true),
+-        CreateArticleField::Body => required(value, Message::EnterBody, false),
+-        CreateArticleField::Tags => None,
+-    })
++    Ok(rule(field).validate(value))
+ }
+
+ pub fn issue(field: CreateArticleField, code: &str) -> Option<Message> {
+-    if !matches!(code, "too_short" | "invalid_value") { return None; }
+-    match field {
+-        CreateArticleField::Title => Some(Message::EnterTitle),
+-        CreateArticleField::Description => Some(Message::EnterDescription),
+-        CreateArticleField::Body => Some(Message::EnterBody),
+-        CreateArticleField::Tags => None,
+-    }
++    rule(field).issue(code)
+ }
+
+--- a/examples/journal/routes/editor/_slug/post.rt
++++ b/examples/journal/routes/editor/_slug/post.rt
+@@ -2,22 +2,20 @@
+ use crate::rwf::*;
+ use crate::generated::*;
+-use crate::model::draft::required;
++use crate::model::draft::Rule;
++
++fn rule(field: UpdateArticleField) -> Rule {
++    match field {
++        UpdateArticleField::Title => Rule::Trim(Message::EnterTitle),
++        UpdateArticleField::Description => Rule::Trim(Message::EnterDescription),
++        UpdateArticleField::Body => Rule::Preserve(Message::EnterBody),
++        UpdateArticleField::Tags => Rule::Optional,
++    }
++}
+
+ pub async fn validate(_ctx: &Context, field: UpdateArticleField, value: &mut String) -> Task<Option<Message>> {
+-    Ok(match field {
+-        UpdateArticleField::Title => required(value, Message::EnterTitle, true),
+-        UpdateArticleField::Description => required(value, Message::EnterDescription, true),
+-        UpdateArticleField::Body => required(value, Message::EnterBody, false),
+-        UpdateArticleField::Tags => None,
+-    })
++    Ok(rule(field).validate(value))
+ }
+
+ pub fn issue(field: UpdateArticleField, code: &str) -> Option<Message> {
+-    if !matches!(code, "too_short" | "invalid_value") { return None; }
+-    match field {
+-        UpdateArticleField::Title => Some(Message::EnterTitle),
+-        UpdateArticleField::Description => Some(Message::EnterDescription),
+-        UpdateArticleField::Body => Some(Message::EnterBody),
+-        UpdateArticleField::Tags => None,
+-    }
++    rule(field).issue(code)
+ }
