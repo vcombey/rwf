@@ -682,12 +682,12 @@
         ],
         "file": "examples/journal/routes/article/_slug/comments/get.rt",
         "lines": [
-          8,
+          9,
           25
         ],
         "detail": [
-          "The form disables history changes and swaps. On 204 the browser clears the body field. A validation error keeps the text available for correction.",
-          "Le formulaire désactive la modification de l’historique et le remplacement du contenu. Sur 204 le navigateur vide le champ body. Une erreur de validation conserve le texte à corriger."
+          "The Textarea and Submit component tags name their arguments. The form disables history changes and swaps. On 204 the browser clears the body field. A validation error keeps the text available for correction.",
+          "Les balises de composants Textarea et Submit nomment leurs arguments. Le formulaire désactive la modification de l’historique et le remplacement du contenu. Sur 204 le navigateur vide le champ body. Une erreur de validation conserve le texte à corriger."
         ],
         "tips": [
           [
