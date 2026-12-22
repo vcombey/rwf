@@ -1,0 +1,53 @@
+compiler/routes.rt
+  s_8b19508c451b02::t_05df3a08fb294f 611
+docs/design-rattle/README.md
+  s_8b19508c451b02::t_59b783d4306d47 1-233
+docs/design-rattle/editor.patch
+  s_8b19508c451b02::t_75c95ec9e2d55a 1-49
+docs/design-rattle/essais.py
+  s_8b19508c451b02::t_2872fd570a5dfc 1-108
+docs/design-rattle/mcp.patch
+  s_8b19508c451b02::t_545b569a5e2997 1-9
+docs/design-rattle/optional.patch
+  s_8b19508c451b02::t_a117c72f552ae1 1-21
+docs/design-rattle/query.patch
+  s_8b19508c451b02::t_b3fa6dc2ebdc47 1-48
+docs/design-rattle/replay.py
+  s_8b19508c451b02::t_2d9e283078c0b5 1-111
+docs/design-rattle/rules.patch
+  s_8b19508c451b02::t_ab1b4e6a8b7cbc 1-100
+docs/design-rattle/sql.patch
+  s_8b19508c451b02::t_f9d1cda646edea 1-32
+examples/journal/model/account.rt
+  s_8b19508c451b02::t_be88a06c40b112 26-30,49-53
+examples/journal/routes/editor/[slug]/get.rt
+  s_8b19508c451b02::t_16eb8910997772 4,12-21
+examples/journal/routes/editor/get.rt
+  s_8b19508c451b02::t_bfd1be748d1fd2 4,7-16
+examples/journal/routes/profile/[username]/feed/get.rt
+  s_8b19508c451b02::t_2a0f48f955cdca 9
+site/guide.json
+  s_8b19508c451b02::t_d2fc86c5ec599b 464,467-468,572-573
+tests/openapi.sh
+  s_8b19508c451b02::t_a8e5837e10d419 161-168
+tests/openapi/README.md
+  s_8b19508c451b02::t_0978fe471fb9e4 7
+tests/openapi/service/mcp.rt
+  s_8b19508c451b02::t_1dac4186791239 1-6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "cd041094b1cc636614dfc76d3ec7cc1feaf5799d",
+  "prompts": {},
+  "sessions": {
+    "s_8b19508c451b02": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29d98-3c4c-7082-82f9-3511130dd1d5",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    }
+  }
+}
