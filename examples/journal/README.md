@@ -34,13 +34,15 @@ fn page_offset(page: &PageNumber) -> i32 {
 
 [OpenAPI](openapi.yaml) bounds `PageNumber` from 0 to 99,999. The generator emits ghost fields for those bounds and postconditions on `value()` and `into_inner()`. The constructor and decoder check the input before building the value. The proof can then use the bounds without parsing the schema again. The largest offset is 999,990.
 
-The same mechanism carries the minimum of 1 from `CommentId` to the database type `ArticleCommentId`. It covers representable integer literals in `minimum` and `maximum` on named integer domains. String lengths, patterns and other schema rules still use runtime validation.
+The same mechanism carries the minimum of 1 from `CommentId` to the database type `ArticleCommentId`. Named integer domains support representable integer limits, including strict bounds. For strings, the generator proves `minLength` and `maxLength` in Unicode scalar values. For example, `ArticleFormTitle` accepts 1 through 200 characters, even when each takes several UTF-8 bytes. Patterns and email formats still use runtime validation.
+
+[Journal policies](specs/policy.rt) and [RWF decisions](../../native/rules.rt) use `#![total]` by default. In modules that also query PostgreSQL or render HTML, `#[total]` marks individual decisions such as [choosing a follow action](components/social.rt). The [feed](components/feed.rt) requires a user ID to select the following feed. A guest requesting that filter sees the global feed.
 
 ## Tests
 
 Run from the repository root. These tests write to the database. Use fresh disposable databases for independent runs.
 
-- `bash tests/pagination.sh --prepare "$tmp"` followed by `bash tests/pagination.sh "$tmp"` verifies Journal and checks that raising only the maximum to 214,748,365 breaks the offset proof. Use an empty temporary directory with an absolute path, a prepared Rattle workspace and a local database with the Journal schema.
+- `bash tests/pagination.sh --prepare "$tmp"` followed by `bash tests/pagination.sh "$tmp"` verifies Journal. It then requires two changes to fail verification. Allowing 201 characters in the title constructor violates the generated invariant. Raising the page maximum to 214,748,365 breaks the offset proof. Use an empty temporary directory with an absolute path, a prepared Rattle workspace and a local database with the Journal schema.
 - `bash tests/policies.sh` verifies the [three decision functions](specs/policy.rt) against their [specification](specs/Lib.antt) and rejects a change to each law. See the [proofs](proofs/Lib.antt). This check needs the Rattle workspace only.
 - `bash tests/native.sh` checks generation, HTTP responses, notifications, JSON and the starter offline. Its fast test binaries skip proofs and never serve requests.
 - `./rwf generate --app examples/journal --out ../modules` followed by `bash tests/negative.sh ../modules` exercises invalid programs and URL encoding.

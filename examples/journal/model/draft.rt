@@ -1,6 +1,7 @@
 #![dialect(Rattle)]
 use crate::generated::Message;
 
+#[total]
 pub fn required(text: &mut String, error: Message, trim: bool) -> Option<Message> {
     if policy::draft(u32::try_from(text.trim().len()).unwrap_or(u32::MAX)) == 422 { return Some(error); }
     if trim { *text = text.trim().to_string(); }

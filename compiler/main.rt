@@ -126,7 +126,7 @@ fn main() {
     }
     batch.flush(&mut queries, &mut db, &contract, &mut statements, &mut code, &mut cache, &components);
     code.push_str(
-        "pub fn statement(key:&str)->Option<(&'static str,&'static str,crate::postgres::Cardinality)> { match key {\n",
+        "#[total] pub fn statement(key:&str)->Option<(&'static str,&'static str,crate::postgres::Cardinality)> { match key {\n",
     );
     for (k, v) in &statements {
         code.push_str(&format!("\"{k}\" => Some({v}),\n"));

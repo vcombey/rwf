@@ -2,7 +2,8 @@
 use std::marker::Unconditional;
 use crate::rwf::*;
 use crate::generated::*;
-use crate::components::social::{favorite, tags};
+use crate::components::social::{favorite, favorite_action, tags};
+use crate::components::profile::Tab;
 
 fn page_link(link: &(impl Fn(PageNumber) -> (Url, Url) + Unconditional), page: i32, label: &str) -> Html {
     let Ok(number) = PageNumber::new(page) else { return html! {}; };
@@ -27,10 +28,16 @@ fn page_link(link: &(impl Fn(PageNumber) -> (Url, Url) + Unconditional), page: i
     }
 }
 
+#[total]
+fn pagination_count(page: Option<&PageNumber>, more: bool) -> i32 {
+    let index = match page { Some(n) => n.value(), None => 0 };
+    index + if more { 2 } else { 1 }
+}
+
 fn pagination(link: impl Fn(PageNumber) -> (Url, Url) + Unconditional + Drop, number: Option<PageNumber>, more: bool) -> Html {
-    let page = match number { Some(n) => n.value(), None => 0 };
+    let page = match &number { Some(n) => n.value(), None => 0 };
     if page == 0 && !more { return html! {}; }
-    let count = page + if more { 2 } else { 1 };
+    let count = pagination_count(number.as_ref(), more);
     html! {
       <ui-pagination aria-label="Pagination" page={(page+1).to_string()} page-count={count.to_string()}>
         <ui-pagination-list data-slot="pagination-list">
@@ -47,15 +54,30 @@ fn page_offset(page: &PageNumber) -> i32 {
 }
 
 #[derive(Drop)]
-pub enum Source {
-    Home(Option<String>, bool),
-    Profile(Username, bool),
+pub enum HomeFeed {
+    Global(Option<UserId>),
+    Following(UserId),
 }
 
-pub async fn feed(user_id: Option<UserId>, source: Source, page: Option<PageNumber>) -> Task<Html> {
-    let (author, favorites, tag, following) = match source {
-        Source::Home(tag, following) => (None, false, tag, following),
-        Source::Profile(name, favorites) => (Some(name), favorites, None, false),
+#[total]
+pub fn home(viewer: Option<UserId>, filter: Option<FeedFilter>) -> HomeFeed {
+    match (viewer, filter) {
+        (Some(id), Some(_)) => HomeFeed::Following(id),
+        (user, _) => HomeFeed::Global(user),
+    }
+}
+
+#[derive(Drop)]
+pub enum Source {
+    Home(HomeFeed, Option<String>),
+    Profile(Option<UserId>, Username, Tab),
+}
+
+pub async fn feed(source: Source, page: Option<PageNumber>) -> Task<Html> {
+    let (author, favorites, tag, following, user_id) = match source {
+        Source::Home(HomeFeed::Global(viewer), tag) => (None, false, tag, false, viewer),
+        Source::Home(HomeFeed::Following(id), tag) => (None, false, tag, true, Some(id)),
+        Source::Profile(viewer, name, tab) => (Some(name), matches!(tab, Tab::Favorites), None, false, viewer),
     };
     let tag = tag.unwrap_or_default();
     let offset = match &page { Some(n) => page_offset(n), None => 0 };
@@ -125,8 +147,7 @@ pub async fn feed(user_id: Option<UserId>, source: Source, page: Option<PageNumb
                   <Favorite
                     slug={&a.slug}
                     count={a.total}
-                    mine={a.favorited}
-                    signed={user_id.is_some()}
+                    action={favorite_action(user_id.is_some(), a.favorited)}
                   />
                 </header>
                 <section>

@@ -27,7 +27,7 @@ pub async fn action<F: Format<Greeting>>(_config: Config, name: String) -> Actio
 - **HTML and HTMX** share actions, typed links and validation. [Post a comment](examples/journal/routes/article/_slug/comments/get.rt) without losing your place.
 - **Auto Refresh** uses PostgreSQL notifications and WebSockets. [Choose which changes a page watches](examples/journal/refresh.rt) by table or key.
 - **Translations** come from [a MessageFormat 2 catalog](examples/journal/messages.mf2.json). [Login](examples/journal/routes/login/post.rt) uses the request locale for errors.
-- **Dependent types** let you state a property of a function. The [Journal policies](examples/journal/specs/policy.rt) check how a supplied length or row count maps to an HTTP status. This property does not verify the database, the supplied count or the entire application.
+- **Dependent types** carry OpenAPI bounds into [Journal’s pagination calculation](examples/journal/README.md#what-rattle-checks-in-the-feed). RWF generates ghost fields for integer bounds and Unicode string lengths. Pure [framework rules](native/rules.rt) use `#![total]` by default. The [Journal policies](examples/journal/specs/policy.rt) check how a supplied length or row count maps to an HTTP status. This property does not verify the database, the supplied count or the entire application.
 
 ## View components
 

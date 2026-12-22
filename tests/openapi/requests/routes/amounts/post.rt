@@ -2,6 +2,6 @@
 use crate::rwf::*;
 use crate::generated::*;
 
-pub async fn action(_: Config, input: Vec<Decimal>) -> Action<AmountsResponse> {
+pub async fn action(_: Config, input: Vec<Amount>) -> Action<AmountsResponse> {
     Ok(AmountsResponse::Status200(input))
 }

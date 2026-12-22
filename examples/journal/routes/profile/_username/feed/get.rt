@@ -2,12 +2,14 @@
 use crate::rwf::*;
 use crate::components::feed::{feed, Source};
 use crate::generated::*;
+use crate::components::profile::Tab;
 
 pub async fn action(ctx: Context, username: Username, page: Option<PageNumber>, favorites: Option<bool>) -> Action<ProfileFeedResponse> {
     let profile = sql!("
       SELECT id FROM users WHERE username = {username} LIMIT 1
     ").await?;
     crate::refresh::profile(&None, &profile.id, favorites.unwrap_or(false));
-    let posts = feed(ctx.user, Source::Profile(username, favorites.unwrap_or(false)), page).await?;
+    let tab = if favorites.unwrap_or(false) { Tab::Favorites } else { Tab::Published };
+    let posts = feed(Source::Profile(ctx.user, username, tab), page).await?;
     Ok(ProfileFeedResponse::Status200(posts))
 }

@@ -5,9 +5,12 @@ here=$(cd "$(dirname "$0")" && pwd -P)
 root=$here/../..
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/rwf-probe-XXXXXXXX")
 trap 'rm -r "$tmp"' EXIT
-cp "$here"/src/*.rt "$here/database.rt" "$root/native/postgres.rt" "$tmp/"
+# Reuse the generator's synchronous adapter, Coil and checked cardinality rules.
+bash "$root/tools/stage.sh" generator "$tmp/driver"
+cp "$here/database.rt" "$tmp/driver/"
+(cd "$tmp/driver" && bash "$root/tests/compile.sh" oracle database.rt)
+cp "$here"/src/*.rt "$tmp/"
 cd "$tmp"
-bash "$root/tests/compile.sh" oracle database.rt
 if (( ! $# )); then
     bash "$root/tests/compile.sh" prototype
     set -- ./prototype
@@ -69,7 +72,7 @@ for pass in bind replay; do
     remove_comment test "$bob" 404
     if [[ $pass == bind ]]; then
         echo stop >>queries
-        ./oracle <queries >rows
+        ./driver/oracle <queries >rows
         exec 3<rows
     fi
 done

@@ -1,12 +1,12 @@
 #![dialect(Rattle)]
 use crate::rwf::*;
-use crate::components::feed::{feed, Source};
+use crate::components::feed::{feed, home, Source};
 use crate::generated::*;
 
 pub async fn action(ctx: Visitor, tag: Option<String>, filter: Option<FeedFilter>, page: Option<PageNumber>) -> Action<HomeResponse> {
     let signed = ctx.user.is_some();
-    let following = filter.is_some() && signed;
-    crate::refresh::home(&ctx.user, following, &tag, true);
+    let selection = home(ctx.user, filter);
+    crate::refresh::home(&selection, &tag, true);
     let active = match &tag {
         Some(t) if !t.is_empty() => format!("#{t}"),
         _ => String::new(),
@@ -47,7 +47,7 @@ pub async fn action(ctx: Visitor, tag: Option<String>, filter: Option<FeedFilter
             {subscriptions}
             <strong class="empty:hidden">{active}</strong>
           </nav>
-          <Feed user_id={ctx.user} source={Source::Home(tag, following)} {page} />
+          <Feed source={Source::Home(selection, tag)} {page} />
         </section>
         <aside class="grid gap-2">
           <header><h2 class="text-lg font-semibold">Popular tags</h2></header>

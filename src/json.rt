@@ -156,18 +156,22 @@ impl<'a> Parser<'a> {
 }
 
 impl Value {
+    #[total]
     pub fn object(&self) -> Parse<&Object> {
         if let Value::Map(fields) = self { Ok(fields) } else { Err(INVALID) }
     }
+    #[total]
     pub fn text(&self) -> Parse<&str> {
         if let Value::Text(s) = self { Ok(s) } else { Err(INVALID) }
     }
     pub fn get(&self, name: &str) -> Option<&Value> {
         self.object().ok()?.get(name)
     }
+    #[total]
     pub fn list(&self) -> Parse<&Vec<Value>> {
         if let Value::List(items) = self { Ok(items) } else { Err(INVALID) }
     }
+    #[total]
     pub fn integer(&self) -> Parse<i64> {
         if let Value::Number(raw) = self { raw.parse().map_err(|_| INVALID) } else { Err(INVALID) }
     }
@@ -270,6 +274,7 @@ impl<T: Encode> Encode for BTreeMap<String,T> {
 pub struct Decimal(String);
 impl Decimal {
     pub fn new(text: &str) -> Parse<Self> { Self::decode(&parse(text)?) }
+    #[total]
     pub fn as_str(&self) -> &str { &self.0 }
 }
 impl Decode for Decimal {
@@ -282,12 +287,16 @@ impl Encode for Decimal { fn encode(&self) -> String { self.0.clone() } }
 impl std::fmt::Display for Decimal {
     fn fmt(&self, f:&mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str(&self.0) }
 }
-impl Clone for Decimal { fn clone(&self) -> Self { Self(self.0.clone()) } }
+impl Clone for Decimal {
+    #[total]
+    fn clone(&self) -> Self { Self(self.0.clone()) }
+}
 
 // Open objects must retain unknown fields across a read/write cycle.
 pub struct JsonValue(String);
 impl JsonValue {
     pub fn new(text:&str) -> Parse<Self> { Self::decode(&parse(text)?) }
+    #[total]
     pub fn as_str(&self) -> &str { &self.0 }
 }
 impl Decode for JsonValue {
@@ -317,3 +326,241 @@ pub enum Never {}
 impl Clone for Never {fn clone(&self) -> Self {match *self {}}}
 impl Decode for Never {fn decode(_: &Value) -> Parse<Self> {Err(INVALID)}}
 impl Encode for Never {fn encode(&self) -> String {match *self {}}}
+
+// Exact decimal comparison, integer rounding and multipleOf without floats.
+// Normalized form: (sign: -1|0|1, exp: i64 of leading digit, digits: significant trimmed).
+pub fn decimal_magnitude(raw: &str) -> Parse<(i64, String)> {
+    let (mantissa, exponent) = match raw.split_once(|c: char| c == 'e' || c == 'E') {
+        Some((m, e)) => (m, e.parse::<i64>().map_err(|_| INVALID)?),
+        None => (raw, 0),
+    };
+    let (whole, frac) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let digits = format!("{whole}{frac}");
+    let significant = digits.trim_start_matches('0');
+    let scale = significant.len() as i64 - frac.len() as i64;
+    Ok((exponent.checked_add(scale).ok_or(INVALID)?, significant.trim_end_matches('0').to_string()))
+}
+
+pub fn decimal_compare(x: &str, y: &str) -> Parse<i32> {
+    let (i, u) = decimal_magnitude(x.trim_start_matches('-'))?;
+    let (j, v) = decimal_magnitude(y.trim_start_matches('-'))?;
+    let left = if u.is_empty() { 0 } else if x.starts_with('-') { -1 } else { 1 };
+    let right = if v.is_empty() { 0 } else if y.starts_with('-') { -1 } else { 1 };
+    if left != right { return Ok(if left < right { -1 } else { 1 }); }
+    if left == 0 || (i == j && u == v) { return Ok(0); }
+    Ok(if i < j || (i == j && u < v) { -left } else { left })
+}
+
+// Return (sign, sig_digits_trimmed_no_trailing_zeros, unit_exponent) so value = sign * sig * 10^unit_exp.
+pub fn decimal_canonical(raw: &str) -> Parse<(i8, String, i64)> {
+    let negative = raw.starts_with('-');
+    let body = raw.trim_start_matches('-');
+    let (mantissa, exponent) = match body.split_once(|c: char| c == 'e' || c == 'E') {
+        Some((m, e)) => (m, e.parse::<i64>().map_err(|_| INVALID)?),
+        None => (body, 0),
+    };
+    let (whole, frac) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let digits = format!("{whole}{frac}");
+    let stripped = digits.trim_start_matches('0');
+    let sig = stripped.trim_end_matches('0');
+    if sig.is_empty() { return Ok((0, String::new(), 0)); }
+    let trailing = (stripped.len() - sig.len()) as i64;
+    let unit_exp = exponent.checked_sub(frac.len() as i64).ok_or(INVALID)?
+        .checked_add(trailing).ok_or(INVALID)?;
+    Ok((if negative { -1 } else { 1 }, sig.to_string(), unit_exp))
+}
+
+fn add_mod(a: u128, b: u128, m: u128) -> u128 {
+    let a = a % m;
+    let b = b % m;
+    if a >= m - b { a - (m - b) } else { a + b }
+}
+
+fn mul_mod(mut a: u128, mut b: u128, m: u128) -> u128 {
+    a %= m;
+    b %= m;
+    let mut res = 0u128;
+    while b > 0 {
+        if b & 1 == 1 { res = add_mod(res, a, m); }
+        a = add_mod(a, a, m);
+        b >>= 1;
+    }
+    res
+}
+
+fn mod_pow10(mut exp: u64, m: u128) -> u128 {
+    let mut res = 1u128 % m;
+    let mut base = 10u128 % m;
+    while exp > 0 {
+        if exp & 1 == 1 { res = mul_mod(res, base, m); }
+        base = mul_mod(base, base, m);
+        exp >>= 1;
+    }
+    res
+}
+
+fn bn_trim(a: &mut Vec<u32>) {
+    while a.last() == Some(&0) { a.pop(); }
+}
+
+fn bn_cmp(a: &[u32], b: &[u32]) -> i8 {
+    if a.len() != b.len() { return if a.len() < b.len() { -1 } else { 1 }; }
+    for i in (0..a.len()).rev() {
+        if a[i] != b[i] { return if a[i] < b[i] { -1 } else { 1 }; }
+    }
+    0
+}
+
+fn bn_sub_assign(a: &mut Vec<u32>, b: &[u32]) {
+    let mut borrow: u64 = 0;
+    for i in 0..a.len() {
+        let av = a[i] as u64;
+        let bv = if i < b.len() { b[i] as u64 } else { 0 };
+        let sub = bv + borrow;
+        if av >= sub {
+            a[i] = (av - sub) as u32;
+            borrow = 0;
+        } else {
+            a[i] = ((1u64 << 32) + av - sub) as u32;
+            borrow = 1;
+        }
+    }
+    bn_trim(a);
+}
+
+fn bn_add_mod(a: &[u32], b: &[u32], m: &[u32]) -> Vec<u32> {
+    let n = if a.len() > b.len() { a.len() } else { b.len() };
+    let mut out = Vec::with_capacity(n + 1);
+    let mut carry: u64 = 0;
+    for i in 0..n {
+        let av = if i < a.len() { a[i] as u64 } else { 0 };
+        let bv = if i < b.len() { b[i] as u64 } else { 0 };
+        let sum = av + bv + carry;
+        out.push(sum as u32);
+        carry = sum >> 32;
+    }
+    if carry > 0 { out.push(carry as u32); }
+    bn_trim(&mut out);
+    while bn_cmp(&out, m) >= 0 { bn_sub_assign(&mut out, m); }
+    out
+}
+
+fn bn_mul_mod(a: &[u32], b: &[u32], m: &[u32]) -> Vec<u32> {
+    let mut res: Vec<u32> = Vec::new();
+    let mut cur = a.to_vec();
+    for &limb in b {
+        for bit in 0..32 {
+            if (limb >> bit) & 1 == 1 { res = bn_add_mod(&res, &cur, m); }
+            cur = bn_add_mod(&cur, &cur, m);
+        }
+    }
+    res
+}
+
+fn bn_from_dec(digits: &str) -> Vec<u32> {
+    let mut out: Vec<u32> = Vec::new();
+    for b in digits.bytes() {
+        let mut carry = (b - b'0') as u64;
+        for limb in out.iter_mut() {
+            let v = (*limb as u64) * 10 + carry;
+            *limb = v as u32;
+            carry = v >> 32;
+        }
+        if carry > 0 { out.push(carry as u32); }
+    }
+    bn_trim(&mut out);
+    out
+}
+
+fn bn_mod_pow10(mut exp: u64, m: &[u32]) -> Vec<u32> {
+    let mut res = vec![1u32];
+    if bn_cmp(&res, m) >= 0 { res.clear(); }
+    let mut base = vec![10u32];
+    while bn_cmp(&base, m) >= 0 { bn_sub_assign(&mut base, m); }
+    while exp > 0 {
+        if exp & 1 == 1 { res = bn_mul_mod(&res, &base, m); }
+        base = bn_mul_mod(&base, &base, m);
+        exp >>= 1;
+    }
+    res
+}
+
+// Exact check for `value` being an integer multiple of `step` (step > 0).
+// No floating point, overflow-free for all u128 steps, and arbitrary-precision fallback.
+pub fn decimal_multiple_of(value: &str, step: &str) -> Parse<bool> {
+    let (s_sign, s_sig, s_exp) = decimal_canonical(step)?;
+    if s_sign <= 0 { return Err(INVALID); }
+    let (v_sign, v_sig, v_exp) = decimal_canonical(value)?;
+    if v_sign == 0 { return Ok(true); }
+    // Both s_sig and v_sig have no trailing zeros, so if v_exp < s_exp,
+    // v / s has a factor of 10 in the denominator that cannot cancel.
+    if v_exp < s_exp { return Ok(false); }
+    let diff = (v_exp - s_exp) as u64;
+    if let Ok(d) = s_sig.parse::<u128>() {
+        if d == 0 { return Err(INVALID); }
+        let mut rem = 0u128;
+        for b in v_sig.bytes() {
+            rem = add_mod(mul_mod(rem, 10, d), ((b - b'0') as u128) % d, d);
+        }
+        let pow = mod_pow10(diff, d);
+        return Ok(mul_mod(rem, pow, d) == 0);
+    }
+    let m = bn_from_dec(&s_sig);
+    if m.is_empty() { return Err(INVALID); }
+    let ten = vec![10u32];
+    let mut rem: Vec<u32> = Vec::new();
+    for b in v_sig.bytes() {
+        let d = (b - b'0') as u32;
+        rem = bn_mul_mod(&rem, &ten, &m);
+        if d > 0 { rem = bn_add_mod(&rem, &[d], &m); }
+    }
+    let pow = bn_mod_pow10(diff, &m);
+    Ok(bn_mul_mod(&rem, &pow, &m).is_empty())
+}
+
+// Exact floor and ceiling of a JSON decimal string into i64 (when representable).
+// Returns (floor, is_exact_integer).
+pub fn decimal_floor_exact(raw: &str) -> Option<(i64, bool)> {
+    let (sign, sig, unit_exp) = decimal_canonical(raw).ok()?;
+    if sign == 0 { return Some((0, true)); }
+    if unit_exp >= 0 {
+        if unit_exp > 19 { return None; }
+        let mut acc: i64 = 0;
+        for b in sig.bytes() {
+            let d = (b - b'0') as i64;
+            acc = acc.checked_mul(10)?;
+            acc = if sign < 0 { acc.checked_sub(d)? } else { acc.checked_add(d)? };
+        }
+        for _ in 0..unit_exp { acc = acc.checked_mul(10)?; }
+        return Some((acc, true));
+    }
+    // Fractional number: split sig into integer prefix and non-zero fractional tail
+    let frac_len = (-unit_exp) as usize;
+    let int_part = if sig.len() > frac_len { &sig[..sig.len() - frac_len] } else { "" };
+    let mut acc: i64 = 0;
+    for b in int_part.bytes() {
+        let d = (b - b'0') as i64;
+        acc = acc.checked_mul(10)?;
+        acc = if sign < 0 { acc.checked_sub(d)? } else { acc.checked_add(d)? };
+    }
+    // Truncated toward zero; for negative numbers with non-zero fraction, floor is acc - 1
+    let floor = if sign < 0 { acc.checked_sub(1)? } else { acc };
+    Some((floor, false))
+}
+
+// Extract (scale <= 9, step: i64 >= 1) from a positive decimal `multipleOf` string,
+// e.g. "0.01" -> Some((2, 1)), "0.05" -> Some((2, 5)), "2" -> Some((0, 2)).
+pub fn decimal_step_scale(step: &str) -> Option<(u8, i64)> {
+    let (sign, sig, unit_exp) = decimal_canonical(step).ok()?;
+    if sign <= 0 { return None; }
+    if unit_exp >= 0 {
+        if unit_exp > 18 { return None; }
+        let mut k: i64 = sig.parse().ok()?;
+        for _ in 0..unit_exp { k = k.checked_mul(10)?; }
+        return Some((0, k));
+    }
+    let scale = (-unit_exp) as u64;
+    if scale > 9 { return None; }
+    let k: i64 = sig.parse().ok()?;
+    Some((scale as u8, k))
+}

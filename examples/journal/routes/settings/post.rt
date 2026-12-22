@@ -12,12 +12,21 @@ pub async fn validate(ctx: &Context, field: SaveSettingsField, value: &mut Strin
     }
 }
 
+#[total]
 pub fn issue(field: SaveSettingsField, code: &str) -> Option<Message> {
     if !matches!(code, "too_short" | "invalid_value") { return None; }
     match field {
         SaveSettingsField::Username => Some(Message::UsernameInvalid),
         SaveSettingsField::Email => Some(Message::EmailInvalid),
         _ => None,
+    }
+}
+
+#[total]
+fn conflict_field(issue: account::Conflict) -> SaveSettingsField {
+    match issue {
+        account::Conflict::Username => SaveSettingsField::Username,
+        account::Conflict::Email => SaveSettingsField::Email,
     }
 }
 
@@ -44,12 +53,8 @@ pub async fn action(user: SignedIn, input: SettingsForm) -> Action<SaveSettingsR
         Ok(Some(row)) => Ok(SaveSettingsResponse::Status303(Redirect::To(url!(/profile/{row.username})))),
         Ok(None) | Err(Failure::Database) => {
             let issue = account::conflict(&input.username, &input.email, &user.context.user).await?;
-            let field = match issue {
-                Message::UsernameTaken => SaveSettingsField::Username,
-                Message::EmailTaken => SaveSettingsField::Email,
-                _ => return Err(Failure::Database),
-            };
-            Err(field.reject(issue, &user.context))
+            let message = issue.message();
+            Err(conflict_field(issue).reject(message, &user.context))
         }
         Err(other) => Err(other),
     }

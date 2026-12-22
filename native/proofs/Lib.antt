@@ -1,0 +1,57 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_take, same_elements
+from Rattle.rwf_rules.crate.needs use
+    bytes_ends_with-returns-goal, bytes_eq-returns-goal, bytes_starts_with-returns-goal
+from RattleGenerated.Prelude use List, [], drop, length, take, ◌∷◌, ◌≡◌
+from native.List use get_elem?, get_elem?-eq-none, length-drop, length-take
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌
+
+lt_or_ge : (i n : ℕ) → (i < n) ⊎ (n ≤ i)
+lt_or_ge _ zero = inr omega
+lt_or_ge zero (suc _) = inl omega
+lt_or_ge (suc i) (suc n) = elim (lt_or_ge i n) [ inl h ↦ inl omega | inr h ↦ inr omega ]
+
+at_drop_k : {A : Type 0} (list : List A) (n k : ℕ) → get_elem? (drop n list) k ≡ get_elem? list (n + k)
+at_drop_k list zero k = ap (get_elem? list) omega
+at_drop_k [] (suc _) _ = refl
+at_drop_k (x ∷ rest) (suc n) k = let e : suc n + k ≡ suc (n + k) = omega in at_drop_k rest n k ∙ sym (ap (get_elem? (x ∷ rest)) e)
+
+pub bytes_eq-returns {𝓁} : bytes_eq-returns-goal {𝓁}
+bytes_eq-returns known =
+  ( λ _. same_elements known.args.a.now known.args.b.now λ j.
+      elim (lt_or_ge j (length known.args.a.now)) [
+      | inl lt ↦ known.loop-i.invariant.1 j (omega only (lt, known.loop-i-test.is, known.len-3.ensures.value))
+      | inr ge ↦ get_elem?-eq-none known.args.a.now ge ∙ sym (get_elem?-eq-none known.args.b.now (omega only (ge, known.if-len-len.is, known.len.ensures.value, known.len-2.ensures.value)))
+      ]
+  , λ _. refl )
+
+pub bytes_starts_with-returns {𝓁} : bytes_starts_with-returns-goal {𝓁}
+bytes_starts_with-returns known = λ _.
+  ( omega only (known.if-len-len.is, known.len.ensures.value, known.len-2.ensures.value)
+  , same_elements (take (length known.args.prefix.now) known.args.text.now) known.args.prefix.now λ j.
+      elim (lt_or_ge j (length known.args.prefix.now)) [
+      | inl lt ↦ at_take known.args.text.now (length known.args.prefix.now) j lt
+                 ∙ known.loop-i.invariant.1 j (omega only (lt, known.loop-i-test.is, known.len-3.ensures.value))
+      | inr ge ↦ get_elem?-eq-none (take (length known.args.prefix.now) known.args.text.now)
+                   (omega only (ge, length-take (length known.args.prefix.now) known.args.text.now, known.if-len-len.is, known.len.ensures.value, known.len-2.ensures.value))
+                 ∙ sym (get_elem?-eq-none known.args.prefix.now ge)
+      ] )
+
+pub bytes_ends_with-returns {𝓁} : bytes_ends_with-returns-goal {𝓁}
+bytes_ends_with-returns known = λ _.
+  ( omega only (known.if-len-len.is, known.len.ensures.value, known.len-2.ensures.value)
+  , same_elements (drop (length known.args.text.now - length known.args.suffix.now) known.args.text.now) known.args.suffix.now λ j.
+      elim (lt_or_ge j (length known.args.suffix.now)) [
+      | inl lt ↦ at_drop_k known.args.text.now (length known.args.text.now - length known.args.suffix.now) j
+                 ∙ ap (get_elem? known.args.text.now) (omega only (known.offset.is, known.len-3.ensures.value, known.len-4.ensures.value))
+                 ∙ known.loop-i.invariant.1 j (omega only (lt, known.loop-i-test.is, known.len-5.ensures.value))
+      | inr ge ↦ get_elem?-eq-none (drop (length known.args.text.now - length known.args.suffix.now) known.args.text.now)
+                   (omega only (ge, length-drop (length known.args.text.now - length known.args.suffix.now) known.args.text.now, known.if-len-len.is, known.len.ensures.value, known.len-2.ensures.value))
+                 ∙ sym (get_elem?-eq-none known.args.suffix.now ge)
+      ] )

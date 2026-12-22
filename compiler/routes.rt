@@ -460,11 +460,12 @@ fn response(c: &Contract, r: &Route, preview: bool, out: &mut String) -> (bool, 
         let mut before = String::new();
         // Additional representations have distinct payloads, even for one status.
         if dynamic {
-            let mut allowed = String::from("(100..600).contains(&code)");
-            if status!="default" {
+            let (low, high) = if status == "default" { (100, 599) } else {
                 assert!(matches!(status.as_str(),"1XX"|"2XX"|"3XX"|"4XX"|"5XX"),"{label}: invalid class");
-                allowed.push_str(&format!(" && code/100=={}",&status[..1]));
-            }
+                let start = status[..1].parse::<u32>().unwrap() * 100;
+                (start, start + 99)
+            };
+            let mut allowed = format!("code>={low} && code<={high}");
             for (other,_) in responses.entries() {
                 if let Ok(exact) = other.parse::<u32>() {
                     allowed.push_str(&format!(" && code!={exact}"));
@@ -475,7 +476,7 @@ fn response(c: &Contract, r: &Route, preview: bool, out: &mut String) -> (bool, 
             if !content.entries().is_empty() { allowed.push_str(" && code>=200 && !matches!(code,204|205|304)"); }
             variant = if status=="default" { "Default".to_string() } else { format!("Status{status}") };
             let t = format!("{name}{variant}Code");
-            out.push_str(&format!("pub struct {t}(u32); impl {t} {{pub fn new(code:u32)->Option<Self>{{if {allowed}{{Some(Self(code))}}else{{None}}}}}}\n"));
+            out.push_str(&format!("pub struct {t} {{ code:u32, ghost range: {{ ({low} ≤ code) × (code ≤ {high}) }}, }} impl {t} {{#[total] pub fn new(code:u32)->Option<Self>{{if {allowed}{{Some(Self {{ code }})}}else{{None}}}}}}\n"));
             args.push("code"); types.push(t);
         }
         let mut header_fields = String::new();
@@ -531,7 +532,7 @@ fn response(c: &Contract, r: &Route, preview: bool, out: &mut String) -> (bool, 
         }
         if !content.entries().is_empty() && !api && !page && !content.has("text/plain") {continue;}
         let send = if dynamic || (n >= 400 && (api || content.entries().len()==1)) {
-            let status_code = if dynamic { "code.0".to_string() } else { n.to_string() };
+            let status_code = if dynamic { "code.code".to_string() } else { n.to_string() };
             assert!(!dynamic || content.entries().len()<=1,"{label}: choose one media type for a dynamic status");
             if api {
                 let schema = content.at("application/json").at("schema");
@@ -776,7 +777,7 @@ pub fn emit(
                 let field = title(&field_name(k));
                 cases.push_str(&format!("Self::{field}=>{k:?},"));
                 variants.push_str(&format!("{field},"));
-                decode.push_str(&format!("{k:?}=>Self::{field},"));
+                decode.push_str(&format!("{k:?}=>Some(Self::{field}),"));
             }
 
             let functions = source::functions(src.s(&r.file));
@@ -784,21 +785,21 @@ pub fn emit(
             if preview || validate {
                 let en = format!("{}Field", title(name));
                 out.push_str(&format!("pub enum {en}{{{variants}}} impl {en}{{
-                    pub fn name(&self)->&'static str{{match self{{{cases}}}}}
-                    fn from_name(key:&str)->Self{{match key{{{decode}_=>panic!(\"unknown field\")}}}}
+                    #[total] pub fn name(&self)->&'static str{{match self{{{cases}}}}}
+                    #[total] fn from_name(key:&str)->Option<Self>{{match key{{{decode}_=>None}}}}
                     pub fn reject(self,message:Message,ctx:&Context)->Failure{{
                         let code=message.code();
                         Failure::Field(self.name().to_string(),code.to_string(),issue_message(&ctx.locale,code,&crate::json::Value::Null))
                     }}
                 }}\n"));
                 if validate {
-                    validations.push_str(&format!("{wire:?}=>crate::route_{name}::validate(ctx,{en}::from_name(key),value).await,"));
+                    validations.push_str(&format!("{wire:?}=>crate::route_{name}::validate(ctx,{en}::from_name(key).ok_or(Failure::Database)?,value).await,"));
                 }
                 if functions.contains_key("preview_message") {
-                    previews.push_str(&format!("{wire:?}=>crate::route_{name}::preview_message({en}::from_name(field)).map(|m|m.code()),"));
+                    previews.push_str(&format!("{wire:?}=>crate::route_{name}::preview_message({en}::from_name(field)?).map(|m|m.code()),"));
                 }
                 if functions.contains_key("issue") {
-                    issues.push_str(&format!("{wire:?}=>crate::route_{name}::issue({en}::from_name(field),code),"));
+                    issues.push_str(&format!("{wire:?}=>crate::route_{name}::issue({en}::from_name(field)?,code),"));
                 }
             }
             let arg = if r.manual {
@@ -853,7 +854,7 @@ pub fn emit(
         }
     }
     if files.contains_key("mcp.rt") {
-        out.push_str(&format!("pub enum McpTool{{{tools}}} impl McpTool{{fn spec(self)->crate::rpc::Tool{{ match self{{{specs}}} }} }}\n"));
+        out.push_str(&format!("pub enum McpTool{{{tools}}} impl McpTool{{#[total] fn spec(self)->crate::rpc::Tool{{ match self{{{specs}}} }} }}\n"));
         let info = c.document.at("info");
         let server = format!(
             "{{\"name\":{},\"version\":{}}}",

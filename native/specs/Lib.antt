@@ -1,0 +1,54 @@
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Bool use eqb, leb, ltb
+from native.List use drop, get_elem?, length, take
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+abbrev pub in_ranges : List (ℕ × ℕ) → ℕ → Bool
+in_ranges [] _ = false
+in_ranges ((lo, hi) ∷ rest) byte = (leb lo byte && leb byte hi) || in_ranges rest byte
+
+abbrev pub matches_class : Bool → List (ℕ × ℕ) → ℕ → Bool
+matches_class neg ranges byte = cond neg (cond (in_ranges ranges byte) false true) (in_ranges ranges byte)
+
+abbrev pub is_digit : ℕ → Bool
+is_digit b = leb 48 b && leb b 57
+
+abbrev pub is_hex : ℕ → Bool
+is_hex b = is_digit b || (leb 65 b && leb b 70) || (leb 97 b && leb b 102)
+
+abbrev pub is_alnum : ℕ → Bool
+is_alnum b = is_digit b || (leb 65 b && leb b 90) || (leb 97 b && leb b 122)
+
+abbrev pub is_email_local_byte : ℕ → Bool
+is_email_local_byte b =
+    is_alnum b
+    || eqb b 33 || eqb b 35 || eqb b 36 || eqb b 37 || eqb b 38 || eqb b 39
+    || eqb b 42 || eqb b 43 || eqb b 45 || eqb b 47 || eqb b 61 || eqb b 63
+    || eqb b 94 || eqb b 95 || eqb b 96 || eqb b 123 || eqb b 124 || eqb b 125 || eqb b 126
+
+abbrev pub is_email_domain_byte : ℕ → Bool
+is_email_domain_byte b = is_alnum b || eqb b 45
+
+abbrev pub IsUuid : List ℕ → Type 0
+IsUuid bytes =
+    (length bytes ≡ 36)
+    × ((i b : ℕ) → i < 36 → get_elem? bytes i ≡ some b →
+        cond (eqb i 8 || eqb i 13 || eqb i 18 || eqb i 23) (eqb b 45) (is_hex b) ≡ true)
+
+abbrev pub IsDateShape : List ℕ → Type 0
+IsDateShape bytes =
+    (length bytes ≡ 10)
+    × (get_elem? bytes 4 ≡ some 45)
+    × (get_elem? bytes 7 ≡ some 45)
+    × ((i b : ℕ) → i < 10 → get_elem? bytes i ≡ some b →
+        cond (eqb i 4 || eqb i 7) (eqb b 45) (is_digit b) ≡ true)
+
+abbrev pub IsEmailShape : List ℕ → Type 0
+IsEmailShape bytes =
+    (3 ≤ length bytes)
+    × (length bytes ≤ 318)
+    × ((at : ℕ) × (0 < at) × (at ≤ 64) × (at + 1 < length bytes) × (length bytes ≤ at + 254)
+        × (get_elem? bytes at ≡ some 64))

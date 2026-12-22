@@ -1,7 +1,7 @@
 #![dialect(Rattle)]
 use crate::rwf::*;
 use crate::generated::*;
-use crate::components::social::{follow, favorite, tags};
+use crate::components::social::{follow, follow_action, favorite, favorite_action, tags};
 
 #[derive(Drop)]
 pub struct ArticleView {
@@ -155,11 +155,13 @@ pub async fn action<F: Format<ArticleDetails>>(ctx: Context, slug: ArticleSlug) 
               {edit}
               <Follow
                 name={&post.author.username}
-                following={post.author.following}
-                owner={a.owner}
-                {signed}
+                action={follow_action(signed, a.owner, post.author.following)}
               />
-              <Favorite slug={&slug} count={post.favoritesCount} mine={post.favorited} {signed} />
+              <Favorite
+                slug={&slug}
+                count={post.favoritesCount}
+                action={favorite_action(signed, post.favorited)}
+              />
             </div>
           </header>
           <div class="grid max-w-2xl gap-6">

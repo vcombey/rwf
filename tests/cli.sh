@@ -132,7 +132,8 @@ DATABASE_URL='postgresql://j%6Furnal@localhost:5432/journal' "$cli" build --out 
 "$cli" generate --app hello --out generated
 [[ -f generated/model/account/login.rt && -e generated/openapi.json && ! -e generated/source.json ]]
 [[ -s generated/coil_dep/src/lib.rs && -s generated/coil_dep/proofs/Lib.antt && -s generated/coil_dep/BUILD.bazel ]]
-[[ -s generated/rwf_host/proofs/Lib.antt ]]
+[[ -s generated/rwf_host/proofs/Lib.antt && -s generated/rwf_host/rules.rt ]]
+grep -Fq '#![total]' generated/rwf_host/rules.rt
 cmp generated/coil_dep/LICENSE result/COIL-LICENSE
 # Never trust a cache hit until the archive has been checked.
 mkdir bad-cache

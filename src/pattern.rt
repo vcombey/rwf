@@ -1,148 +1,601 @@
 #![dialect(Rust)]
 
-// A bounded Thompson automaton for the regular subset of OpenAPI patterns.
-// The compiler and the request validator accept exactly the same syntax.
+// A bounded Thompson automaton and deterministic compiler for the regular
+// subset of OpenAPI patterns. The compiler and request validator share it.
+use std::collections::BTreeMap;
+
+#[derive(Clone)]
 enum Test {
-    Empty, Start, End, Any, Byte(u8), Class(bool,Vec<(u8,u8)>),
+    Empty, Start, End, Any, Byte(u8), Class(bool, Vec<(u8, u8)>),
 }
-type State = Vec<(usize,Test)>;
-pub struct Pattern { states:Vec<State> }
+type State = Vec<(usize, Test)>;
+pub struct Pattern { states: Vec<State> }
 struct Parser<'a> {
-    text:&'a [u8],
-    pos:usize,
-    states:Vec<State>,
+    text: &'a [u8],
+    pos: usize,
+    states: Vec<State>,
+}
+
+fn shorthand_ranges(code: u8) -> Option<(bool, Vec<(u8, u8)>)> {
+    match code {
+        b'd' => Some((false, vec![(b'0', b'9')])),
+        b'D' => Some((true, vec![(b'0', b'9')])),
+        b'w' => Some((false, vec![(b'0', b'9'), (b'A', b'Z'), (b'_', b'_'), (b'a', b'z')])),
+        b'W' => Some((true, vec![(b'0', b'9'), (b'A', b'Z'), (b'_', b'_'), (b'a', b'z')])),
+        b's' => Some((false, vec![(b'\t', b'\r'), (b' ', b' ')])),
+        b'S' => Some((true, vec![(b'\t', b'\r'), (b' ', b' ')])),
+        _ => None,
+    }
 }
 
 impl<'a> Parser<'a> {
     fn state(&mut self) -> Option<usize> {
-        if self.states.len()>=512 {return None;}
+        if self.states.len() >= 512 { return None; }
         self.states.push(Vec::new());
-        Some(self.states.len()-1)
+        Some(self.states.len() - 1)
     }
-    fn edge(&mut self,a:usize,b:usize,test:Test) {self.states[a].push((b,test));}
-    fn eat(&mut self,b:u8) -> bool {
-        if self.text.get(self.pos)!=Some(&b) {return false;}
-        self.pos+=1;
+    fn edge(&mut self, a: usize, b: usize, test: Test) { self.states[a].push((b, test)); }
+    fn eat(&mut self, b: u8) -> bool {
+        if self.text.get(self.pos) != Some(&b) { return false; }
+        self.pos += 1;
         true
     }
     fn take(&mut self) -> Option<u8> {
-        let c=*self.text.get(self.pos)?;
-        self.pos+=1;
+        let c = *self.text.get(self.pos)?;
+        self.pos += 1;
         Some(c)
     }
     fn literal(&mut self) -> Option<u8> {
-        let mut b=self.take()?;
-        if b==b'\\' {
-            b=self.take()?;
-            if !b"\\/.^$[](){}|?*+-".contains(&b) {return None;}
+        let mut b = self.take()?;
+        if b == b'\\' {
+            b = self.take()?;
+            match b {
+                b'n' => return Some(b'\n'),
+                b'r' => return Some(b'\r'),
+                b't' => return Some(b'\t'),
+                _ if b"\\/.^$[](){}|?*+-:,".contains(&b) => {}
+                _ => return None,
+            }
         }
         Some(b)
     }
-    fn atom(&mut self,start:usize,end:usize,depth:usize) -> Option<()> {
-        if self.eat(b'(') {
-            if self.eat(b'?') && !self.eat(b':') {return None;}
-            self.expr(start,end,depth+1)?;
-            if !self.eat(b')') {return None;}
-            return Some(());
-        }
-        let test=if self.eat(b'[') {
-            let negative=self.eat(b'^');
-            let mut ranges=Vec::new();
-            while !self.eat(b']') {
-                let low=self.literal()?;
-                let high=if self.text.get(self.pos+1)!=Some(&b']') && self.eat(b'-') {self.literal()?} else {low};
-                if high<low {return None;}
-                ranges.push((low,high));
-            }
-            if ranges.is_empty() {return None;}
-            Test::Class(negative,ranges)
-        } else if self.eat(b'^') {Test::Start}
-        else if self.eat(b'$') {Test::End}
-        else if self.eat(b'.') {Test::Any}
-        else if self.text[self.pos..].starts_with(b"\\d") {
-            self.pos+=2;
-            Test::Class(false,vec![(b'0',b'9')])
-        } else {
-            if b"*+?{}]".contains(self.text.get(self.pos)?) {return None;}
-            Test::Byte(self.literal()?)
-        };
-        self.edge(start,end,test);
-        Some(())
-    }
-    fn expr(&mut self,start:usize,end:usize,depth:usize) -> Option<()> {
-        if depth>16 {return None;}
-        loop {
-            let mut at=start;
-            while self.pos<self.text.len() && !matches!(self.text[self.pos],b')'|b'|') {
-                let entry=self.state()?;
-                self.edge(at,entry,Test::Empty);
-                let from=self.pos;
-                at=self.state()?;
-                self.atom(entry,at,depth)?;
-                if self.eat(b'*') {
-                    self.edge(entry,at,Test::Empty);
-                    self.edge(at,entry,Test::Empty);
-                } else if self.eat(b'+') {self.edge(at,entry,Test::Empty);}
-                else if self.eat(b'?') {self.edge(entry,at,Test::Empty);}
-                else if self.eat(b'{') {
-                    let mut n=0usize;
-                    while !self.eat(b'}') {
-                        let digit=self.take()?;
-                        if !digit.is_ascii_digit() {return None;}
-                        n=n*10+(digit-b'0') as usize;
-                        if n>128 {return None;}
-                    }
-                    if n==0 {return None;}
-                    let after=self.pos;
-                    for _ in 1..n {
-                        self.pos=from;
-                        let next=self.state()?;
-                        self.atom(at,next,depth)?;
-                        at=next;
-                    }
-                    self.pos=after;
+    fn parse_class(&mut self) -> Option<(bool, Vec<(u8, u8)>)> {
+        let negative = self.eat(b'^');
+        let mut ranges = Vec::new();
+        while !self.eat(b']') {
+            if self.pos >= self.text.len() { return None; }
+            if self.text[self.pos] == b'\\' && self.pos + 1 < self.text.len() {
+                if let Some((neg, rs)) = shorthand_ranges(self.text[self.pos + 1]) {
+                    if neg { return None; } // negated shorthand inside [...] not expanded
+                    self.pos += 2;
+                    for r in rs { ranges.push(r); }
+                    continue;
                 }
             }
-            self.edge(at,end,Test::Empty);
-            if !self.eat(b'|') {return Some(());}
+            let low = self.literal()?;
+            let high = if self.text.get(self.pos) == Some(&b'-')
+                && self.text.get(self.pos + 1) != Some(&b']')
+            {
+                self.pos += 1;
+                self.literal()?
+            } else {
+                low
+            };
+            if high < low { return None; }
+            ranges.push((low, high));
+        }
+        if ranges.is_empty() { return None; }
+        Some((negative, ranges))
+    }
+    fn atom(&mut self, start: usize, end: usize, depth: usize) -> Option<()> {
+        if self.eat(b'(') {
+            if self.eat(b'?') && !self.eat(b':') { return None; }
+            self.expr(start, end, depth + 1)?;
+            if !self.eat(b')') { return None; }
+            return Some(());
+        }
+        let test = if self.eat(b'[') {
+            let (negative, ranges) = self.parse_class()?;
+            Test::Class(negative, ranges)
+        } else if self.eat(b'^') { Test::Start }
+        else if self.eat(b'$') { Test::End }
+        else if self.eat(b'.') { Test::Any }
+        else if self.text.get(self.pos) == Some(&b'\\') && self.pos + 1 < self.text.len() {
+            if let Some((neg, rs)) = shorthand_ranges(self.text[self.pos + 1]) {
+                self.pos += 2;
+                Test::Class(neg, rs)
+            } else {
+                Test::Byte(self.literal()?)
+            }
+        } else {
+            if b"*+?{}]".contains(self.text.get(self.pos)?) { return None; }
+            Test::Byte(self.literal()?)
+        };
+        self.edge(start, end, test);
+        Some(())
+    }
+    fn parse_uint(&mut self) -> Option<usize> {
+        let mut n = 0usize;
+        let mut any = false;
+        while let Some(&d) = self.text.get(self.pos) {
+            if !d.is_ascii_digit() { break; }
+            any = true;
+            self.pos += 1;
+            n = n * 10 + (d - b'0') as usize;
+            if n > 128 { return None; }
+        }
+        if any { Some(n) } else { None }
+    }
+    fn expr(&mut self, start: usize, end: usize, depth: usize) -> Option<()> {
+        if depth > 16 { return None; }
+        loop {
+            let mut at = start;
+            while self.pos < self.text.len() && !matches!(self.text[self.pos], b')' | b'|') {
+                let entry = self.state()?;
+                self.edge(at, entry, Test::Empty);
+                let from = self.pos;
+                at = self.state()?;
+                self.atom(entry, at, depth)?;
+                if self.eat(b'*') {
+                    self.edge(entry, at, Test::Empty);
+                    self.edge(at, entry, Test::Empty);
+                } else if self.eat(b'+') {
+                    self.edge(at, entry, Test::Empty);
+                } else if self.eat(b'?') {
+                    self.edge(entry, at, Test::Empty);
+                } else if self.eat(b'{') {
+                    let min = self.parse_uint()?;
+                    let (max, unbounded) = if self.eat(b',') {
+                        if self.eat(b'}') {
+                            (min, true)
+                        } else {
+                            let hi = self.parse_uint()?;
+                            if !self.eat(b'}') || hi < min { return None; }
+                            (hi, false)
+                        }
+                    } else {
+                        if !self.eat(b'}') { return None; }
+                        (min, false)
+                    };
+                    let after = self.pos;
+                    if min == 0 && max == 0 && !unbounded {
+                        // Replace the already-emitted single copy with an epsilon bypass
+                        self.states[entry].clear();
+                        self.edge(entry, at, Test::Empty);
+                    } else if min == 0 {
+                        // First copy is optional
+                        self.edge(entry, at, Test::Empty);
+                        if unbounded {
+                            self.edge(at, entry, Test::Empty);
+                        } else {
+                            for _ in 1..max {
+                                self.pos = from;
+                                let next = self.state()?;
+                                self.atom(at, next, depth)?;
+                                self.edge(at, next, Test::Empty);
+                                at = next;
+                            }
+                        }
+                    } else {
+                        // Emit remaining min - 1 required copies
+                        let mut last_entry = entry;
+                        for _ in 1..min {
+                            self.pos = from;
+                            let next = self.state()?;
+                            last_entry = at;
+                            self.atom(at, next, depth)?;
+                            at = next;
+                        }
+                        if unbounded {
+                            // Allow arbitrary repetitions of the last copy
+                            self.edge(at, last_entry, Test::Empty);
+                        } else {
+                            // Emit max - min optional copies
+                            for _ in min..max {
+                                self.pos = from;
+                                let next = self.state()?;
+                                self.atom(at, next, depth)?;
+                                self.edge(at, next, Test::Empty);
+                                at = next;
+                            }
+                        }
+                    }
+                    self.pos = after;
+                }
+            }
+            self.edge(at, end, Test::Empty);
+            if !self.eat(b'|') { return Some(()); }
         }
     }
 }
 
-pub fn compile(text:&str) -> Option<Pattern> {
-    if !text.is_ascii() || text.len()>1024 {return None;}
-    let mut p=Parser{text:text.as_bytes(),pos:0,states:vec![Vec::new(),Vec::new()]};
-    p.expr(0,1,0)?;
-    if p.pos!=text.len() {return None;}
-    Some(Pattern{states:p.states})
+pub fn compile(text: &str) -> Option<Pattern> {
+    if !text.is_ascii() || text.len() > 1024 { return None; }
+    let mut p = Parser { text: text.as_bytes(), pos: 0, states: vec![Vec::new(), Vec::new()] };
+    p.expr(0, 1, 0)?;
+    if p.pos != text.len() { return None; }
+    Some(Pattern { states: p.states })
+}
+
+fn test_matches_scalar(test: &Test, code: u32) -> bool {
+    match test {
+        Test::Byte(b) => code == *b as u32,
+        Test::Any => !matches!(code, 0x0A | 0x0D | 0x2028 | 0x2029),
+        Test::Class(neg, ranges) => {
+            *neg != ranges.iter().any(|(a, b)| (*a as u32) <= code && code <= (*b as u32))
+        }
+        _ => false,
+    }
+}
+
+pub struct CompiledDfa {
+    pub start: u16,
+    pub dead: u16,
+    pub offsets: Vec<usize>,
+    pub edges: Vec<(u32, u32, u16)>,
+    pub accept_mid: Vec<bool>,
+    pub accept_end: Vec<bool>,
+    pub empty_accept: bool,
 }
 
 impl Pattern {
-    pub fn matches(&self,text:&str) -> bool {
-        let mut active=Vec::new();
-        let mut next=Vec::new();
-        let mut visited=vec![false;self.states.len()];
-        for (i,c) in text.char_indices().chain(std::iter::once((text.len(),'\0'))) {
+    pub fn matches(&self, text: &str) -> bool {
+        let mut active = Vec::new();
+        let mut next = Vec::new();
+        let mut visited = vec![false; self.states.len()];
+        for (i, c) in text.char_indices().chain(std::iter::once((text.len(), '\0'))) {
             active.push(0usize);
             visited.fill(false);
-            while let Some(state)=active.pop() {
-                if state==1 {return true;}
-                if visited[state] {continue;}
-                visited[state]=true;
-                for (target,test) in &self.states[state] {
-                    let yes=match test {
-                        Test::Empty => {active.push(*target);continue;}
-                        Test::Start => {if i==0 {active.push(*target);} continue;}
-                        Test::End => {if i==text.len() {active.push(*target);} continue;}
-                        Test::Byte(b) => c==*b as char,
-                        Test::Any => !matches!(c,'\n'|'\r'|'\u{2028}'|'\u{2029}'),
-                        Test::Class(neg,ranges) => *neg != ranges.iter().any(|(a,b)|*a as char<=c && c<=*b as char),
+            while let Some(state) = active.pop() {
+                if state == 1 { return true; }
+                if visited[state] { continue; }
+                visited[state] = true;
+                for (target, test) in &self.states[state] {
+                    let yes = match test {
+                        Test::Empty => { active.push(*target); continue; }
+                        Test::Start => { if i == 0 { active.push(*target); } continue; }
+                        Test::End => { if i == text.len() { active.push(*target); } continue; }
+                        _ => test_matches_scalar(test, c as u32),
                     };
-                    if yes {next.push(*target);}
+                    if yes { next.push(*target); }
                 }
             }
-            std::mem::swap(&mut active,&mut next);
+            std::mem::swap(&mut active, &mut next);
         }
         false
+    }
+
+    fn closure(&self, seeds: &[usize], at_start: bool, at_end: bool) -> Vec<usize> {
+        let mut visited = vec![false; self.states.len()];
+        let mut stack: Vec<usize> = seeds.to_vec();
+        while let Some(s) = stack.pop() {
+            if visited[s] { continue; }
+            visited[s] = true;
+            for (target, test) in &self.states[s] {
+                match test {
+                    Test::Empty => stack.push(*target),
+                    Test::Start if at_start => stack.push(*target),
+                    Test::End if at_end => stack.push(*target),
+                    _ => {}
+                }
+            }
+        }
+        let mut out = Vec::new();
+        for (idx, seen) in visited.iter().enumerate() {
+            if *seen { out.push(idx); }
+        }
+        out
+    }
+
+    // Determinize the Thompson NFA into a bounded DFA whose semantics match
+    // Pattern::matches identically for every UTF-8 string.
+    pub fn to_dfa(&self) -> Option<CompiledDfa> {
+        const MAX_STATES: usize = 128;
+        const MAX_EDGES: usize = 1024;
+        let empty_set = self.closure(&[0], true, true);
+        let empty_accept = empty_set.contains(&1);
+
+        let start_set = self.closure(&[0], true, false);
+        let dead_set = self.closure(&[0], false, false);
+
+        let mut ids: BTreeMap<Vec<usize>, u16> = BTreeMap::new();
+        let mut queue: Vec<Vec<usize>> = Vec::new();
+
+        let intern = |set: Vec<usize>, ids: &mut BTreeMap<Vec<usize>, u16>, queue: &mut Vec<Vec<usize>>| -> Option<u16> {
+            if let Some(&id) = ids.get(&set) { return Some(id); }
+            if queue.len() >= MAX_STATES { return None; }
+            let id = queue.len() as u16;
+            ids.insert(set.clone(), id);
+            queue.push(set);
+            Some(id)
+        };
+
+        let start_id = intern(start_set, &mut ids, &mut queue)?;
+        let dead_id = intern(dead_set, &mut ids, &mut queue)?;
+
+        let mut raw_edges: Vec<Vec<(u32, u32, u16)>> = Vec::new();
+        let mut accept_mid = Vec::new();
+        let mut accept_end = Vec::new();
+
+        let mut cursor = 0usize;
+        while cursor < queue.len() {
+            let set = queue[cursor].clone();
+            cursor += 1;
+            let mid = set.contains(&1);
+            let end = mid || self.closure(&set, false, true).contains(&1);
+            accept_mid.push(mid);
+            accept_end.push(end);
+            if mid {
+                raw_edges.push(Vec::new());
+                continue;
+            }
+            // Collect scalar boundary points from all outgoing transitions
+            let mut cuts: Vec<u32> = vec![0, 0x110000];
+            for &s in &set {
+                for (_, test) in &self.states[s] {
+                    match test {
+                        Test::Byte(b) => {
+                            cuts.push(*b as u32);
+                            cuts.push(*b as u32 + 1);
+                        }
+                        Test::Any => {
+                            for bad in [0x0Au32, 0x0D, 0x2028, 0x2029] {
+                                cuts.push(bad);
+                                cuts.push(bad + 1);
+                            }
+                        }
+                        Test::Class(_, ranges) => {
+                            for (a, b) in ranges {
+                                cuts.push(*a as u32);
+                                cuts.push(*b as u32 + 1);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            cuts.sort();
+            cuts.dedup();
+            let mut state_edges: Vec<(u32, u32, u16)> = Vec::new();
+            for win in cuts.windows(2) {
+                let lo = win[0];
+                let hi = win[1] - 1;
+                let mut moved = vec![0usize];
+                for &s in &set {
+                    for (target, test) in &self.states[s] {
+                        if test_matches_scalar(test, lo) {
+                            moved.push(*target);
+                        }
+                    }
+                }
+                let next_set = self.closure(&moved, false, false);
+                let next_id = intern(next_set, &mut ids, &mut queue)?;
+                if next_id == dead_id { continue; }
+                if let Some(last) = state_edges.last_mut() {
+                    if last.2 == next_id && last.1 + 1 == lo {
+                        last.1 = hi;
+                        continue;
+                    }
+                }
+                state_edges.push((lo, hi, next_id));
+            }
+            raw_edges.push(state_edges);
+        }
+
+        let mut offsets = Vec::with_capacity(raw_edges.len() + 1);
+        let mut edges = Vec::new();
+        for group in raw_edges {
+            offsets.push(edges.len());
+            for e in group {
+                edges.push(e);
+                if edges.len() > MAX_EDGES { return None; }
+            }
+        }
+        offsets.push(edges.len());
+        Some(CompiledDfa {
+            start: start_id,
+            dead: dead_id,
+            offsets,
+            edges,
+            accept_mid,
+            accept_end,
+            empty_accept,
+        })
+    }
+}
+
+pub struct AnchoredClass {
+    pub negated: bool,
+    pub ranges: Vec<(u8, u8)>,
+    pub min_len: usize,
+    pub max_len: Option<usize>,
+    pub ascii_only: bool,
+}
+
+pub struct PatternAnalysis {
+    pub anchored_class: Option<AnchoredClass>,
+    pub prefix: Option<Vec<u8>>,
+    pub suffix: Option<Vec<u8>>,
+}
+
+// Recognize anchored character-class patterns and fixed ASCII prefixes/suffixes
+// so the generator can emit structural ghost invariants alongside DFA checks.
+pub fn analyze(text: &str) -> PatternAnalysis {
+    let mut out = PatternAnalysis { anchored_class: None, prefix: None, suffix: None };
+    if !text.is_ascii() { return out; }
+    let b = text.as_bytes();
+    // 1. Anchored single class: ^<class><quantifier>$
+    if b.starts_with(b"^") && b.ends_with(b"$") && b.len() >= 3 {
+        let mut p = Parser { text: &b[1..b.len() - 1], pos: 0, states: Vec::new() };
+        let parsed = if p.eat(b'[') {
+            p.parse_class()
+        } else if p.text.get(p.pos) == Some(&b'\\') && p.pos + 1 < p.text.len() {
+            let code = p.text[p.pos + 1];
+            if let Some(pair) = shorthand_ranges(code) { p.pos += 2; Some(pair) } else { None }
+        } else { None };
+        if let Some((negated, ranges)) = parsed {
+            let quant = if p.pos == p.text.len() {
+                Some((1usize, Some(1usize)))
+            } else if p.eat(b'+') && p.pos == p.text.len() {
+                Some((1, None))
+            } else if p.eat(b'*') && p.pos == p.text.len() {
+                Some((0, None))
+            } else if p.eat(b'?') && p.pos == p.text.len() {
+                Some((0, Some(1)))
+            } else if p.eat(b'{') {
+                if let Some(min) = p.parse_uint() {
+                    if p.eat(b'}') && p.pos == p.text.len() {
+                        Some((min, Some(min)))
+                    } else if p.eat(b',') {
+                        if p.eat(b'}') && p.pos == p.text.len() {
+                            Some((min, None))
+                        } else if let Some(max) = p.parse_uint() {
+                            if p.eat(b'}') && p.pos == p.text.len() && max >= min {
+                                Some((min, Some(max)))
+                            } else { None }
+                        } else { None }
+                    } else { None }
+                } else { None }
+            } else { None };
+            if let Some((min_len, max_len)) = quant {
+                let ascii_only = !negated && ranges.iter().all(|(_, hi)| *hi < 128);
+                // Negated classes match non-ASCII UTF-8 scalars too; only emit
+                // byte-level ghost checks when every matched scalar is ASCII.
+                if ascii_only {
+                    out.anchored_class = Some(AnchoredClass {
+                        negated, ranges, min_len, max_len, ascii_only,
+                    });
+                }
+            }
+        }
+    }
+    // 2. Top-level anchored literal prefix (no top-level '|')
+    if has_no_top_level_alt(b) {
+        if b.starts_with(b"^") {
+            let mut pref = Vec::new();
+            let mut i = 1usize;
+            while i < b.len() {
+                let (ch, next) = match read_plain_literal(b, i) {
+                    Some(v) => v,
+                    None => break,
+                };
+                // If followed by a quantifier that allows 0 repetitions, stop before it.
+                if matches!(b.get(next), Some(b'*' | b'?' | b'{')) { break; }
+                pref.push(ch);
+                i = next;
+                if matches!(b.get(i), Some(b'+')) { break; }
+            }
+            if !pref.is_empty() { out.prefix = Some(pref); }
+        }
+        if b.ends_with(b"$") && !b.ends_with(b"\\$") {
+            // Walk forward to collect contiguous trailing plain literals before '$'
+            let inner = &b[..b.len() - 1];
+            let mut tokens: Vec<Option<u8>> = Vec::new();
+            let mut i = if inner.starts_with(b"^") { 1 } else { 0 };
+            let mut ok = true;
+            while i < inner.len() {
+                if let Some((ch, next)) = read_plain_literal(inner, i) {
+                    if matches!(inner.get(next), Some(b'*' | b'+' | b'?' | b'{')) {
+                        tokens.push(None);
+                        i = skip_quantifier(inner, next);
+                    } else {
+                        tokens.push(Some(ch));
+                        i = next;
+                    }
+                } else if inner[i] == b'[' {
+                    tokens.push(None);
+                    i += 1;
+                    while i < inner.len() && inner[i] != b']' {
+                        if inner[i] == b'\\' && i + 1 < inner.len() { i += 2; } else { i += 1; }
+                    }
+                    if i < inner.len() { i += 1; }
+                    i = skip_quantifier(inner, i);
+                } else if inner[i] == b'(' {
+                    tokens.push(None);
+                    let mut depth = 1usize;
+                    i += 1;
+                    while i < inner.len() && depth > 0 {
+                        if inner[i] == b'\\' && i + 1 < inner.len() { i += 2; continue; }
+                        if inner[i] == b'(' { depth += 1; }
+                        else if inner[i] == b')' { depth -= 1; }
+                        i += 1;
+                    }
+                    i = skip_quantifier(inner, i);
+                } else if inner[i] == b'.' {
+                    tokens.push(None);
+                    i = skip_quantifier(inner, i + 1);
+                } else if inner[i] == b'\\' && i + 1 < inner.len() {
+                    tokens.push(None);
+                    i = skip_quantifier(inner, i + 2);
+                } else {
+                    ok = false;
+                    break;
+                }
+            }
+            if ok {
+                let mut suf = Vec::new();
+                for tok in tokens.iter().rev() {
+                    match tok {
+                        Some(ch) => suf.push(*ch),
+                        None => break,
+                    }
+                }
+                suf.reverse();
+                if !suf.is_empty() { out.suffix = Some(suf); }
+            }
+        }
+    }
+    out
+}
+
+fn has_no_top_level_alt(b: &[u8]) -> bool {
+    let mut depth = 0usize;
+    let mut in_class = false;
+    let mut i = 0usize;
+    while i < b.len() {
+        if b[i] == b'\\' && i + 1 < b.len() { i += 2; continue; }
+        if in_class {
+            if b[i] == b']' { in_class = false; }
+        } else {
+            match b[i] {
+                b'[' => in_class = true,
+                b'(' => depth += 1,
+                b')' => depth = depth.saturating_sub(1),
+                b'|' if depth == 0 => return false,
+                _ => {}
+            }
+        }
+        i += 1;
+    }
+    true
+}
+
+fn read_plain_literal(b: &[u8], i: usize) -> Option<(u8, usize)> {
+    let c = *b.get(i)?;
+    if c == b'\\' {
+        let next = *b.get(i + 1)?;
+        match next {
+            b'n' => Some((b'\n', i + 2)),
+            b'r' => Some((b'\r', i + 2)),
+            b't' => Some((b'\t', i + 2)),
+            _ if b"\\/.^$[](){}|?*+-:,".contains(&next) => Some((next, i + 2)),
+            _ => None,
+        }
+    } else if b"^$.*+?()[]{}|".contains(&c) {
+        None
+    } else {
+        Some((c, i + 1))
+    }
+}
+
+fn skip_quantifier(b: &[u8], mut i: usize) -> usize {
+    if matches!(b.get(i), Some(b'*' | b'+' | b'?')) {
+        i + 1
+    } else if b.get(i) == Some(&b'{') {
+        i += 1;
+        while i < b.len() && b[i] != b'}' { i += 1; }
+        if i < b.len() { i + 1 } else { i }
+    } else {
+        i
     }
 }
