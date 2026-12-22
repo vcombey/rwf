@@ -1,0 +1,14 @@
+src/rwf.rt
+  h_cd624aa1b247f2 277,322,335
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8c10757a8dcc55c3aa89f6c2a81a4c6bb637033b",
+  "prompts": {},
+  "humans": {
+    "h_cd624aa1b247f2": {
+      "author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    }
+  }
+}
