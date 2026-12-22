@@ -178,7 +178,7 @@ pub async fn action<F: Format<ArticleDetails>>(ctx: Context, slug: ArticleSlug) 
                 >
                   {post.body}
                 </div>
-                <div class="flex flex-wrap gap-2 empty:hidden">{tags(post.tagList)}</div>
+                <div class="flex flex-wrap gap-2 empty:hidden"><Tags items={post.tagList} /></div>
                 <section class="grid gap-4">
                   <h2 class="text-lg font-semibold">Comments</h2>
                   {add}

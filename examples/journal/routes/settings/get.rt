@@ -1,7 +1,7 @@
 #![dialect(Rattle)]
 use crate::rwf::*;
 use crate::generated::*;
-use crate::components::fields::*;
+use crate::components::fields::{account_field, password, submit, textarea};
 
 pub async fn action(user: SignedIn, form: SaveSettingsView) -> Action<SettingsResponse> {
     let row = sql!("
@@ -14,12 +14,32 @@ pub async fn action(user: SignedIn, form: SaveSettingsView) -> Action<SettingsRe
         <h1 class="text-3xl font-semibold">{msg_settings(locale)}</h1>
         <form method="post" action={url!(/settings)} data-rwf-form-error="journal-form-error">
           <section class="grid gap-4">
-            {account_field("settings",form.image.or(row.image.map(|v| v.into_inner()).unwrap_or_default()),&msg_profile_image(locale),url!(/settings))}
-            {account_field("settings",form.username.or(row.username.to_string()),&msg_username_label(locale),url!(/settings))}
-            {textarea("settings",form.bio.or(row.bio.map(|v| v.into_inner()).unwrap_or_default()),&msg_bio_label(locale),"4")}
-            {account_field("settings",form.email.or(row.email.into_inner()),&msg_email_label(locale),url!(/settings))}
-            {password("settings",form.secret_password,locale)}
-            {submit(&msg_save_settings(locale))}
+            <AccountField
+              prefix="settings"
+              field={form.image.or(row.image.map(|v| v.into_inner()).unwrap_or_default())}
+              label={&msg_profile_image(locale)}
+              action={url!(/settings)}
+            />
+            <AccountField
+              prefix="settings"
+              field={form.username.or(row.username.to_string())}
+              label={&msg_username_label(locale)}
+              action={url!(/settings)}
+            />
+            <Textarea
+              prefix="settings"
+              field={form.bio.or(row.bio.map(|v| v.into_inner()).unwrap_or_default())}
+              label={&msg_bio_label(locale)}
+              rows="4"
+            />
+            <AccountField
+              prefix="settings"
+              field={form.email.or(row.email.into_inner())}
+              label={&msg_email_label(locale)}
+              action={url!(/settings)}
+            />
+            <Password prefix="settings" field={form.secret_password} {locale} />
+            <Submit label={&msg_save_settings(locale)} />
           </section>
         </form>
         <form method="post" action={url!(/logout)} data-rwf-form-error="journal-form-error">
