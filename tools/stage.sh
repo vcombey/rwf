@@ -42,11 +42,6 @@ case $1 in
             echo 'Install yaml2json (Haskell yaml) or yq (Mike Farah v4).' >&2
             exit 1
         fi
-        if [[ -f $contract/refresh.json ]]; then
-            jq -e 'if type=="object" and length>0 then . else error("empty refresh.json") end' "$contract/refresh.json" >"$out/refresh.input.json"
-        else
-            echo '{}' >"$out/refresh.input.json"
-        fi
         if [[ -f $contract/messages.mf2.json ]]; then
             cp "$contract/messages.mf2.json" "$out/messages.input.json"
         else

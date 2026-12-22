@@ -32,6 +32,12 @@ A request to check selected fields without executing the action. Secret fields c
 A reusable part of a page whose inputs are the parameters of an ordinary function that returns HTML.
 _Avoid_: Web Component
 
+**Auto Refresh**:
+RWF updates an open page over a WebSocket when committed database changes affect its contents.
+
+**Refresh predicate**:
+A function that receives typed changes for each table a view watches and decides whether to render that view again.
+
 **Shared layout**:
 The part of the page that surrounds the changing content and belongs to both the current route and the destination route.
 _Avoid_: Page content

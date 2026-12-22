@@ -45,15 +45,12 @@ cat >psql <<'PSQL'
 #!/bin/sh
 set -eu
 test "$1 $2 $3 $4 $5" = "-X -v ON_ERROR_STOP=1 -1 -f"
-grep -q 'FUNCTION rwf_watch' "$6"
-test "$7" = -f
-cmp "$8" hello/refresh.sql
+test $# -eq 6
+grep -q 'rwf_runtime.change_notifications' "$6"
+grep -q 'FUNCTION rwf_notify_table_change' "$6"
 echo installed >refresh-log
 PSQL
 chmod +x psql
-if "$cli" install-refresh --app hello 2>log; then exit 1; fi
-grep -q 'No refresh.sql' log
-echo 'SELECT 1;' >hello/refresh.sql
 "$cli" install-refresh --app hello
 grep -q installed refresh-log
 cat >bazel <<'BAZEL'

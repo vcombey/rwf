@@ -68,8 +68,11 @@ fn main() {
     }
     let source = load("source.json");
     let document = load("openapi.input.json");
-    let subscriptions = load("refresh.input.json");
-    let mut db = if !subscriptions.entries().is_empty() || document.encode().contains("./Gen/Db.openapi.yaml#") {
+    let uses_refresh = source.object().unwrap().values().any(|v| {
+        let text = v.text().unwrap_or("");
+        text.contains("auto_refresh(") || text.contains("watch!(") || text.contains("generated::db")
+    });
+    let mut db = if uses_refresh || document.encode().contains("./Gen/Db.openapi.yaml#") {
         Some(postgres::open().expect("database schema references require PostgreSQL"))
     } else { None };
     let database = db.is_some();
@@ -87,7 +90,7 @@ fn main() {
     }
     links::check(&routes,source.object().unwrap());
     contract.models(&mut code);
-    refresh::emit(&contract,&subscriptions,&mut code);
+    refresh::emit(&contract, db.as_mut(), &mut code);
     let mut index = 0;
     let incremental = std::env::args().nth(1).as_deref()==Some("--incremental");
     let (components, shape) = views::index(source.object().unwrap(),incremental);

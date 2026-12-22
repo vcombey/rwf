@@ -87,7 +87,10 @@ created with `pg_ctl -D "$cluster" -m fast -w stop` after the preview is finishe
    Check that the stylesheet and scripts load without HTTP errors.
 4. Use realistic sample content and make the main action work. For persistence,
    check migrations and fixtures with `rwf db check`, then apply the schema to the disposable database
-   **before** checking the app. Sessions and CSRF tokens live in stateless
+   **before** checking the app. For Auto Refresh, run `rwf install-refresh` after migrations
+   and when upgrading from `refresh.json`. Use `watch!` to choose tables and supply a
+   typed predicate to `auto_refresh` as in Journal's `refresh.rt`.
+   Sessions and CSRF tokens live in stateless
    encrypted `rwf_session` cookies (ChaCha20-Poly1305) with no session table;
    `rwf dev` persists a local key in `.rwf_session_key` (or set `RWF_SESSION_KEY`).
    Use `Context` for the GET action that renders a POST form and include

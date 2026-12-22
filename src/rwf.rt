@@ -2,9 +2,9 @@
 
 use std::fmt::Write;
 use crate::generated::SessionUser;
-use crate::wire::{Parameter,frame};
+use crate::wire::Parameter;
 
-pub enum Failure { Unimplemented, Missing, Database, Invalid(String, String), Field(String, String, String) }
+pub enum Failure { Unimplemented, Missing, Database, Unchanged, Invalid(String, String), Field(String, String, String) }
 pub type Task<T> = Result<T, Failure>;
 pub type Action<R> = Task<R>;
 
@@ -177,14 +177,174 @@ pub use crate::json::{Nullable, Decimal, JsonValue, Never};
 pub type Dictionary<T> = std::collections::BTreeMap<String,T>;
 pub use crate::encoding::{quote,Encode};
 
-// Watch keys belong to the current action, including nested MCP invocations.
-pub fn watch(table: &str) {
-    crate::channel::current(|a| a.response.watches.push((table.to_string(), "*".to_string())));
+pub enum Change<T> {
+    Insert(T),
+    Update { old: T, new: T },
+    Delete(T),
+}
+impl<T> Change<T> {
+    pub fn any(&self, f: impl Fn(&T) -> bool) -> bool {
+        match self {
+            Self::Insert(new) => f(new),
+            Self::Update { old, new } => f(old) || f(new),
+            Self::Delete(old) => f(old),
+        }
+    }
+}
+pub fn any_change<T>(changes: &[Change<T>], f: impl Fn(&T) -> bool) -> bool {
+    changes.iter().any(|c| c.any(&f))
 }
 
-pub fn watch_key(table: &str, key: &str, value: &str) {
-    let encoded = frame(value);
-    crate::channel::current(|a| a.response.watches.push((table.to_string(), format!("{key}:{encoded}"))));
+pub enum RefreshBatch {
+    Full,
+    Events(Vec<crate::json::Value>),
+}
+
+pub trait Table: Sized {
+    const TABLE: &'static str;
+    fn decode_row(value: &crate::json::Value) -> crate::json::Parse<Self>;
+}
+
+pub fn row_field<T: crate::json::Decode>(obj: &crate::json::Object, key: &str) -> crate::json::Parse<T> {
+    T::decode(obj.get(key).ok_or(crate::json::INVALID)?)
+}
+pub fn row_nullable<T: crate::json::Decode>(obj: &crate::json::Object, key: &str) -> crate::json::Parse<Option<T>> {
+    match obj.get(key) {
+        Some(crate::json::Value::Null) => Ok(None),
+        Some(v) => Ok(Some(T::decode(v)?)),
+        None => Err(crate::json::INVALID),
+    }
+}
+pub fn row_text_array(obj: &crate::json::Object, key: &str) -> crate::json::Parse<Vec<Option<String>>> {
+    let items = obj.get(key).ok_or(crate::json::INVALID)?.list()?;
+    let mut out = Vec::new();
+    for item in items {
+        match item {
+            crate::json::Value::Null => out.push(None),
+            crate::json::Value::Text(s) => out.push(Some(s.clone())),
+            _ => return Err(crate::json::INVALID),
+        }
+    }
+    Ok(out)
+}
+pub fn row_nullable_text_array(obj: &crate::json::Object, key: &str) -> crate::json::Parse<Option<Vec<Option<String>>>> {
+    match obj.get(key) {
+        Some(crate::json::Value::Null) => Ok(None),
+        Some(_) => Ok(Some(row_text_array(obj, key)?)),
+        None => Err(crate::json::INVALID),
+    }
+}
+
+pub fn decode_changes<T: Table>(events: &[crate::json::Value]) -> Option<Vec<Change<T>>> {
+    let mut out = Vec::new();
+    for event in events {
+        let obj = event.object().ok()?;
+        if obj.get("table").and_then(|v| v.text().ok()) != Some(T::TABLE) {
+            continue;
+        }
+        let op = obj.get("op")?.text().ok()?;
+        let old = obj.get("old")?;
+        let new = obj.get("new")?;
+        match op {
+            "insert" if matches!(old, crate::json::Value::Null) => {
+                out.push(Change::Insert(T::decode_row(new).ok()?));
+            }
+            "update" => {
+                out.push(Change::Update {
+                    old: T::decode_row(old).ok()?,
+                    new: T::decode_row(new).ok()?,
+                });
+            }
+            "delete" if matches!(new, crate::json::Value::Null) => {
+                out.push(Change::Delete(T::decode_row(old).ok()?));
+            }
+            _ => return None,
+        }
+    }
+    Some(out)
+}
+
+pub trait Watch<P> {
+    fn tables() -> Vec<&'static str>;
+    fn check(events: &[crate::json::Value], should_refresh: P) -> bool;
+}
+
+pub struct WatchSpec<W, P> {
+    _tables: [W; 0],
+    predicate: P,
+}
+
+macro_rules! watch_tuple {
+    ($name:ident, $($ty:ident : $var:ident),+) => {
+        impl<$($ty: Table,)+ P: FnOnce($(&[Change<$ty>]),+) -> bool> Watch<P> for ($($ty,)+) {
+            fn tables() -> Vec<&'static str> {
+                vec![$($ty::TABLE),+]
+            }
+            fn check(events: &[crate::json::Value], should_refresh: P) -> bool {
+                if events.is_empty() { return false; }
+                let names: &[&str] = &[$($ty::TABLE),+];
+                for event in events {
+                    let table = event.get("table").and_then(|v| v.text().ok());
+                    if !table.map(|t| names.iter().any(|&n| n == t)).unwrap_or(false) {
+                        return true;
+                    }
+                }
+                $(
+                    let Some($var) = decode_changes::<$ty>(events) else { return true; };
+                )+
+                should_refresh($(&$var),+)
+            }
+        }
+        pub fn $name<$($ty: Table,)+ P: FnOnce($(&[Change<$ty>]),+) -> bool>(
+            predicate: P,
+        ) -> WatchSpec<($($ty,)+), P> {
+            WatchSpec { _tables: [], predicate }
+        }
+    };
+}
+watch_tuple!(watch_1, T1: c1);
+watch_tuple!(watch_2, T1: c1, T2: c2);
+watch_tuple!(watch_3, T1: c1, T2: c2, T3: c3);
+watch_tuple!(watch_4, T1: c1, T2: c2, T3: c3, T4: c4);
+watch_tuple!(watch_5, T1: c1, T2: c2, T3: c3, T4: c4, T5: c5);
+watch_tuple!(watch_6, T1: c1, T2: c2, T3: c3, T4: c4, T5: c5, T6: c6);
+watch_tuple!(watch_7, T1: c1, T2: c2, T3: c3, T4: c4, T5: c5, T6: c6, T7: c7);
+watch_tuple!(watch_8, T1: c1, T2: c2, T3: c3, T4: c4, T5: c5, T6: c6, T7: c7, T8: c8);
+
+macro_rules! watch {
+    (($t1:ty $(,)?), $p:expr) => { $crate::rwf::watch_1::<$t1, _>($p) };
+    (($t1:ty, $t2:ty $(,)?), $p:expr) => { $crate::rwf::watch_2::<$t1, $t2, _>($p) };
+    (($t1:ty, $t2:ty, $t3:ty $(,)?), $p:expr) => { $crate::rwf::watch_3::<$t1, $t2, $t3, _>($p) };
+    (($t1:ty, $t2:ty, $t3:ty, $t4:ty $(,)?), $p:expr) => { $crate::rwf::watch_4::<$t1, $t2, $t3, $t4, _>($p) };
+    (($t1:ty, $t2:ty, $t3:ty, $t4:ty, $t5:ty $(,)?), $p:expr) => { $crate::rwf::watch_5::<$t1, $t2, $t3, $t4, $t5, _>($p) };
+    (($t1:ty, $t2:ty, $t3:ty, $t4:ty, $t5:ty, $t6:ty $(,)?), $p:expr) => { $crate::rwf::watch_6::<$t1, $t2, $t3, $t4, $t5, $t6, _>($p) };
+    (($t1:ty, $t2:ty, $t3:ty, $t4:ty, $t5:ty, $t6:ty, $t7:ty $(,)?), $p:expr) => { $crate::rwf::watch_7::<$t1, $t2, $t3, $t4, $t5, $t6, $t7, _>($p) };
+    (($t1:ty, $t2:ty, $t3:ty, $t4:ty, $t5:ty, $t6:ty, $t7:ty, $t8:ty $(,)?), $p:expr) => { $crate::rwf::watch_8::<$t1, $t2, $t3, $t4, $t5, $t6, $t7, $t8, _>($p) };
+    ($t1:ty, $p:expr) => { $crate::rwf::watch_1::<$t1, _>($p) };
+}
+
+pub async fn auto_refresh<W: Watch<P>, P, T>(
+    spec: WatchSpec<W, P>,
+    render: impl std::future::Future<Output = Task<T>>,
+) -> Task<T> {
+    let tables = <W as Watch<P>>::tables();
+    let decision = crate::channel::current(|a| {
+        for &table in &tables {
+            if !a.response.watches.iter().any(|t| t.as_str() == table) {
+                a.response.watches.push(table.to_string());
+            }
+        }
+        match a.refresh.take() {
+            None | Some(RefreshBatch::Full) => None,
+            Some(RefreshBatch::Events(events)) => Some(events),
+        }
+    });
+    if let Some(events) = decision {
+        if !<W as Watch<P>>::check(&events, spec.predicate) {
+            return Err(Failure::Unchanged);
+        }
+    }
+    render.await
 }
 
 pub use crate::channel::transaction;
@@ -278,6 +438,7 @@ pub fn failure(error: Failure, missing: u32) {
         Failure::Unimplemented => reply(501,"empty",String::new()),
         Failure::Missing => reply(missing, "error", String::new()),
         Failure::Database => reply(500, "error", String::new()),
+        Failure::Unchanged => reply(204, "unchanged", String::new()),
         Failure::Field(..) | Failure::Invalid(..) => reply(500, "error", String::new()),
     }
 }

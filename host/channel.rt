@@ -1,7 +1,7 @@
 #![dialect(Rust)]
 
 use crate::host::{Map, Response};
-use crate::rwf::{Failure, Task};
+use crate::rwf::{Failure, RefreshBatch, Task};
 use crate::{crypto, generated, postgres};
 use std::cell::RefCell;
 use std::future::{Future,poll_fn};
@@ -25,6 +25,7 @@ pub struct Incoming {
     pub csrf: String,
     pub login: bool,
     pub accepts: bool,
+    pub refresh: Option<RefreshBatch>,
 }
 impl Incoming {
     pub fn new(name: &str, user: &str, fragment: bool, json: bool, locale: &str, headers: &Map) -> Self {
@@ -34,15 +35,18 @@ impl Incoming {
             path: String::new(), query: String::new(), form: false,
             selection: None, body: String::new(), bytes:Vec::new(), check: false, views: Map::new(),
             csrf: String::new(), login: false, accepts: false,
+            refresh: None,
         }
     }
-    pub async fn run(self) -> Action {
+    pub async fn run(mut self) -> Action {
+        let refresh = self.refresh.take();
         let headers = self.headers.clone();
         let query = self.query.clone();
         let user = self.user.clone().unwrap_or_default();
         let csrf = self.csrf.clone();
         scope(async move {
             current(|a| {
+                a.refresh = refresh;
                 a.headers = headers;
                 a.query = query;
                 a.user = user;
@@ -63,6 +67,7 @@ pub struct Action {
     pub response: Response,
     pub kind: String,
     pub extra: String,
+    pub refresh: Option<RefreshBatch>,
     pub headers: Map,
     pub query: String,
     pub user: String,
@@ -132,7 +137,7 @@ pub async fn scope<F: Future>(future: F) -> (F::Output, Action) {
     let mut action = Some(Action {
         fields: Map::new(), issues: Vec::new(), response: Response::new(500),
         kind: String::new(), extra: String::new(), headers: Map::new(), query: String::new(),
-        user: String::new(), csrf: String::new(), db: None, depth: 0, aborted: false,
+        user: String::new(), csrf: String::new(), refresh: None, db: None, depth: 0, aborted: false,
     });
     let mut future = Box::pin(future);
     let value = poll_fn(|cx| {
