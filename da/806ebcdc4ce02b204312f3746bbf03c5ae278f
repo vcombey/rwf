@@ -1,0 +1,31 @@
+native/oauth_native.rt
+  s_e05fab777c233a::t_e68adbc33918ca 1-5
+src/transport.rt
+  s_e05fab777c233a::t_a5f505b6f8799b 26
+tests/foreign.sh
+  s_e05fab777c233a::t_fdda17f6d879c5 1-29
+tests/oidc.sh
+  s_e05fab777c233a::t_33b512a180d7c1 1-19
+tests/oidc/login.rt
+  s_e05fab777c233a::t_b281499c948a3f 1-59
+tests/oidc/main.rt
+  s_e05fab777c233a::t_2197604ac40109 1-121
+tests/oidc/provider.rt
+  s_e05fab777c233a::t_b5172d98d98620 1-80
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "da806ebcdc4ce02b204312f3746bbf03c5ae278f",
+  "prompts": {},
+  "sessions": {
+    "s_e05fab777c233a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29a55-59b2-7050-a03f-55cd83f612ab",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    }
+  }
+}
