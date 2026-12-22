@@ -291,6 +291,10 @@ impl Clone for Decimal {
     #[total]
     fn clone(&self) -> Self { Self(self.0.clone()) }
 }
+impl PartialEq for Decimal {
+    fn eq(&self, other: &Self) -> bool { self.0 == other.0 }
+}
+impl Eq for Decimal {}
 
 // Open objects must retain unknown fields across a read/write cycle.
 pub struct JsonValue(String);
@@ -304,6 +308,10 @@ impl Decode for JsonValue {
 }
 impl Encode for JsonValue { fn encode(&self) -> String { self.0.clone() } }
 impl Clone for JsonValue { fn clone(&self) -> Self { Self(self.0.clone()) } }
+impl PartialEq for JsonValue {
+    fn eq(&self, other: &Self) -> bool { self.0 == other.0 }
+}
+impl Eq for JsonValue {}
 
 impl<T: Decode> Decode for Box<T> {
     fn decode(value:&Value) -> Parse<Self> { Ok(Box::new(T::decode(value)?)) }
