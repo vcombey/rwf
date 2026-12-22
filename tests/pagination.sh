@@ -16,16 +16,17 @@ if [[ ${1:-} == --prepare ]]; then
 fi
 inputs=$1
 shift
+bazel_args=("$@")
 cd "${RATTLE_ROOT:?Set RATTLE_ROOT to a prepared Rattle workspace}"
 tmp=$(mktemp -d "$PWD/rwf_pagination_XXXXXXXX")
 trap 'rm -r "$tmp"' EXIT
 cp -R "$inputs/gen" "$inputs/app" "$inputs/refinements" "$tmp/"
 pkg=${tmp##*/}
-bazel build "//$pkg/gen:app" "$@"
+bazel build "//$pkg/gen:app" "${bazel_args[@]}"
 generator=$PWD/bazel-bin/$pkg/gen/app
 generate() { (cd "$tmp/app" && "$generator"); }
 generate
-bazel build "//$pkg/app:app" "$@"
+bazel build "//$pkg/app:app" "${bazel_args[@]}"
 bash "$root/tests/negative.sh" "$tmp/app" --smoke
 # Corrupt only the title constructor. The field invariant must still prevent
 # construction of a value that the original schema would reject.
@@ -33,7 +34,7 @@ file="$tmp/app/generated.rt"
 sed '/^impl ArticleFormTitle {$/,/^}$/s/if count > 200 /if count > 201 /' "$file" >"$tmp/bad"
 grep -q 'if count > 201 ' "$tmp/bad"
 mv "$tmp/bad" "$file"
-if bazel build "//$pkg/app:app" "$@" >"$tmp/log" 2>&1 || ! grep -q 'ArticleFormTitle.*from_validated' "$tmp/log"; then
+if bazel build "//$pkg/app:app" "${bazel_args[@]}" >"$tmp/log" 2>&1 || ! grep -q 'ArticleFormTitle.*from_validated' "$tmp/log"; then
     tail -100 "$tmp/log" >&2
     exit 1
 fi
@@ -42,7 +43,7 @@ cp "$inputs/wide.json" "$tmp/app/openapi.input.json"
 generate
 # 214748365 * 10 is the first offset above i32::MAX. The other page
 # calculations still fit, so an unrelated compiler error cannot pass.
-if bazel build "//$pkg/app:app" "$@" >"$tmp/log" 2>&1 || ! grep -q 'page_offset' "$tmp/log"; then
+if bazel build "//$pkg/app:app" "${bazel_args[@]}" >"$tmp/log" 2>&1 || ! grep -q 'page_offset' "$tmp/log"; then
     tail -100 "$tmp/log" >&2
     exit 1
 fi
@@ -54,7 +55,7 @@ echo 'PASS widening PageNumber.maximum invalidates the offset proof'
 sed '/^fn main() { host::main(); }$/d' "$tmp/refinements/main.rt" >"$tmp/refinements/entry"
 cat "$root/tests/openapi/refinements.rt" >>"$tmp/refinements/entry"
 mv "$tmp/refinements/entry" "$tmp/refinements/main.rt"
-bazel build "//$pkg/refinements:app" "$@"
+bazel build "//$pkg/refinements:app" "${bazel_args[@]}"
 "$PWD/bazel-bin/$pkg/refinements/app"
 echo 'PASS Rattle formally proved all refinement domains and downstream total consumers'
 
@@ -69,14 +70,14 @@ falsify() {
         exit 1
     fi
     mv "$tmp/bad" "$tmp/refinements/generated.rt"
-    if bazel build "//$pkg/refinements:app" "$@" >"$tmp/log" 2>&1 || ! grep -q "$domain.*from_validated" "$tmp/log"; then
+    if bazel build "//$pkg/refinements:app" "${bazel_args[@]}" >"$tmp/log" 2>&1 || ! grep -q "$domain.*from_validated" "$tmp/log"; then
         tail -100 "$tmp/log" >&2
         echo "Expected proof rejection after weakening $domain" >&2
         exit 1
     fi
     echo "PASS ghost invariant rejects weakened $domain check"
 }
-falsify NonZeroDivisor 'if value == 0 ' 'if false '
+falsify ExcludedInts 'if value == 13 ' 'if false '
 falsify NonEmptyTags 'if value.len() < 1 ' 'if false '
 falsify Price 'if scaled > 99999999 ' 'if scaled > 100000000 '
 falsify EmailField 'if !rwf_rules::is_email' 'if false && !rwf_rules::is_email'
