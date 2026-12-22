@@ -80,5 +80,5 @@ falsify() {
 falsify ExcludedInts 'if value == 13 ' 'if false '
 falsify NonEmptyTags 'if value.len() < 1 ' 'if false '
 falsify Price 'if scaled > 99999999 ' 'if scaled > 100000000 '
-falsify EmailField 'if !rwf_rules::is_email' 'if false && !rwf_rules::is_email'
-falsify Latin 'if !rwf_rules::bytes_in_ranges' 'if false && !rwf_rules::bytes_in_ranges'
+falsify EmailField 'if !rwf_rules::is_email(value.as_str()) ' 'if false '
+falsify Latin 'if !rwf_rules::bytes_in_ranges([^{]*' 'if false '
