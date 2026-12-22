@@ -29,7 +29,7 @@ createArticle	let row =	let wrong: ArticleFormTitle = input.body; let row =	Arti
 login	let account =	let short: NewPassword = String::from("x"); let account =	NewPassword
 article	url!(/login)	url!(/?page={100000})	PageNumber
 article	url!(/login)	url!(/?feed={"unknown"})	FeedFilter
-deleteComment	let deleted =	let invalid: UserId = slug; let deleted =	UserId
+deleteComment	    sql!(	    let invalid: UserId = slug; sql!(	UserId
 createArticle	input.body,	input.title,	ArticleBody
 deleteComment	comment, user.id, slug	comment, slug, slug	UserId
 account	form.email	form.secret_password.value	value

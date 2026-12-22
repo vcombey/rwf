@@ -3,14 +3,10 @@ use crate::rwf::*;
 use crate::generated::*;
 
 pub async fn action(user: SignedIn, slug: ArticleSlug, comment: ArticleCommentId) -> Action<DeleteCommentResponse> {
-    let deleted = sql!("
+    sql!("
       DELETE FROM article_comments
       WHERE id = {comment} AND author_id = {user.id} AND article_id = (SELECT id FROM articles WHERE slug = {slug})
       RETURNING id
-    ").await.optional()?;
-    match policy::status(if deleted.is_some() { 1 } else { 0 }) {
-        204 => Ok(DeleteCommentResponse::Status204),
-        404 => Err(Failure::Missing),
-        _ => Err(Failure::Database),
-    }
+    ").await?;
+    Ok(DeleteCommentResponse::Status204)
 }

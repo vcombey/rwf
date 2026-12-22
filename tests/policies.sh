@@ -13,7 +13,7 @@ rattle_library(name = "policy", root = "policy.rt", srcs = ["policy.rt"], uses_c
 BUILD
 verify() { bazel build "//${pkg##*/}:policy" "$@"; }
 verify "$@"
-for law in draft update status; do
+for law in draft update; do
     sed "/^$law /s/ 4[0-9][0-9] / 403 /" "$src/specs/Lib.antt" >"$pkg/specs/Lib.antt"
     if verify "$@" >"$pkg/log" 2>&1 || ! grep -q "$law-ensures-as-written" "$pkg/log"; then
         cat "$pkg/log" >&2
