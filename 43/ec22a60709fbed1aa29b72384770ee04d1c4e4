@@ -1,0 +1,14 @@
+tools/stage.sh
+  h_cd624aa1b247f2 51,61,84,95-98
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "43ec22a60709fbed1aa29b72384770ee04d1c4e4",
+  "prompts": {},
+  "humans": {
+    "h_cd624aa1b247f2": {
+      "author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    }
+  }
+}
