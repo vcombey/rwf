@@ -338,8 +338,8 @@
             ],
             "file": "examples/journal/components/editor.rt",
             "detail": [
-              "The tag <code>&lt;EditorField /&gt;</code> calls <code>editor_field</code>. Attributes match the function parameters by name. Inside <code>&lt;Labeled&gt;</code>, the nested markup supplies the <code>children</code> argument. The shorthand <code>{label}</code> means <code>label={label}</code>.",
-              "La balise <code>&lt;EditorField /&gt;</code> appelle <code>editor_field</code>. Les attributs portent les noms des paramètres de la fonction. Le contenu de <code>&lt;Labeled&gt;</code> fournit le paramètre <code>children</code>. Le raccourci <code>{label}</code> équivaut à <code>label={label}</code>."
+              "The tag <code>&lt;EditorField /&gt;</code> calls <code>editor_field</code>. Attributes match the function parameters by name. Inside <code>&lt;Labeled&gt;</code>, the nested markup supplies the <code>children</code> argument. The shorthand <code>{label}</code> means <code>label={label}</code>. <code>rwf fmt</code> puts nested components on their own line unless they appear within text.",
+              "La balise <code>&lt;EditorField /&gt;</code> appelle <code>editor_field</code>. Les attributs portent les noms des paramètres de la fonction. Le contenu de <code>&lt;Labeled&gt;</code> fournit le paramètre <code>children</code>. Le raccourci <code>{label}</code> équivaut à <code>label={label}</code>. <code>rwf fmt</code> place les composants imbriqués sur leur propre ligne, sauf quand ils font partie du texte."
             ]
           }
         ],

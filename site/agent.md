@@ -104,6 +104,8 @@ rwf check
 rwf dev --port 8000
 ```
 
+`rwf fmt` puts nested components on their own line unless they appear within text.
+
 For a one-off test in a container, `rwf build --out ../preview` checks the
 generator and application and creates a self-contained app directory.
 Choose a fresh output path. Run `cd ../preview && ./app --serve 8000`
