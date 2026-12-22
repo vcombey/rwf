@@ -12,6 +12,10 @@ _Avoid_: Journal, demo site
 The example publishing application that demonstrates RWF features together.
 _Avoid_: Starter
 
+**Path parameter**
+
+A variable part of a URL. For `/posts/42`, the OpenAPI path `/posts/{id}` captures `42` as `id`. Its GET action lives in `routes/posts/[id]/get.rt`.
+
 **Field constraint**
 
 A rule declared by the request schema, such as a minimum length. RWF checks it before calling the field’s business rule.

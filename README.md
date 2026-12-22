@@ -10,7 +10,7 @@ Build a full-stack web application in [Rattle](https://github.com/anthropics/rat
 
 ## One route, two responses
 
-In [the starter](starter/routes/hello/_name/get.rt), a browser gets an HTML greeting and an API client gets the same name in JSON. The [OpenAPI contract](starter/openapi.yaml) defines the operation, path parameter and response.
+In [the starter](starter/routes/hello/[name]/get.rt), a browser gets an HTML greeting and an API client gets the same name in JSON. The [OpenAPI contract](starter/openapi.yaml) defines the operation, path parameter and response.
 
 ```rust
 pub async fn action<F: Format<Greeting>>(_config: Config, name: String) -> Action<HelloResponse<F>> {
@@ -24,14 +24,14 @@ pub async fn action<F: Format<Greeting>>(_config: Config, name: String) -> Actio
 ```
 
 - **Typed SQL** checks statements against PostgreSQL during generation. [Search articles](examples/journal/routes/articles/query.rt) with optional filters.
-- **HTML and HTMX** share actions, typed links and validation. [Post a comment](examples/journal/routes/article/_slug/comments/get.rt) without losing your place.
+- **HTML and HTMX** share actions, typed links and validation. [Post a comment](examples/journal/routes/article/[slug]/comments/get.rt) without losing your place.
 - **Auto Refresh** uses PostgreSQL triggers, `rwf_runtime.change_notifications` and WebSockets. [Decide which typed table changes refresh a page](examples/journal/refresh.rt) with `auto_refresh` and `watch!`.
 - **Translations** come from [a MessageFormat 2 catalog](examples/journal/messages.mf2.json). [Login](examples/journal/routes/login/get.rt) uses the request locale for errors.
 - **Dependent types** carry OpenAPI bounds into [Journal’s pagination calculation](examples/journal/README.md#what-rattle-checks-in-the-feed). RWF generates ghost fields for integer bounds and Unicode string lengths. Pure [framework rules](native/rules.rt) use `#![total]` by default. The [Journal policies](examples/journal/specs/policy.rt) check how a supplied length or row count maps to an HTTP status. This property does not verify the database, the supplied count or the entire application.
 
 ## Typed form validation
 
-For a comment, OpenAPI checks the length first. The [model](examples/journal/model/draft.rt) receives a `CommentFormBody`, trims it and returns either a new `CommentFormBody` or `draft::Blank`. The [POST](examples/journal/routes/article/_slug/comments/post.rt) connects that rule to the form.
+For a comment, OpenAPI checks the length first. The [model](examples/journal/model/draft.rt) receives a `CommentFormBody`, trims it and returns either a new `CommentFormBody` or `draft::Blank`. The [POST](examples/journal/routes/article/[slug]/comments/post.rt) connects that rule to the form.
 
 ```rust
 pub async fn validate(_user: SignedIn, _slug: ArticleSlug, input: CommentInput) -> Task<CommentValidation> {
@@ -39,7 +39,7 @@ pub async fn validate(_user: SignedIn, _slug: ArticleSlug, input: CommentInput) 
 }
 ```
 
-The [GET](examples/journal/routes/article/_slug/comments/get.rt) implements `CommentFormMessages`. Its associated type `Body` specifies the business error for that field. Match `Reason::Broken(problem)` and `Reason::Denied(error)` to select the translated message for HTML and JSON. The action only receives a complete, validated `CommentForm`.
+The [GET](examples/journal/routes/article/[slug]/comments/get.rt) implements `CommentFormMessages`. Its associated type `Body` specifies the business error for that field. Match `Reason::Broken(problem)` and `Reason::Denied(error)` to select the translated message for HTML and JSON. The action only receives a complete, validated `CommentForm`.
 
 To migrate a field hook, replace the mutable string callback with `validate` over the generated operation input. Pass one rule per non-secret field in alphabetical order to `fields`, or use `fields_async` for database checks as in [registration](examples/journal/routes/register/post.rt). Use `keep` and `Never` for a field with no business rule. Move the old POST `issue` mapping and optional `preview_message` to the view. For a conflict at write time, use the generated form denial with the corresponding field error.
 
@@ -124,7 +124,11 @@ rwf fmt --check
 rwf dev --port 8000
 ```
 
-Visit [the greeting](http://127.0.0.1:8000/hello/Ada) and edit `routes/hello/_name/get.rt`. The development server keeps the last verified build available during a rebuild. A failed check leaves it running.
+RWF maps each OpenAPI path parameter to a folder in square brackets. For example, `GET /posts/{id}/comments/{comment}` maps to `routes/posts/[id]/comments/[comment]/get.rt`. Keep braces in OpenAPI and `url!` expressions.
+
+**Upgrading an existing app** — Rename dynamic folders before running `rwf sync`, for example `mv routes/hello/_name 'routes/hello/[name]'`. Quote paths with brackets in the shell. Leave literal segments such as `/_status` unchanged. The sync command creates missing actions and leaves existing files in place.
+
+Visit [the greeting](http://127.0.0.1:8000/hello/Ada) and edit `routes/hello/[name]/get.rt`. The development server keeps the last verified build available during a rebuild. A failed check leaves it running.
 
 Within one `rwf dev` session, the generator reuses unchanged view expansions and route code. Changing a module path or function signature invalidates the view cache. Each build still checks every distinct prepared SQL query against PostgreSQL, checks each call's projection, and requires both Bazel verdicts. The cache lives in the private development directory and disappears when the session ends. See the [compilation benchmarks](benchmarks/compilation/README.md).
 
@@ -136,7 +140,7 @@ Applications choose their own OAuth routes in `openapi.yaml` and call the `oauth
 
 ## Typed SQL
 
-`sql!` infers the result shape during generation. For example, [Journal](examples/journal/routes/article/_slug/get.rt) loads an article and a list of comments with the same macro.
+`sql!` infers the result shape during generation. For example, [Journal](examples/journal/routes/article/[slug]/get.rt) loads an article and a list of comments with the same macro.
 
 | Query | Result of `sql!(…).await?` |
 | --- | --- |
@@ -163,7 +167,7 @@ sql!("
 
 A `layout.rt` wraps pages in its directory and subdirectories. Put the child where the page should appear, as in [Journal's layout](examples/journal/routes/layout.rt). A dedicated parent such as `<main>{content}</main>` lets HTMX update that element directly. When the child has siblings, RWF wraps it in a `<rwf-slot>` with `display: contents` to keep those siblings in place.
 
-On a boosted page link, RWF uses `HX-Current-URL` to skip shared layouts on the server and `HX-Retarget` to update the deepest shared layout's child. For example, a layout in `routes/profile/_username/` persists across Alice's tabs and reruns when opening Bob's profile. Query parameters do not change layout identity. Opening a URL directly or signing in loads the full document.
+On a boosted page link, RWF uses `HX-Current-URL` to skip shared layouts on the server and `HX-Retarget` to update the deepest shared layout's child. For example, a layout in `routes/profile/[username]/` persists across Alice's tabs and reruns when opening Bob's profile. Query parameters do not change layout identity. Opening a URL directly or signing in loads the full document.
 
 An explicit `hx-get` or a boosted link targeting a local element receives the action's HTML without route layouts. If a local update uses `hx-push-url`, keep the new URL consistent with the layouts on screen. See the [navigation decision](docs/adr/0004-shared-layout-navigation.md).
 

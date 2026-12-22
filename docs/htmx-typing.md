@@ -69,7 +69,7 @@ Un essai local complémentaire a compilé un sous-ensemble de Journal avec ses v
 | HTTP 200, `application/json` | 1 | Une chaîne JSON contenant `<i>data</i>` crée un élément `i` dans le DOM. |
 | DELETE, `hx-swap="none"` | 1 | HTTP 204, contenu initial intact. |
 
-La [décision sur les représentations](adr/0006-check-html-representations.md) évite le cas JSON quand une interaction attend du HTML. Une réponse de navigation mérite un traitement distinct. Dans Journal, la [suppression d’un article](../examples/journal/routes/article/_slug/delete.rt) déclare 303 et 204. Pour la redirection du navigateur en mode HTMX, [le serveur](../host/host.rt) émet un 200 vide et un en-tête HX-Location. Cette branche a été vérifiée par lecture du code.
+La [décision sur les représentations](adr/0006-check-html-representations.md) évite le cas JSON quand une interaction attend du HTML. Une réponse de navigation mérite un traitement distinct. Dans Journal, la [suppression d’un article](../examples/journal/routes/article/[slug]/delete.rt) déclare 303 et 204. Pour la redirection du navigateur en mode HTMX, [le serveur](../host/host.rt) émet un 200 vide et un en-tête HX-Location. Cette branche a été vérifiée par lecture du code.
 
 Le rendu d’un champ caché ne suffit pas pour conclure sur la transmission du jeton, car [le code navigateur](../browser/rwf-htmx.mjs) peut également ajouter un en-tête.
 

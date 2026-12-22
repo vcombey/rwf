@@ -28,9 +28,9 @@ These counts describe generated sources. The compact suite compiles applications
 | [Rate limits](service/routes/rate_limit/get.rt) | The operation ID `rate-limit/get` stays intact in the public document and logs. The action returns `RateLimitGetResponse`. The inline `resources` record is local to the generated code. |
 | [Users](service/routes/users/get.rt) | The JSON key `type` becomes `type_` in Rattle and serializes back to `type`. The integer `9007199254740993` round trips without rounding. |
 | [Emojis](service/routes/emojis/get.rt) | An object with typed `additionalProperties` and no fixed fields becomes `Dictionary<T>`. Each value is validated. The country fixture also covers `Dictionary<Vec<String>>`. |
-| [Release assets](service/routes/repos/_owner/_repo/releases/assets/_asset_id/get.rt) | A required `anyOf` with a null branch and a user reference becomes `Nullable<SimpleUser>`. Omitting the key fails. |
-| [Repository variables](service/routes/repos/_owner/_repo/actions/variables/post.rt) | The inline JSON body generates `ActionsCreateRepoVariableInput`. Its required fields are checked before dispatch. |
-| [Review requests](service/routes/repos/_owner/_repo/pulls/_pull_number/copilot-code-review/post.rt) | A JSON-only optional and nullable body becomes `Option<Nullable<PullsRequestCopilotCodeReviewInput>>`. Omission, `null` and `{}` reach different branches. The declared 422 response combines the general error and a constrained failure reason. |
+| [Release assets](service/routes/repos/[owner]/[repo]/releases/assets/[asset_id]/get.rt) | A required `anyOf` with a null branch and a user reference becomes `Nullable<SimpleUser>`. Omitting the key fails. |
+| [Repository variables](service/routes/repos/[owner]/[repo]/actions/variables/post.rt) | The inline JSON body generates `ActionsCreateRepoVariableInput`. Its required fields are checked before dispatch. |
+| [Review requests](service/routes/repos/[owner]/[repo]/pulls/[pull_number]/copilot-code-review/post.rt) | A JSON-only optional and nullable body becomes `Option<Nullable<PullsRequestCopilotCodeReviewInput>>`. Omission, `null` and `{}` reach different branches. The declared 422 response combines the general error and a constrained failure reason. |
 
 ## Boundaries
 

@@ -64,11 +64,13 @@ created with `pg_ctl -D "$cluster" -m fast -w stop` after the preview is finishe
 
 ## Build the smallest useful version
 
-1. Read `openapi.yaml`, `routes/get.rt` and `routes/hello/_name/get.rt`.
+1. Read `openapi.yaml`, `routes/get.rt` and `routes/hello/[name]/get.rt`.
    Replace the starter content. Keep the contract and routes in sync, removing
    unused demo operations and their files together. A GET on `/books/{id}`
-   belongs in `routes/books/_id/get.rt`. Keep the Rust dialect declaration.
-   Run `rwf sync` to create missing actions, then replace their 501 responses.
+   belongs in `routes/books/[id]/get.rt`. Keep the Rust dialect declaration.
+   When upgrading, rename dynamic folders such as `_id` to `[id]` first.
+   Keep literal segments unchanged. Run `rwf sync` to create missing actions,
+   then replace their 501 responses.
 2. Use the starter's typed responses, `html!` for markup and `url!` for
    links. Declare actions and validation hooks with `pub async fn`.
    Follow Journal’s comment POST for typed `input.fields` rules and the

@@ -36,7 +36,7 @@ pub fn test() {
         assert!(source.contains("data-rwf-page"));
     }
     let page = html!{<p>{"Child"}</p>}.marked(" data-rwf-page=\"\"")
-        .wrap(|_| panic!("shared layout ran"), "/profile/_username", "/profile/alice", 3)
+        .wrap(|_| panic!("shared layout ran"), "/profile/[username]", "/profile/alice", 3)
         .wrap(|_| panic!("shared root ran"), "", "/profile/alice", 3);
     assert_eq!(page.into_string(), "<p data-rwf-page=\"\">Child</p>");
     println!("PASS form attributes, exact feedback navigation and structural layout markers");

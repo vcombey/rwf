@@ -78,7 +78,7 @@ BAZEL
 cat >generator <<'GEN'
 #!/bin/sh
 if test "${1:-}" = --sync; then
-    echo '{"routes/new/get.rt":"test"}' >missing.json
+    echo '{"routes/new/[id]/comments/[comment_id]/get.rt":"test"}' >missing.json
     exit
 fi
 echo '{"route_home.rt":"routes/get.rt"}' >sources.json
@@ -118,9 +118,16 @@ for FAIL in generator program; do
 done
 FAIL=none
 "$cli" sync --app hello
-echo edited >hello/routes/new/get.rt
+stub='hello/routes/new/[id]/comments/[comment_id]/get.rt'
+grep -qx test "$stub"
+echo edited >"$stub"
 "$cli" sync --app hello
-grep -qx edited hello/routes/new/get.rt
+grep -qx edited "$stub"
+for invalid in '[]' '[id' 'id]' '[0id]' '[a-b]' 'foo[id]' '[../outside]'; do
+    jq -n --arg segment "$invalid" '{"routes/\($segment)/get.rt":"invalid"}' >invalid.json
+    if bash "${cli%/*}/tools/sync.sh" hello invalid.json; then exit 1; fi
+done
+echo 'PASS nested parameter folders and rejection of malformed segments'
 for url in 'postgres://local:password@localhost/test' 'postgres://external/db' 'postgres://127.0.0.1/db?host=example' 'postgres://localhost/name%2Fother'; do
     if DATABASE_URL=$url "$cli" check --app hello 2>log; then exit 1; fi
 done

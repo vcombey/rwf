@@ -103,8 +103,9 @@ pub fn discover(c: &Contract, sources: &Value, sync:bool) -> Vec<Route> {
             }
             folder.push('/');
             if let Some(key) = segment.strip_prefix('{').and_then(|s| s.strip_suffix('}')) {
-                folder.push('_');
+                folder.push('[');
                 folder.push_str(checked(key));
+                folder.push(']');
                 slots.push(key);
             } else {
                 assert!(segment

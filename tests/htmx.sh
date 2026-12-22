@@ -34,7 +34,7 @@ if [[ $1 == --prepare ]]; then
     jq '
         .["routes/get.rt"] |= sub("<h1>";"<h1 id=\"slot\">") |
         .["routes/get.rt"] |= sub("<a href=";"<a hx-select=\"#greeting\" hx-target=\"#slot\" hx-get={url!(/hello/{name})} href=") |
-        .["routes/hello/_name/get.rt"] |= sub("<h1>";"<h1 id=\"greeting\">")
+        .["routes/hello/[name]/get.rt"] |= sub("<h1>";"<h1 id=\"greeting\">")
     ' source.json >views
     mv views source.json
     exit

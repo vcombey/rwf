@@ -39,7 +39,7 @@ The generator uses a direct `#[total]` constructor only when it can account for 
 
 ## SQL at the call site
 
-- **07, 17–19.** A single literal in `sql!` carries value paths such as `{user.id}`. The generator binds them as protocol parameters in first-use order. SQL comments and strings do not introduce bindings. Explicit identifiers remain supported for internal probes. Journal needs none. A raw literal accepts quoted dotted aliases for nested records. `sql!(as ArticleView, ...)` constructs a local projection and reuses the public payload. PostgreSQL checks the SQL and Rattle checks construction. See `routes/article/_slug/get.rt` in Journal, `tests/negative.tsv`, `tests/formatting.sh` and `tests/native.sh`.
+- **07, 17–19.** A single literal in `sql!` carries value paths such as `{user.id}`. The generator binds them as protocol parameters in first-use order. SQL comments and strings do not introduce bindings. Explicit identifiers remain supported for internal probes. Journal needs none. A raw literal accepts quoted dotted aliases for nested records. `sql!(as ArticleView, ...)` constructs a local projection and reuses the public payload. PostgreSQL checks the SQL and Rattle checks construction. See `routes/article/[slug]/get.rt` in Journal, `tests/negative.tsv`, `tests/formatting.sh` and `tests/native.sh`.
 
 ## Verification
 
