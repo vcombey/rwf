@@ -70,8 +70,11 @@ created with `pg_ctl -D "$cluster" -m fast -w stop` after the preview is finishe
    belongs in `routes/books/_id/get.rt`. Keep the Rust dialect declaration.
    Run `rwf sync` to create missing actions, then replace their 501 responses.
 2. Use the starter's typed responses, `html!` for markup and `url!` for
-   links. Declare actions and validation hooks with `pub async fn`. Always
-   await database work explicitly, for example `sql!("SELECT 1 AS n").await?`.
+   links. Declare actions and validation hooks with `pub async fn`.
+   Follow Journal’s comment POST for typed `input.fields` rules and the
+   matching GET for the form’s Messages implementation. Use `fields_async`
+   for database checks. Give each rule its schema type and business error.
+   Always await database work explicitly, for example `sql!("SELECT 1 AS n").await?`.
    The first build downloads the pinned Coil runtime sources. Follow [Journal](https://github.com/vcombey/rwf/tree/main/examples/journal)
    for real examples of forms, validation, typed SQL and layouts. Read
    [the guide](https://vcombey.github.io/rwf/guide/) for the relevant feature.

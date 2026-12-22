@@ -1,14 +1,10 @@
 #![dialect(Rattle)]
 use crate::rwf::*;
 use crate::generated::*;
+use crate::model::draft;
 
-pub async fn validate(_ctx: &Context, _field: CommentField, value: &mut String) -> Task<Option<Message>> {
-    Ok(crate::model::draft::required(value, Message::EnterComment, true))
-}
-
-#[total]
-pub fn issue(_field: CommentField, code: &str) -> Option<Message> {
-    if code == "too_short" { Some(Message::EnterComment) } else { None }
+pub async fn validate(_user: SignedIn, _slug: ArticleSlug, input: CommentInput) -> Task<CommentValidation> {
+    Ok(input.fields(draft::comment))
 }
 
 pub async fn action(user: SignedIn, slug: ArticleSlug, input: CommentForm) -> Action<CommentResponse> {

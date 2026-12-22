@@ -122,3 +122,38 @@ pub fn password(prefix: &str, field: Feedback, locale: &str) -> Html {
       {hint}
     })
 }
+
+#[total]
+pub fn username_problem(problem: Problem<AccountUsernameError>) -> Message {
+    match problem {
+        Problem::Missing => Message::RequiredField,
+        Problem::Duplicate => Message::DuplicateField,
+        Problem::Malformed => Message::UsernameInvalid,
+        Problem::Constraint(AccountUsernameError::Malformed) => Message::UsernameInvalid,
+        Problem::Constraint(AccountUsernameError::TooShort(_)) => Message::UsernameInvalid,
+        Problem::Constraint(AccountUsernameError::TooLong(n)) => Message::TooLong(n),
+    }
+}
+
+#[total]
+pub fn email_problem(problem: Problem<EmailError>) -> Message {
+    match problem {
+        Problem::Missing => Message::RequiredField,
+        Problem::Duplicate => Message::DuplicateField,
+        Problem::Malformed => Message::EmailInvalid,
+        Problem::Constraint(EmailError::Malformed) => Message::EmailInvalid,
+        Problem::Constraint(EmailError::TooShort(_)) => Message::EmailInvalid,
+        Problem::Constraint(EmailError::TooLong(n)) => Message::TooLong(n),
+    }
+}
+
+#[total]
+pub fn password_problem(problem: Problem<NewPasswordError>) -> Message {
+    match problem {
+        Problem::Missing => Message::RequiredField,
+        Problem::Duplicate => Message::DuplicateField,
+        Problem::Malformed => Message::InvalidValue,
+        Problem::Constraint(NewPasswordError::TooShort(n)) => Message::TooShort(n),
+        Problem::Constraint(NewPasswordError::TooLong(n)) => Message::TooLong(n),
+    }
+}

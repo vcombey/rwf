@@ -47,7 +47,7 @@ The same mechanism carries the minimum of 1 from `CommentId` to the database typ
 Run from the repository root. These tests write to the database. Use fresh disposable databases for independent runs.
 
 - `bash tests/pagination.sh --prepare "$tmp"` followed by `bash tests/pagination.sh "$tmp"` verifies Journal. It then requires two changes to fail verification. Allowing 201 characters in the title constructor violates the generated invariant. Raising the page maximum to 214,748,365 breaks the offset proof. Use an empty temporary directory with an absolute path, a prepared Rattle workspace and a local database with the Journal schema.
-- `bash tests/policies.sh` verifies the [three decision functions](specs/policy.rt) against their [specification](specs/Lib.antt) and rejects a change to each law. See the [proofs](proofs/Lib.antt). This check needs the Rattle workspace only.
+- `bash tests/policies.sh` verifies the [two decision functions](specs/policy.rt) against their [specification](specs/Lib.antt) and rejects a change to each law. See the [proofs](proofs/Lib.antt). This check needs the Rattle workspace only.
 - `bash tests/native.sh` checks generation, HTTP responses, notifications, JSON and the starter offline. Its fast test binaries skip proofs and never serve requests.
 - `./rwf generate --app examples/journal --out ../modules` followed by `bash tests/negative.sh ../modules` exercises invalid programs and URL encoding.
 - `./rwf build --app examples/journal --out ../journal-app` followed by `(cd ../journal-app && bash ../rwf/tests/native_host.sh ./app)` replays HTTP against the verified executable when the checkout is named `rwf`.

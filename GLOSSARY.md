@@ -12,6 +12,18 @@ _Avoid_: Journal, demo site
 The example publishing application that demonstrates RWF features together.
 _Avoid_: Starter
 
+**Field constraint**
+
+A rule declared by the request schema, such as a minimum length. RWF checks it before calling the field’s business rule.
+
+**Business error**
+
+A reason for rejecting a field after it satisfies its schema. Each field has an associated error type. The view maps this error to a message.
+
+**Validation preview**
+
+A request to check selected fields without executing the action. Secret fields can return feedback while keeping their values private.
+
 **View component**:
 A reusable part of a page whose inputs are the parameters of an ordinary function that returns HTML.
 _Avoid_: Web Component

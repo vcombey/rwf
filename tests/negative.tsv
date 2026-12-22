@@ -17,7 +17,15 @@ article	url!(/login)	url!(/?page={true})	bool
 article	url!(/login)	url!(/?page={1}&page={2})	page
 article	{post.title}	{post.unknown}	unknown
 account	form.email	form.password	password
-login	LoginField::Password	LoginField::Username	Username
+login	CredentialsDenial::Password	CredentialsDenial::Email	Never
+comment	draft::comment	draft::title	CommentFormBody
+comment	_user: SignedIn	_user: Context	SignedIn
+comment	_slug: ArticleSlug	_slug: Username	ArticleSlug
+comment	input.fields(draft::comment)	input.fields(|value| Err(Message::EnterComment))	Blank
+register	account::UsernameError::Taken	account::EmailError::Taken	UsernameError
+register	input.fields_async	let secret = input.password; input.fields_async	password
+commentPage	CommentFormBodyError::TooShort	ArticleFormBodyError::TooShort	CommentFormBodyError
+commentPage	Reason::Denied(draft::Blank) => Message::EnterComment,	// missing denial	Reason::Denied
 login	LoginResponse::Status303	LoginResponse::Status401	Status401
 mcp	McpTool::Article	McpTool::Login	Login
 mcp	McpTool::Article	McpTool::DeleteArticle	DeleteArticle
@@ -29,7 +37,7 @@ createArticle	let row =	let wrong: ArticleFormTitle = input.body; let row =	Arti
 login	let account =	let short: NewPassword = String::from("x"); let account =	NewPassword
 article	url!(/login)	url!(/?page={100000})	PageNumber
 article	url!(/login)	url!(/?feed={"unknown"})	FeedFilter
-deleteComment	let deleted =	let invalid: UserId = slug; let deleted =	UserId
+deleteComment	    sql!(	    let invalid: UserId = slug; sql!(	UserId
 createArticle	input.body,	input.title,	ArticleBody
 deleteComment	comment, user.id, slug	comment, slug, slug	UserId
 account	form.email	form.secret_password.value	value

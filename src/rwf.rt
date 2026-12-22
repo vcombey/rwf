@@ -8,6 +8,7 @@ pub enum Failure { Unimplemented, Missing, Database, Unchanged, Invalid(String, 
 pub type Task<T> = Result<T, Failure>;
 pub type Action<R> = Task<R>;
 
+#[derive(Clone)]
 pub struct Context {
     pub user: Option<SessionUser>,
     pub locale: String,
@@ -373,6 +374,23 @@ impl Control {
     #[total]
     pub fn text(&self) -> &str { self.value.as_ref().map(|s| s.as_str()).unwrap_or("") }
 }
+
+// C describes OpenAPI constraints for this particular field, E its business rules.
+pub enum Problem<C> {
+    Missing,
+    Duplicate,
+    Malformed,
+    Constraint(C),
+}
+
+pub enum Reason<C,E> {
+    Broken(Problem<C>),
+    Denied(E),
+}
+
+#[total]
+pub fn keep<T>(value:T) -> Result<T,Never> { Ok(value) }
+pub async fn keep_async<T>(value:T) -> Task<Result<T,Never>> { Ok(keep(value)) }
 
 pub struct FormIssue { pub field: String, pub code: String, pub message: String }
 pub enum Submission<T> { Valid(T), Invalid(Vec<FormIssue>) }

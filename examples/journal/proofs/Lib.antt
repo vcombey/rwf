@@ -1,16 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget, inl, inr
 mod proofs ⦃this_target : ThisTarget⦄ where
 
-from Rattle.policy.crate.needs use status-returns-goal, update-returns-goal, draft-returns-goal
-
-pub status-returns {𝓁} : status-returns-goal {𝓁}
-status-returns known = elim known.if-rows-lt1.branch [
-  inl zero ↦ grind_qf
-  | inr more ↦ elim more.if-rows-lt2.branch [
-    inl one ↦ grind_qf
-  | inr many ↦ grind_qf
-  ]
-]
+from Rattle.policy.crate.needs use update-returns-goal, draft-returns-goal
 
 pub update-returns {𝓁} : update-returns-goal {𝓁}
 update-returns known = elim known.if-rows-lt1.branch [
