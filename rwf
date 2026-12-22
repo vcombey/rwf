@@ -77,16 +77,7 @@ export PGDATABASE=${PGDATABASE-$PGUSER}
 valid_port() { [[ $1 =~ ^[0-9]{1,5}$ ]] && (( 10#$1 >= 1 && 10#$1 <= 65535 )); }
 valid_port "$PGPORT" || fail 'Invalid database port'
 if [[ $mode == install-refresh ]]; then
-    if [[ -f $app/refresh.json ]]; then
-        [[ ! -f $app/refresh.sql ]] || fail 'Choose refresh.json or custom refresh.sql'
-        tmp=$(mktemp -d "${TMPDIR:-/tmp}/rwf-keys-XXXXXXXX")
-        trap 'rm -r "$tmp"' EXIT
-        "$root/rwf" generate --app "$app" --out "$tmp/generated"
-        psql -X -v ON_ERROR_STOP=1 -1 -f "$root/src/refresh.sql" -f "$tmp/generated/refresh.sql"
-        exit
-    fi
-    [[ -f "$app/refresh.sql" ]] || fail "No refresh.sql or refresh.json in $app"
-    exec psql -X -v ON_ERROR_STOP=1 -1 -f "$root/src/refresh.sql" -f "$app/refresh.sql"
+    exec psql -X -v ON_ERROR_STOP=1 -1 -f "$root/src/refresh.sql"
 fi
 [[ -n ${RATTLE_ROOT:-} ]] || fail 'Set RATTLE_ROOT to the Rattle Bazel workspace on Linux x86-64'
 build() { bash "$root/tools/build.sh" "$mode" "$app" "$contract" "$1"; }
@@ -105,7 +96,6 @@ snapshot() {
     (
         find "$app" -type d \( -name .git -o -name .rwf -o -name build -o -name vendor \) -prune -o -type f \( -name '*.rt' -o -name '*.antt' -o -name '*.sql' -o -path "$app/static/*" \) -print
         find "$root"/{src,host,compiler,native,browser,tools} -type f -print
-        if [[ -f $contract/refresh.json ]]; then echo "$contract/refresh.json"; fi
         printf '%s\n' "$root/host/modules.txt" "$contract/openapi.yaml"
         if [[ -f $contract/messages.mf2.json ]]; then echo "$contract/messages.mf2.json"; fi
     ) | LC_ALL=C sort | while IFS= read -r path; do

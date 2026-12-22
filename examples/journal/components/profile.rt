@@ -21,33 +21,43 @@ pub async fn profile(ctx: Context, username: Username, page: Option<PageNumber>,
       WHERE u.username = {username}
     ").await?;
     let signed = ctx.user.is_some();
-    crate::refresh::profile(&ctx.user, &user.id, favorites);
-    let listing = feed(Source::Profile(ctx.user, username, tab),page).await?;
-    let avatar = if user.image.starts_with("https://") || user.image.starts_with("http://") {
-        html! {
-          <ui-avatar data-slot="avatar" aria-hidden="true">
-            <img data-slot="avatar-image" src={user.image} alt="" referrerpolicy="no-referrer" />
-          </ui-avatar>
-        }
-    } else { html! {} };
-    Ok(html! {
-      <head><title>Profile • Journal</title></head>
-      <header class="grid gap-3 justify-items-start wrap-anywhere">
-        {avatar}
-        <h1 class="text-3xl font-semibold">{user.username}</h1>
-        <p>{user.bio}</p>
-        <Follow name={&user.username} action={follow_action(signed, user.owner, user.following)} />
-      </header>
-      <nav hx-sync="body:replace" class="flex flex-wrap gap-2" aria-label="Profile feeds">
-        <ui-button>
-          <a data-slot="button" href={url!(/profile/{user.username})}>{"Published articles"}</a>
-        </ui-button>
-        <ui-button>
-          <a data-slot="button" href={url!(/profile/{user.username}/favorites)}>
-            {"Favorited articles"}
-          </a>
-        </ui-button>
-      </nav>
-      {listing}
-    })
+    let viewer = ctx.user.clone();
+    let profile_id = user.id.clone();
+    crate::refresh::profile(&viewer, &profile_id, favorites, async {
+        let listing = feed(Source::Profile(ctx.user, username, tab),page).await?;
+        let avatar = if user.image.starts_with("https://") || user.image.starts_with("http://") {
+            html! {
+              <ui-avatar data-slot="avatar" aria-hidden="true">
+                <img
+                  data-slot="avatar-image"
+                  src={user.image}
+                  alt=""
+                  referrerpolicy="no-referrer"
+                />
+              </ui-avatar>
+            }
+        } else { html! {} };
+        Ok(html! {
+          <head><title>Profile • Journal</title></head>
+          <header class="grid gap-3 justify-items-start wrap-anywhere">
+            {avatar}
+            <h1 class="text-3xl font-semibold">{user.username}</h1>
+            <p>{user.bio}</p>
+            <Follow name={&user.username} action={follow_action(signed, user.owner, user.following)} />
+          </header>
+          <nav hx-sync="body:replace" class="flex flex-wrap gap-2" aria-label="Profile feeds">
+            <ui-button>
+              <a data-slot="button" href={url!(/profile/{user.username})}>
+                {"Published articles"}
+              </a>
+            </ui-button>
+            <ui-button>
+              <a data-slot="button" href={url!(/profile/{user.username}/favorites)}>
+                {"Favorited articles"}
+              </a>
+            </ui-button>
+          </nav>
+          {listing}
+        })
+    }).await
 }

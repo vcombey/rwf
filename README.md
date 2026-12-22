@@ -25,7 +25,7 @@ pub async fn action<F: Format<Greeting>>(_config: Config, name: String) -> Actio
 
 - **Typed SQL** checks statements against PostgreSQL during generation. [Search articles](examples/journal/routes/articles/query.rt) with optional filters.
 - **HTML and HTMX** share actions, typed links and validation. [Post a comment](examples/journal/routes/article/_slug/comments/get.rt) without losing your place.
-- **Auto Refresh** uses PostgreSQL notifications and WebSockets. [Choose which changes a page watches](examples/journal/refresh.rt) by table or key.
+- **Auto Refresh** uses PostgreSQL triggers, `rwf_runtime.change_notifications` and WebSockets. [Decide which typed table changes refresh a page](examples/journal/refresh.rt) with `auto_refresh` and `watch!`.
 - **Translations** come from [a MessageFormat 2 catalog](examples/journal/messages.mf2.json). [Login](examples/journal/routes/login/get.rt) uses the request locale for errors.
 - **Dependent types** carry OpenAPI bounds into [Journal’s pagination calculation](examples/journal/README.md#what-rattle-checks-in-the-feed). RWF generates ghost fields for integer bounds and Unicode string lengths. Pure [framework rules](native/rules.rt) use `#![total]` by default. The [Journal policies](examples/journal/specs/policy.rt) check how a supplied length or row count maps to an HTTP status. This property does not verify the database, the supplied count or the entire application.
 
@@ -183,7 +183,7 @@ Actions and validation hooks use `pub async fn`. A `sql!` invocation produces a 
 | `rwf generate --out ../modules` | Verify the generator and emit Rattle modules, OpenAPI JSON and a source map. |
 | `rwf sync` | Add missing route actions with typed signatures and a 501 response. Existing files remain untouched. |
 | `rwf db check` | Replay migrations and fixtures on a temporary PostgreSQL cluster. Run as a non-root user with PostgreSQL installed. |
-| `rwf install-refresh` | Install subscriptions generated from `refresh.json` in the selected application database. |
+| `rwf install-refresh` | Install `rwf_runtime.change_notifications` and Auto Refresh triggers in the selected application database. |
 | `rwf check` | Verify both generator and application with Bazel. |
 | `rwf build --out ../app` | Package the checked executable, contract and browser assets. |
 | `rwf dev` | Use port 8000 or another available port on loopback. Reuse it across verified rebuilds. Pass `--port` for a fixed port. |

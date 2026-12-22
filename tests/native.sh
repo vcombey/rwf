@@ -31,7 +31,6 @@ reject '.components.schemas.Loop={"$ref":"#/components/schemas/Loop"}' 'cyclic O
 reject '.components.schemas.Pattern={type:"string",pattern:"(?=unsupported)"}' 'unsupported pattern'
 reject '.["routes/article/_slug/get.rt"] |= sub("a[.]title AS";"a.missing_column AS")' 'routes/article/_slug/get.rt:16:13: sql!' source.json
 reject '.["routes/articles/post.rt"] |= sub("RETURNING slug";"RETURNING title AS slug")' 'wrong origin' source.json
-reject '.articles.author="missing_id"' 'refresh.json: unknown column articles.missing_id' refresh.input.json
 reject '.locales.fr.too_short |= sub("minimum";"other")' 'too_short: inconsistent arguments' messages.input.json
 reject '.locales.en.settings=".unknown"' 'settings: unsupported message' messages.input.json
 reject '.components.schemas.ArticleId={type:"object",properties:{}}' 'components/schemas/ArticleId collides with articles.id'
@@ -48,6 +47,8 @@ mv original source.json
 "$generator"
 bash "$root/tools/assets.sh" "$PWD/static" "$journal"
 grep -q 'pub type SessionUser = UserId;' generated.rt
+grep -q 'pub mod db' generated.rt
+grep -q 'pub struct Articles' generated.rt
 grep -q 'p0:ArticleCommentId,p1:UserId,p2:ArticleSlug' generated.rt
 grep -q 'p0:ArticleTitle,p1:UserId,p2:ArticleDescription,p3:ArticleBody' generated.rt
 bash "$tests/compile.sh" journal

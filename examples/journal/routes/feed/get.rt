@@ -5,7 +5,10 @@ use crate::generated::*;
 
 pub async fn action(ctx: Visitor, tag: Option<String>, filter: Option<FeedFilter>, page: Option<PageNumber>) -> Action<FeedResponse> {
     let selection = home(ctx.user, filter);
-    crate::refresh::home(&selection, &tag, false);
-    let posts = feed(Source::Home(selection, tag), page).await?;
-    Ok(FeedResponse::Status200(posts))
+    let selected = selection.clone();
+    let topic = tag.clone();
+    crate::refresh::home(&selected, &topic, false, async {
+        let posts = feed(Source::Home(selection, tag), page).await?;
+        Ok(FeedResponse::Status200(posts))
+    }).await
 }

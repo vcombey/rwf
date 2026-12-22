@@ -101,8 +101,8 @@
             ],
             "file": "examples/journal/refresh.rt",
             "lines": [
-              20,
-              28
+              74,
+              96
             ],
             "detail": [
               "The other tab updates automatically. Open a different article and repeat the test. Its comment list stays unchanged.",
@@ -116,8 +116,8 @@
             "Une relation manquante indique une migration absente ou appliquée sur une autre base."
           ],
           [
-            "If changes appear only on reload, check <code>refresh.json</code> and the WebSocket connection.",
-            "Si les changements ne sont visibles qu’après rechargement, vérifiez <code>refresh.json</code> et la connexion WebSocket."
+            "If changes appear only on reload, check that <code>rwf install-refresh</code> ran and the WebSocket connected.",
+            "Si les changements ne sont visibles qu’après rechargement, vérifiez que <code>rwf install-refresh</code> a été exécuté et que la WebSocket est connectée."
           ]
         ]
       },
@@ -691,22 +691,22 @@
           "Suivez un article dans plusieurs onglets avec PostgreSQL et les WebSockets."
         ],
         "section": [
-          "Choose subscription keys",
-          "Choisir les clés d’abonnement"
+          "Write a typed refresh predicate",
+          "Écrire un prédicat de rafraîchissement typé"
         ],
         "file": "examples/journal/refresh.rt",
         "lines": [
-          20,
-          28
+          74,
+          126
         ],
         "detail": [
-          "An article watches comments by article ID, the article by slug and its author by user ID. The home feed uses wider subscriptions when a new article can change its contents.",
-          "Un article suit ses commentaires par identifiant d’article, sa page par slug et son auteur par identifiant utilisateur. Le fil utilise des abonnements plus larges quand une publication peut en modifier le contenu."
+          "Choose tables with <code>watch!</code>. The predicate receives one <code>&amp;[Change&lt;Row&gt;]</code> per table. For comments, <code>c.article_id.same(id)</code> checks whether the comment belongs to this article. Passing a user ID fails at compile time. Returning false skips rendering.",
+          "Choisissez les tables avec <code>watch!</code>. Le prédicat reçoit un <code>&amp;[Change&lt;Row&gt;]</code> par table. Pour les commentaires, <code>c.article_id.same(id)</code> vérifie que le commentaire appartient à cet article. Passer un identifiant utilisateur provoque une erreur de compilation. Si le prédicat renvoie faux, RWF évite le rendu."
         ],
         "tips": [
           [
-            "Declare keys in <code>refresh.json</code> to generate typed subscriptions and SQL. Run <code>rwf install-refresh</code> to install the framework functions and the application's subscription keys in one transaction.",
-            "Déclarez les clés dans <code>refresh.json</code> pour générer les abonnements typés et le SQL. Lancez <code>rwf install-refresh</code> pour installer les fonctions du framework et les clés d’abonnement de l’application dans une même transaction."
+            "Run <code>rwf install-refresh</code> after migrations to create <code>rwf_runtime.change_notifications</code> and attach triggers to application tables.",
+            "Lancez <code>rwf install-refresh</code> après les migrations pour créer <code>rwf_runtime.change_notifications</code> et installer les triggers sur les tables applicatives."
           ],
           [
             "Commit the transaction before checking the other tab. PostgreSQL delivers notifications on commit.",

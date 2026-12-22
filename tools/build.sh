@@ -70,7 +70,6 @@ else
 fi
 if [[ $mode == generate ]]; then
     mkdir "$dest"
-    if [[ -f $pkg/refresh.sql ]]; then cp "$pkg/refresh.sql" "$dest/"; fi
     if [[ -f $pkg/oauth_crypto.c ]]; then cp "$pkg/oauth_crypto.c" "$dest/"; fi
     cp -R "$pkg/coil_dep" "$pkg/rwf_host" "$dest/"
     cp "$pkg"/{BUILD.bazel,sources.json,openapi.json} "$dest/"

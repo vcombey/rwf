@@ -8,8 +8,10 @@ pub async fn action(ctx: Context, username: Username, page: Option<PageNumber>, 
     let profile = sql!("
       SELECT id FROM users WHERE username = {username}
     ").await?;
-    crate::refresh::profile(&None, &profile.id, favorites.unwrap_or(false));
-    let tab = if favorites.unwrap_or(false) { Tab::Favorites } else { Tab::Published };
-    let posts = feed(Source::Profile(ctx.user, username, tab), page).await?;
-    Ok(ProfileFeedResponse::Status200(posts))
+    let fav = favorites.unwrap_or(false);
+    crate::refresh::profile(&None, &profile.id, fav, async {
+        let tab = if fav { Tab::Favorites } else { Tab::Published };
+        let posts = feed(Source::Profile(ctx.user, username, tab), page).await?;
+        Ok(ProfileFeedResponse::Status200(posts))
+    }).await
 }
