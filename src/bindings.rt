@@ -53,6 +53,7 @@ macro_rules! domain_impl {
             fn clone(&self) -> Self { Self { value: self.value.clone() } }
         }
         impl PartialEq for $name {
+            #[total]
             fn eq(&self, other: &Self) -> bool { self.value == other.value }
         }
         impl Eq for $name {}

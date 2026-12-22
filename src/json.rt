@@ -292,6 +292,7 @@ impl Clone for Decimal {
     fn clone(&self) -> Self { Self(self.0.clone()) }
 }
 impl PartialEq for Decimal {
+    #[total]
     fn eq(&self, other: &Self) -> bool { self.0 == other.0 }
 }
 impl Eq for Decimal {}
@@ -307,8 +308,12 @@ impl Decode for JsonValue {
     fn decode(value:&Value) -> Parse<Self> { Ok(Self(value.encode())) }
 }
 impl Encode for JsonValue { fn encode(&self) -> String { self.0.clone() } }
-impl Clone for JsonValue { fn clone(&self) -> Self { Self(self.0.clone()) } }
+impl Clone for JsonValue {
+    #[total]
+    fn clone(&self) -> Self { Self(self.0.clone()) }
+}
 impl PartialEq for JsonValue {
+    #[total]
     fn eq(&self, other: &Self) -> bool { self.0 == other.0 }
 }
 impl Eq for JsonValue {}
