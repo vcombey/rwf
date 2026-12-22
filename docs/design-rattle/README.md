@@ -2,7 +2,7 @@
 
 Revue de [DESIGN.md](../../DESIGN.md) sur `419d449`. Les numéros renvoient à ses décisions. Les essais sont des patches indépendants sur des copies de [Journal](../../examples/journal). Les constats ci-dessous décrivent cette révision historique.
 
-**Intégration sur la base de `0cac1e6`.** RWF reprend la correction MCP pour JSON, les contrôles d’existence SQL et les arguments nommés de l’éditeur. Le prototype de règles reste ici pour comparaison avec la [validation typée proposée séparément](https://github.com/vcombey/rwf/pull/19). Depuis la revue, [le verbe est inféré au point d’utilisation](../adr/0005-infer-url-method.md). L’éditeur utilise donc `url!(/articles)` avec `RouteUrl<R>` et `Supports<method::POST>`. La recherche de Journal conserve son corps obligatoire. Le regroupement des paramètres demeure une expérience. Les mesures ci-dessous portent uniquement sur les essais historiques.
+**Intégration sur la base de `1164296`.** RWF reprend la correction MCP pour JSON, les contrôles d’existence SQL et les arguments nommés de l’éditeur. Le prototype de règles reste ici pour comparaison avec la [validation typée intégrée séparément](https://github.com/vcombey/rwf/pull/19). Depuis la revue, [le verbe est inféré au point d’utilisation](../adr/0005-infer-url-method.md). L’éditeur utilise donc `url!(/articles)` avec `RouteUrl<R>` et `Supports<method::POST>`. La recherche de Journal conserve son corps obligatoire. Le regroupement des paramètres demeure une expérience. Les mesures ci-dessous portent uniquement sur les essais historiques.
 
 ## Décisions proposées
 

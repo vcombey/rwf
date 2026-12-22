@@ -16,6 +16,7 @@ mod loading;
 mod sqlgen;
 mod source;
 mod views;
+mod validation;
 
 use contract::*;
 use encoding::{quote, Encode};

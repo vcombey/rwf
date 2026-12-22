@@ -38,6 +38,7 @@ reject '.components.schemas.ArticleId={type:"object",properties:{}}' 'components
 reject '.paths["/"].get.operationId="Feed"' 'generated response collision between'
 reject '.["routes/loading.rt"] |= sub("pub fn loading";"pub async fn loading")' 'routes/loading.rt: expected pub fn loading' source.json
 reject '.["routes/article/loading.rt"] |= sub("locale: &str";"locale: String")' 'routes/article/loading.rt: expected pub fn loading' source.json
+reject '.["routes/register/post.rt"] += "\npub fn issue() {}\n"' 'move issue to the typed form Messages implementation' source.json
 echo 'PASS native OpenAPI, loading views and TypedSQL rejections'
 cp source.json original
 jq 'del(.["routes/healthz/get.rt"])' original >source.json
