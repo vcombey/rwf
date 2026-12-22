@@ -1,0 +1,31 @@
+examples/journal/components/feed.rt
+  s_2e8b3ca9d52f7e::t_59b5f19dc31a61 167-169
+examples/journal/routes/article/_slug/get.rt
+  s_2e8b3ca9d52f7e::t_99c2ad78438188 181-183
+examples/journal/routes/get.rt
+  s_2e8b3ca9d52f7e::t_45b06b31d4c262 59-61
+site/agent.md
+  s_2e8b3ca9d52f7e::t_ed549cb3b7131b 107-108
+site/guide.json
+  s_2e8b3ca9d52f7e::t_bb1cc3a3b16366 341-342
+tests/formatting.sh
+  s_2e8b3ca9d52f7e::t_c350fd8aca8c1d 30,71-76,99
+tools/formatter.js
+  s_2e8b3ca9d52f7e::t_0e517b512a55b3 13,15-16,38-42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "aa51182bfb8dbc7548a0ce63d1694b5367cc330d",
+  "prompts": {},
+  "sessions": {
+    "s_2e8b3ca9d52f7e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29d30-0099-7692-8c58-f56f27b67f09",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    }
+  }
+}
