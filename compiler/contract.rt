@@ -1185,15 +1185,11 @@ impl std::ops::Deref for {name} {{ type Target = str; fn deref(&self) -> &str {{
         }
         let min_bytes = entries.iter().map(|(_, s)| s.len()).min().unwrap_or(0);
         let max_bytes = entries.iter().map(|(_, s)| s.len()).max().unwrap_or(0);
-        let all_ascii = entries.iter().all(|(_, s)| s.is_ascii());
         let mut str_ensures = String::new();
         if min_bytes > 0 {
             str_ensures.push_str(&format!("        ensures min_bytes {{ {min_bytes} ≤ length result.now }}\n"));
         }
         str_ensures.push_str(&format!("        ensures max_bytes {{ length result.now ≤ {max_bytes} }}\n"));
-        if all_ascii {
-            str_ensures.push_str("        ensures is_ascii { IsAscii result.now }\n");
-        }
         out.push_str(&format!("#[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum {name} {{ {} }}
 impl {name} {{
