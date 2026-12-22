@@ -274,7 +274,7 @@ macro_rules! watch_tuple {
             }
             fn check(events: &[crate::json::Value], should_refresh: P) -> bool {
                 if events.is_empty() { return false; }
-                let names = Self::tables();
+                let names: &[&str] = &[$($ty::TABLE),+];
                 for event in events {
                     let table = event.get("table").and_then(|v| v.text().ok());
                     if !table.map(|t| names.iter().any(|&n| n == t)).unwrap_or(false) {
@@ -319,7 +319,7 @@ pub async fn auto_refresh<W: Watch<P>, P, T>(
     spec: WatchSpec<W, P>,
     render: impl std::future::Future<Output = Task<T>>,
 ) -> Task<T> {
-    let tables = W::tables();
+    let tables = <W as Watch<P>>::tables();
     let decision = crate::channel::current(|a| {
         for &table in &tables {
             if !a.response.watches.iter().any(|t| t.as_str() == table) {
@@ -332,7 +332,7 @@ pub async fn auto_refresh<W: Watch<P>, P, T>(
         }
     });
     if let Some(events) = decision {
-        if !W::check(&events, spec.predicate) {
+        if !<W as Watch<P>>::check(&events, spec.predicate) {
             return Err(Failure::Unchanged);
         }
     }
