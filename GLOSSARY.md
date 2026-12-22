@@ -16,9 +16,35 @@ _Avoid_: Starter
 A reusable part of a page whose inputs are the parameters of an ordinary function that returns HTML.
 _Avoid_: Web Component
 
+**Auto Refresh**:
+RWF updates an open page over a WebSocket when committed database changes affect its contents.
+
+**Refresh predicate**:
+A function that receives typed changes for each table a view watches and decides whether to render that view again.
+
 **Shared layout**:
 The part of the page that surrounds the changing content and belongs to both the current route and the destination route.
 _Avoid_: Page content
+
+**Journal account**:
+The local identity to which **Journal** attributes articles, comments and other activity.
+_Avoid_: Provider account, email address
+
+**Local session**:
+A visit managed by the application, either anonymous or associated with a signed-in user. In **Journal**, several visits can belong to the same **Journal account**.
+_Avoid_: Provider session, access token
+
+**Service credential**:
+A credential accepted by an RWF application for a service calling a protected operation. It carries no **Journal account** identity.
+_Avoid_: User session, delegated access
+
+**External identity**:
+A subject authenticated by a particular provider. An external identity can be associated with a **Journal account**.
+_Avoid_: Email address, local user
+
+**Delegated access**:
+Permission for the application to call another service on someone's behalf within the approved scope.
+_Avoid_: Sign-in, **Local session**
 
 **Route loading view**:
 The temporary view of a destination page while its content is pending, whether the reader opens it directly, reloads it or follows a link.

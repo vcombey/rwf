@@ -63,7 +63,7 @@
           "Load the demo data",
           "Charger les données de démonstration"
         ],
-        "sample": "cd examples/journal\nexport PGHOST=127.0.0.1 PGUSER=journal PGDATABASE=journal\nrwf db check\npsql -X -v ON_ERROR_STOP=1 -1 \\\n  -f Migrations/000_journal_schema.sql \\\n  -f Fixtures.sql\nrwf install-refresh\nrwf dev --port 8000",
+        "sample": "cd examples/journal\nexport PGHOST=127.0.0.1 PGUSER=journal PGDATABASE=journal\nrwf db check\npsql -X -v ON_ERROR_STOP=1 -1 \\\n  -f Migrations/000_journal_schema.sql \\\n  -f Migrations/001_identities.sql \\\n  -f Fixtures.sql\nrwf install-refresh\nrwf dev --port 8000",
         "detail": [
           "Start at the repository root after installation with a fresh database. Open <code>http://127.0.0.1:8000</code>. Sign in with the public fixture <code>camille@example.test</code> and its demonstration password <code>journal-demo</code>.",
           "Depuis la racine du dépôt, après installation, utilisez une base vierge. Ouvrez <code>http://127.0.0.1:8000</code>. Connectez-vous avec le compte public <code>camille@example.test</code> et son mot de passe de démonstration <code>journal-demo</code>."
@@ -102,7 +102,7 @@
             "file": "examples/journal/refresh.rt",
             "lines": [
               74,
-              114
+              96
             ],
             "detail": [
               "The other tab updates automatically. Open a different article and repeat the test. Its comment list stays unchanged.",
@@ -174,10 +174,10 @@
           "Create Journal tables",
           "Créer les tables de Journal"
         ],
-        "sample": "cd examples/journal\npsql -X -v ON_ERROR_STOP=1 -1 -f Migrations/000_journal_schema.sql\nrwf install-refresh",
+        "sample": "cd examples/journal\npsql -X -v ON_ERROR_STOP=1 -1 \\\n  -f Migrations/000_journal_schema.sql \\\n  -f Migrations/001_identities.sql\nrwf install-refresh",
         "detail": [
-          "The first command creates users, sessions, articles, comments and relationships on an empty database. The second installs notification triggers.",
-          "La première commande crée les comptes, sessions, articles, commentaires et relations sur une base vide. La seconde installe les déclencheurs de notification."
+          "The migrations create users, external login links, articles, comments and relationships on an empty database; sessions live in encrypted cookies rather than a database table. The second command installs notification triggers.",
+          "Les migrations créent les comptes, les liaisons d’identité externe, les articles, les commentaires et les relations sur une base vide ; les sessions résident dans des cookies chiffrés plutôt que dans une table. La seconde commande installe les déclencheurs de notification."
         ],
         "steps": [
           {
@@ -540,8 +540,8 @@
           "Sessions"
         ],
         "intro": [
-          "End the session from a POST action.",
-          "Terminez la session depuis une action POST."
+          "Store signed-in sessions and CSRF tokens in stateless ChaCha20-Poly1305 cookies with no session table.",
+          "Stockez les sessions connectées et les jetons CSRF dans des cookies chiffrés ChaCha20-Poly1305 sans table de session."
         ],
         "section": [
           "Sign out",
@@ -549,13 +549,77 @@
         ],
         "file": "examples/journal/routes/logout/post.rt",
         "detail": [
-          "The redirect carries the sign-out instruction and the typed destination. Follow it and open a protected editor route to check that it requests authentication again.",
-          "La redirection porte l’instruction de déconnexion et la destination typée. Suivez-la puis ouvrez l’éditeur pour vérifier que la connexion est de nouveau requise."
+          "RWF encrypts and authenticates the <code>rwf_session</code> cookie with ChaCha20-Poly1305 (AEAD), so checking a session requires no database query. <code>Redirect::SignIn</code> and <code>Redirect::SignOut</code> rotate the cookie and CSRF token automatically. Follow the redirect and open a protected editor route to verify that authentication is required again.",
+          "RWF chiffre et authentifie le cookie <code>rwf_session</code> en ChaCha20-Poly1305 (AEAD), sans requête ni table en base de données. <code>Redirect::SignIn</code> et <code>Redirect::SignOut</code> renouvellent automatiquement le cookie et le jeton CSRF. Suivez la redirection puis ouvrez l’éditeur pour vérifier que la connexion est de nouveau requise."
         ],
         "tips": [
           [
+            "Set <code>RWF_SESSION_KEY</code> in deployed environments. Local development persists a random key in <code>.rwf_session_key</code> across reloads.",
+            "Définissez <code>RWF_SESSION_KEY</code> dans les environnements déployés. En développement local, une clé aléatoire est conservée dans <code>.rwf_session_key</code> entre les rechargements."
+          ],
+          [
             "Send the form with the same cookie jar you used for login.",
             "Envoyez le formulaire avec les cookies du navigateur connecté."
+          ]
+        ]
+      },
+      {
+        "slug": "oauth",
+        "title": [
+          "OAuth and OpenID Connect",
+          "OAuth et OpenID Connect"
+        ],
+        "intro": [
+          "Declare your own OAuth routes in OpenAPI and wire them with pure RWF helpers.",
+          "Déclarez vos propres routes OAuth dans OpenAPI et branchez-les avec les helpers RWF."
+        ],
+        "section": [
+          "Start a provider flow",
+          "Lancer un flux fournisseur"
+        ],
+        "file": "examples/journal/routes/auth/google/post.rt",
+        "detail": [
+          "Applications choose their own start and callback routes in <code>openapi.yaml</code>. <code>oauth::begin</code> discovers provider metadata over verified HTTPS, generates PKCE S256, state and nonce, stores the short-lived attempt in an encrypted <code>rwf_oauth</code> cookie bound to the session CSRF token, and returns a validated <code>Redirect::External</code>.",
+          "L’application choisit ses propres routes de départ et de retour dans <code>openapi.yaml</code>. <code>oauth::begin</code> découvre les métadonnées du fournisseur en HTTPS vérifié, génère PKCE S256, state et nonce, conserve la tentative dans un cookie chiffré éphémère <code>rwf_oauth</code> lié au jeton CSRF de la session, puis renvoie une redirection <code>Redirect::External</code> validée."
+        ],
+        "steps": [
+          {
+            "id": "callback",
+            "title": [
+              "Verify the callback and sign in",
+              "Vérifier le retour et ouvrir la session"
+            ],
+            "file": "examples/journal/routes/auth/google/callback/get.rt",
+            "detail": [
+              "<code>oauth::login</code> checks the state cookie and callback path, exchanges the authorization code, and verifies the RS256 ID token signature and claims with OpenSSL 3. Journal then looks up an explicit link in <code>journal_logins</code> via <code>sign_in_identity</code>. Use <code>oauth::delegate</code> and <code>oauth::renew</code> for delegated API tokens.",
+              "<code>oauth::login</code> vérifie le cookie d’état et le chemin de retour, échange le code d’autorisation, puis contrôle la signature RS256 et les revendications du jeton d’identité avec OpenSSL 3. Journal recherche ensuite une liaison explicite dans <code>journal_logins</code> via <code>sign_in_identity</code>. Utilisez <code>oauth::delegate</code> et <code>oauth::renew</code> pour l’accès délégué à une API."
+            ]
+          },
+          {
+            "id": "buttons",
+            "title": [
+              "Render buttons only when configured",
+              "Afficher les boutons uniquement si configurés"
+            ],
+            "file": "examples/journal/routes/login/get.rt",
+            "lines": [
+              8,
+              25
+            ],
+            "detail": [
+              "<code>oauth::configured</code> checks that <code>RWF_ORIGIN</code> and the provider credentials are present. Each button is an ordinary HTML POST form with <code>hx-boost=\"false\"</code> so the browser follows the external redirect directly.",
+              "<code>oauth::configured</code> vérifie la présence de <code>RWF_ORIGIN</code> et des identifiants du fournisseur. Chaque bouton est un simple formulaire HTML POST avec <code>hx-boost=\"false\"</code> afin que le navigateur suive directement la redirection externe."
+            ]
+          }
+        ],
+        "tips": [
+          [
+            "Only applications calling <code>oauth::*</code> link <code>libcurl</code> (OpenSSL) and OpenSSL 3 (<code>libcrypto</code>). Other applications stay pure Rattle.",
+            "Seules les applications appelant <code>oauth::*</code> lient <code>libcurl</code> (OpenSSL) et OpenSSL 3 (<code>libcrypto</code>). Les autres restent entièrement en Rattle."
+          ],
+          [
+            "Set <code>RWF_ORIGIN</code>, <code>RWF_OAUTH_GOOGLE_ID</code> and <code>RWF_OAUTH_GOOGLE_SECRET</code> (or <code>MICROSOFT</code> plus <code>RWF_OAUTH_MICROSOFT_TENANT</code>) to enable buttons in Journal. Run <code>bash tests/oauth.sh</code> and <code>bash tests/oidc.sh</code> for offline verification.",
+            "Définissez <code>RWF_ORIGIN</code>, <code>RWF_OAUTH_GOOGLE_ID</code> et <code>RWF_OAUTH_GOOGLE_SECRET</code> (ou <code>MICROSOFT</code> avec <code>RWF_OAUTH_MICROSOFT_TENANT</code>) pour activer les boutons dans Journal. Lancez <code>bash tests/oauth.sh</code> et <code>bash tests/oidc.sh</code> pour la vérification hors réseau."
           ]
         ]
       }
@@ -585,11 +649,11 @@
         "file": "examples/journal/refresh.rt",
         "lines": [
           74,
-          114
+          126
         ],
         "detail": [
-          "Each Auto Refresh view chooses its tables with <code>watch!</code> and provides a typed predicate over <code>&amp;[Change&lt;Row&gt;]</code>. An article refreshes when its slug, comments, favorites, author or follow state change, and skips rendering otherwise.",
-          "Chaque vue Auto Refresh choisit ses tables avec <code>watch!</code> et fournit un prédicat typé sur <code>&amp;[Change&lt;Row&gt;]</code>. Un article ne se rafraîchit que lorsque son slug, ses commentaires, ses favoris, un utilisateur ou l’état de suivi changent."
+          "Choose tables with <code>watch!</code>. The predicate receives one <code>&amp;[Change&lt;Row&gt;]</code> per table. For comments, <code>c.article_id.same(id)</code> checks whether the comment belongs to this article. Passing a user ID fails at compile time. Returning false skips rendering.",
+          "Choisissez les tables avec <code>watch!</code>. Le prédicat reçoit un <code>&amp;[Change&lt;Row&gt;]</code> par table. Pour les commentaires, <code>c.article_id.same(id)</code> vérifie que le commentaire appartient à cet article. Passer un identifiant utilisateur provoque une erreur de compilation. Si le prédicat renvoie faux, RWF évite le rendu."
         ],
         "tips": [
           [

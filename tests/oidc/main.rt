@@ -1,0 +1,121 @@
+#![dialect(Rust)]
+
+mod crypto;
+mod provider;
+mod login;
+
+use login::{begin, finish, Identity, Pending};
+use provider::{authorize, Callback, Claims, Evidence, Provider, CALLBACK, CLIENT};
+
+const NOW: u64 = 1000;
+const CAMILLE: &str = "10000000-0000-4000-8000-000000000001";
+
+// Journal owns the pre-existing link. The provider cannot choose a local id.
+fn account(identity: Identity) -> Option<&'static str> {
+    match (identity.issuer(), identity.subject()) {
+        ("https://issuer.example.test", "reader-42") => Some(CAMILLE),
+        _ => None,
+    }
+}
+
+fn flow() -> (Option<Pending>, Provider, Callback) {
+    let (pending, request) = begin("browser", NOW).unwrap();
+    let (provider, response) = authorize(request, NOW).unwrap();
+    (Some(pending), provider, response)
+}
+
+fn reject_response(change: impl FnOnce(&mut Callback)) {
+    let (mut slot, mut provider, mut response) = flow();
+    change(&mut response);
+    assert!(finish(&mut slot, "browser", &response, &mut provider, NOW).is_none());
+    assert_eq!(provider.attempts, 0);
+}
+
+fn reject_claims(change: impl FnOnce(&mut Claims)) {
+    let (mut slot, mut provider, response) = flow();
+    let Some(Evidence::Id(claims)) = provider.evidence.as_mut() else { panic!() };
+    change(claims);
+    assert!(finish(&mut slot, "browser", &response, &mut provider, NOW).is_none());
+    assert!(slot.is_none());
+    assert_eq!(provider.attempts, 1);
+}
+
+fn main() {
+    // Public test vector from RFC 7636, Appendix B.
+    let verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+    let challenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+    assert_eq!(crypto::s256(verifier), challenge);
+    let (_, mut request) = begin("browser", NOW).unwrap();
+    request.challenge = challenge.to_string();
+    let (mut provider, response) = authorize(request, NOW).unwrap();
+    let code = response.code.unwrap();
+    assert!(provider.exchange("other", CALLBACK, &code, verifier).is_none());
+    assert!(provider.exchange(CLIENT, "/", &code, verifier).is_none());
+    assert!(provider.exchange(CLIENT, CALLBACK, &code, challenge).is_none());
+    assert!(provider.exchange(CLIENT, CALLBACK, &code, verifier).is_some());
+    assert!(provider.exchange(CLIENT, CALLBACK, &code, verifier).is_none());
+    let (_, mut request) = begin("browser", NOW).unwrap();
+    request.method = "plain".to_string();
+    assert!(authorize(request, NOW).is_none());
+    let (_, mut request) = begin("browser", NOW).unwrap();
+    request.redirect_uri.push('/');
+    assert!(authorize(request, NOW).is_none());
+    println!("PASS S256, fixed client and callback, single-use code");
+
+    assert!(begin("", NOW).is_none());
+    let (mut slot, mut provider, response) = flow();
+    assert!(finish(&mut slot, "other", &response, &mut provider, NOW).is_none());
+    assert_eq!(provider.attempts, 0);
+    let identity = finish(&mut slot, "browser", &response, &mut provider, NOW).unwrap();
+    assert_eq!(account(identity), Some(CAMILLE));
+    assert!(finish(&mut slot, "browser", &response, &mut provider, NOW).is_none());
+    assert_eq!(provider.attempts, 1);
+    println!("PASS Journal sign-in decision for Camille, browser binding and callback replay");
+
+    let (mut slot, mut provider, response) = flow();
+    assert!(finish(&mut slot, "browser", &response, &mut provider, NOW + 300).is_none());
+    assert_eq!(provider.attempts, 0);
+    reject_response(|r| r.state.clear());
+    reject_response(|r| r.state.push('x'));
+    reject_response(|r| r.iss.push('/'));
+    reject_response(|r| r.code = None);
+    reject_response(|r| r.code = Some(String::new()));
+    reject_response(|r| r.error = Some("access_denied".to_string()));
+    let (mut slot, mut provider, mut response) = flow();
+    response.error = Some("access_denied".to_string());
+    response.code = None;
+    assert!(finish(&mut slot, "browser", &response, &mut provider, NOW).is_none());
+    assert!(slot.is_none());
+    assert_eq!(provider.attempts, 0);
+    println!("PASS expiry, state, response issuer, missing code and consent denial");
+
+    let (mut slot, mut provider, mut response) = flow();
+    let (_, _, other) = flow();
+    response.code = other.code;
+    assert!(finish(&mut slot, "browser", &response, &mut provider, NOW).is_none());
+    assert!(slot.is_none());
+    for evidence in [Evidence::AccessOnly, Evidence::Rejected] {
+        let (mut slot, mut provider, response) = flow();
+        provider.evidence = Some(evidence);
+        assert!(finish(&mut slot, "browser", &response, &mut provider, NOW).is_none());
+        assert!(slot.is_none());
+    }
+    reject_claims(|c| c.iss.push('/'));
+    reject_claims(|c| c.aud = "journal-api".to_string());
+    reject_claims(|c| c.azp = Some("other".to_string()));
+    reject_claims(|c| c.nonce.clear());
+    reject_claims(|c| c.exp = NOW);
+    reject_claims(|c| c.iat = NOW + 1);
+    reject_claims(|c| c.iat = NOW - 301);
+    reject_claims(|c| c.sub.clear());
+    reject_claims(|c| c.sub = "x".repeat(256));
+    reject_claims(|c| c.sub = "é".to_string());
+    println!("PASS code substitution, access-only response, verifier rejection and ID claims");
+
+    let (mut slot, mut provider, response) = flow();
+    let Some(Evidence::Id(claims)) = provider.evidence.as_mut() else { panic!() };
+    claims.sub = "Reader-42".to_string();
+    let identity = finish(&mut slot, "browser", &response, &mut provider, NOW).unwrap();
+    assert!(account(identity).is_none());
+    println!("PASS unknown subject denied by Journal");
+}

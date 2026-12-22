@@ -40,7 +40,20 @@ impl Incoming {
     }
     pub async fn run(mut self) -> Action {
         let refresh = self.refresh.take();
-        scope_with(refresh, generated::dispatch(self)).await.1
+        let headers = self.headers.clone();
+        let query = self.query.clone();
+        let user = self.user.clone().unwrap_or_default();
+        let csrf = self.csrf.clone();
+        scope(async move {
+            current(|a| {
+                a.refresh = refresh;
+                a.headers = headers;
+                a.query = query;
+                a.user = user;
+                a.csrf = csrf;
+            });
+            generated::dispatch(self).await;
+        }).await.1
     }
     pub fn csrf_status(&self, supplied: &str) -> u32 {
         let token = if supplied.is_empty() { crate::host::get(&self.headers, "x-csrf-token") } else { supplied };
@@ -55,6 +68,10 @@ pub struct Action {
     pub kind: String,
     pub extra: String,
     pub refresh: Option<RefreshBatch>,
+    pub headers: Map,
+    pub query: String,
+    pub user: String,
+    pub csrf: String,
     db: Option<Lease>,
     depth: u32,
     aborted: bool,
@@ -117,12 +134,10 @@ impl Lease {
 }
 
 pub async fn scope<F: Future>(future: F) -> (F::Output, Action) {
-    scope_with(None, future).await
-}
-pub async fn scope_with<F: Future>(refresh: Option<RefreshBatch>, future: F) -> (F::Output, Action) {
     let mut action = Some(Action {
         fields: Map::new(), issues: Vec::new(), response: Response::new(500),
-        kind: String::new(), extra: String::new(), refresh, db: None, depth: 0, aborted: false,
+        kind: String::new(), extra: String::new(), headers: Map::new(), query: String::new(),
+        user: String::new(), csrf: String::new(), refresh: None, db: None, depth: 0, aborted: false,
     });
     let mut future = Box::pin(future);
     let value = poll_fn(|cx| {

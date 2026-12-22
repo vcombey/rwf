@@ -114,6 +114,12 @@ Visit [the greeting](http://127.0.0.1:8000/hello/Ada) and edit `routes/hello/_na
 
 Within one `rwf dev` session, the generator reuses unchanged view expansions and route code. Changing a module path or function signature invalidates the view cache. Each build still checks every distinct prepared SQL query against PostgreSQL, checks each call's projection, and requires both Bazel verdicts. The cache lives in the private development directory and disappears when the session ends. See the [compilation benchmarks](benchmarks/compilation/README.md).
 
+## Sessions and optional OAuth / OpenID Connect
+
+Local sessions use stateless AEAD cookies (`rwf_session`, ChaCha20-Poly1305 via Coil) with no session table — configure `RWF_SESSION_KEY` in deployed environments, or let local development generate `.rwf_session_key`.
+
+Applications choose their own OAuth routes in `openapi.yaml` and call the `oauth::*` helpers (`oauth::configured`, `oauth::begin`, `oauth::login`, `oauth::delegate`, `oauth::renew`). See Journal's [OpenAPI routes](examples/journal/openapi.yaml), [Google start](examples/journal/routes/auth/google/post.rt), [Google callback](examples/journal/routes/auth/google/callback/get.rt) and [login page](examples/journal/routes/login/get.rt). Applications calling `oauth::*` link `libcurl` (OpenSSL backend) and OpenSSL 3 (`libcrypto`) for HTTPS and RS256 verification; applications without `oauth::*` keep their pure-Rattle build. See [setup, callback URLs and delegation examples](docs/oauth.md). Without provider configuration, Journal keeps provider buttons hidden.
+
 ## Typed SQL
 
 `sql!` infers the result shape during generation. For example, [Journal](examples/journal/routes/article/_slug/get.rt) loads an article and a list of comments with the same macro.

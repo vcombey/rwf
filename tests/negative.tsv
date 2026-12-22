@@ -37,5 +37,5 @@ article	url!(/login)	Url(String::from("/login"))	Url
 article	let a = sql!(	let unsafe_html = Html(String::new()); let a = sql!(	Html
 article	let a = sql!(	reply(999,"html",String::new()); let a = sql!(	reply
 article	&author_id	&article_id	UserId
-refresh	c.article_id == *id	let _: &UserId = &c.article_id; c.article_id == *id	UserId
+refresh	c.article_id.same(id)	c.article_id.same(author)	UserId
 createArticle	.await?;	?;	future<

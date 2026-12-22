@@ -152,7 +152,14 @@ pub fn deep_pairs(out:&mut Vec<(String,String)>,name:&str,v:&impl Encode) {
     let value=crate::json::parse(&v.encode()).expect("invalid deepObject argument");
     push(out,name,&value);
 }
-pub enum Redirect { To(Url), SignIn(SessionUser, Url), SignOut(Url) }
+pub struct ExternalUrl(String);
+impl ExternalUrl {
+    pub(crate) fn https(url: String) -> Self {
+        assert!(url.starts_with("https://") && url.bytes().all(|b| b.is_ascii_graphic()));
+        Self(url)
+    }
+}
+pub enum Redirect { To(Url), SignIn(SessionUser, Url), SignOut(Url), External(ExternalUrl) }
 
 pub fn segment(value: &str) -> String {
     let mut path = String::new();
@@ -405,6 +412,7 @@ pub(crate) fn redirect(r: Redirect) {
         Redirect::To(url) => reply(303, "location", url.0),
         Redirect::SignIn(id, url) => crate::channel::finish(303,"in",url.0,id.to_string()),
         Redirect::SignOut(url) => reply(303, "out", url.0),
+        Redirect::External(url) => reply(303, "external", url.0),
     }
 }
 pub fn failure(error: Failure, missing: u32) {

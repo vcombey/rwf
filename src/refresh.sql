@@ -57,6 +57,7 @@ BEGIN
   LOOP
     row_level := relation.relkind = 'r' AND NOT relation.relispartition AND relation.relname <> 'rwf_sessions';
     IF NOT EXISTS (SELECT FROM pg_trigger t WHERE t.tgrelid = relation.oid AND t.tgname = 'rwf_rattle_changed'
+                   AND t.tgfoid = 'rwf_notify_table_change()'::regprocedure
                    AND t.tgtype = CASE WHEN row_level THEN 29 ELSE 60 END AND t.tgnargs = 0) THEN
       IF row_level THEN
         EXECUTE format('CREATE OR REPLACE TRIGGER rwf_rattle_changed AFTER INSERT OR UPDATE OR DELETE ON %s
@@ -69,8 +70,9 @@ BEGIN
         END IF;
       END IF;
     END IF;
-    IF row_level AND NOT EXISTS (SELECT FROM pg_trigger t WHERE t.tgrelid = relation.oid AND t.tgname = 'rwf_rattle_truncated') THEN
-      EXECUTE format('CREATE TRIGGER rwf_rattle_truncated AFTER TRUNCATE ON %s
+    IF row_level AND NOT EXISTS (SELECT FROM pg_trigger t WHERE t.tgrelid = relation.oid AND t.tgname = 'rwf_rattle_truncated'
+                                 AND t.tgfoid = 'rwf_notify_table_change()'::regprocedure AND t.tgtype = 32) THEN
+      EXECUTE format('CREATE OR REPLACE TRIGGER rwf_rattle_truncated AFTER TRUNCATE ON %s
                       FOR EACH STATEMENT EXECUTE FUNCTION rwf_notify_table_change()', relation.qualified);
     END IF;
   END LOOP;

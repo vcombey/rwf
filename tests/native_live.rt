@@ -37,7 +37,7 @@ pub async fn test() {
         method: "GET".to_string(),
         url: format!("/article/{slug}"),
         h: Map::new(),
-        body: String::new(),
+        body: Vec::new(),
     };
     let mut page = dispatch("GET", &req.url, &req.h, "", &Map::new(), "").await;
     assert_eq!(page.status, 200);
@@ -197,12 +197,11 @@ pub async fn test() {
     }
     assert!(will_refresh(&req.url, &tables, &huge).await);
 
-    let token = crypto::token(32);
-    db.query("INSERT INTO rwf_sessions(token,csrf,user_id,expires_at) SELECT $1,'test',id,now()+interval '1 hour' FROM users WHERE email=$2",&[Some(token.clone()),Some(email.clone())]).await.unwrap();
+    let user_id = db.query("SELECT id::text FROM users WHERE email=$1", &[Some(email.clone())]).await.unwrap()[0][0].clone().unwrap();
+    let (_, valid_set) = session_cookie_header(&user_id, false, 3600);
+    let valid_cookie = valid_set.split(';').next().unwrap().to_string();
     let mut signed = req;
-    signed
-        .h
-        .insert("cookie".to_string(), format!("rwf_session={token}"));
+    signed.h.insert("cookie".to_string(), valid_cookie);
     let mut protected = dispatch("GET", &signed.url, &signed.h, "", &Map::new(), "").await;
     assert!(protected.watches.iter().any(|t| t == "follows"));
     capture(&signed, &mut protected);
@@ -216,13 +215,23 @@ pub async fn test() {
         .unwrap();
     assert!(matches!(replay(&headers, id, "-", None).await, Err("expired")));
     assert!(matches!(replay(&signed.h, id, "-", None).await, Ok(Some(_))));
-    db.query(
-        "UPDATE rwf_sessions SET expires_at=now() WHERE token=$1",
-        &[Some(token)],
-    ).await
-    .unwrap();
+    // Tampered or expired AEAD session cookies must be rejected.
+    let (_, expired_set) = session_cookie_header(&user_id, false, -1);
+    let expired_token = expired_set.split(';').next().unwrap().strip_prefix("rwf_session=").unwrap();
+    assert!(session(expired_token).is_none());
+    let mut tampered = signed.h.get("cookie").unwrap().clone();
+    tampered.push('A');
+    assert!(session(tampered.strip_prefix("rwf_session=").unwrap()).is_none());
+    // Simulate expiry after capture, keeping the subscription bound to the same cookie.
+    signed.h.insert("cookie".to_string(), expired_set.split(';').next().unwrap().to_string());
+    let mut expired_page = Response::new(200);
+    expired_page.header("Content-Type", "text/html");
+    expired_page.body = "<html><head></head><body></body></html>".to_string();
+    expired_page.watches.push("articles".to_string());
+    capture(&signed, &mut expired_page);
+    let expired_id = expired_page.body.split("data-rwf-subscription=\"").nth(1).unwrap().split('"').next().unwrap();
     assert!(matches!(
-        replay(&signed.h, id, "-", Some(&["unrelated\n@1".to_string()])).await,
+        replay(&signed.h, expired_id, "-", Some(&["unrelated\n@1".to_string()])).await,
         Err("auth")
     ));
     subscribe("-1", &mut subs).unwrap();

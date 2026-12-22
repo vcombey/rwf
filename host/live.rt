@@ -204,7 +204,7 @@ async fn replay(
         )
     };
     let token = cookie(h, "rwf_session");
-    if !token.is_empty() && session(token).await.map_err(|_| "retry")?.is_none() {
+    if !token.is_empty() && session(token).is_none() {
         return Err("auth");
     }
     let batch = match trigger {

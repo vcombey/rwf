@@ -110,3 +110,22 @@ cat >"$out/coil_dep/BUILD.bazel" <<'BUILD'
 load("@rattle//bazel:rules.bzl", "rattle_library")
 rattle_library(name = "coil", visibility = ["//visibility:public"], deps = ["@rattle//library/std"])
 BUILD
+
+# Only an application using the oauth:: helpers needs native dependencies.
+if [[ $1 == app ]]; then
+    if jq -e 'any(.[]; test("\\boauth::"))' "$out/source.json" >/dev/null; then
+        cp "$root/native/oauth_crypto.c" "$root/native/oauth_native.rt" "$out/"
+        printf '%s\n' 'pub mod federation;' 'mod oidc;' 'mod oauth_native;' >>"$out/modules.txt"
+        printf '\npub use crate::federation as oauth;\npub use crate::federation::{Provider, Identity, Access, OAuthError};\n' >>"$out/rwf.rt"
+        {
+            echo 'load("@rules_cc//cc:cc_library.bzl", "cc_library")'
+            sed '/^rattle_binary(name = "app"/a\
+              cc_deps = [":oauth_crypto"], foreign_stack = 524288, axioms = ["app::oauth_native::*"],
+' "$out/BUILD.bazel"
+            echo 'cc_library(name = "oauth_crypto", srcs = ["oauth_crypto.c"], linkopts = ["-lcurl", "-lcrypto", "-pthread"])'
+        } >"$out/BUILD.oauth"
+        mv "$out/BUILD.oauth" "$out/BUILD.bazel"
+    else
+        rm -f "$out/federation.rt" "$out/oidc.rt"
+    fi
+fi

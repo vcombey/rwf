@@ -30,7 +30,7 @@ fn home_changed(
         return true;
     }
     if let HomeFeed::Following(id) = selection {
-        if any_change(follows, |f| f.follower == *id) {
+        if any_change(follows, |f| f.follower.same(id)) {
             return true;
         }
     }
@@ -86,13 +86,13 @@ fn article_changed(
         return true;
     }
     if let Some(user) = viewer {
-        if any_change(follows, |f| f.follower == *user && f.followed == *author) {
+        if any_change(follows, |f| f.follower.same(user) && f.followed.same(author)) {
             return true;
         }
     }
-    any_change(articles, |a| a.slug == *slug || a.id == *id)
-        || any_change(comments, |c| c.article_id == *id)
-        || any_change(favorites, |f| f.article_id == *id)
+    any_change(articles, |a| a.slug.same(slug) || a.id.same(id))
+        || any_change(comments, |c| c.article_id.same(id))
+        || any_change(favorites, |f| f.article_id.same(id))
 }
 
 pub async fn article<T: Drop>(
@@ -138,14 +138,14 @@ fn profile_changed(
         return true;
     }
     if let Some(user) = viewer {
-        if any_change(follows, |f| f.follower == *user && f.followed == *id) {
+        if any_change(follows, |f| f.follower.same(user) && f.followed.same(id)) {
             return true;
         }
     }
     if favorites {
         !users.is_empty() || articles.iter().any(|c| !matches!(c, Change::Insert(_)))
     } else {
-        any_change(users, |u| u.id == *id) || any_change(articles, |a| a.author_id == *id)
+        any_change(users, |u| u.id.same(id)) || any_change(articles, |a| a.author_id.same(id))
     }
 }
 
