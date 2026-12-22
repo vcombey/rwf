@@ -1,0 +1,5 @@
+// Each slice becomes a pointer and a length. No pointer escapes the call.
+unsafe extern "C" {
+    pub safe fn rwf_https(url: &[u8], body: &[u8], auth: &[u8], output: &mut [u8]) -> usize;
+    pub safe fn rwf_rs256(n: &[u8], e: &[u8], message: &[u8], signature: &[u8]) -> i32;
+}

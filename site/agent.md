@@ -40,8 +40,11 @@ unproved build.
   the writable **rattle** subdirectory containing `MODULE.bazel` and
   `build/rattle`. Put the Bazel version in `.bazelversion` on PATH as `bazel`.
 - Install jq, curl, tar, OpenSSL and either Haskell yaml's yaml2json or
-  Mike Farah's yq v4. Formatting also uses Chrome or Chromium (set
-  `CHROMIUM` to the executable if needed). Formatting can run on the host.
+  Mike Farah's yq v4. Applications using `oauth::*` helpers also need
+  `libcurl` (OpenSSL backend) and OpenSSL 3 development headers
+  (`libcurl4-openssl-dev`, `libssl-dev`). Formatting also uses Chrome or
+  Chromium (set `CHROMIUM` to the executable if needed). Formatting can run on
+  the host.
 - The starter needs no database. For SQL or database schema references, set up PostgreSQL. Use a new
   disposable cluster on loopback inside the isolated environment. For example,
   as a non-root user with PostgreSQL tools on PATH and a free port:
@@ -79,12 +82,15 @@ created with `pg_ctl -D "$cluster" -m fast -w stop` after the preview is finishe
    Check that the stylesheet and scripts load without HTTP errors.
 4. Use realistic sample content and make the main action work. For persistence,
    check migrations and fixtures with `rwf db check`, then apply the schema to the disposable database
-   **before** checking the app. For a POST form, see Journal's
-   `Migrations/000_journal_schema.sql` for the `rwf_sessions` columns.
-   Use `Context` for the GET action that renders the form and include
+   **before** checking the app. Sessions and CSRF tokens live in stateless
+   encrypted `rwf_session` cookies (ChaCha20-Poly1305) with no session table;
+   `rwf dev` persists a local key in `.rwf_session_key` (or set `RWF_SESSION_KEY`).
+   Use `Context` for the GET action that renders a POST form and include
    `method="post"` and a typed `action` URL in either order. RWF inserts the CSRF field.
    Submit the real form in a browser or keep the cookie and hidden field
-   together in HTTP tests.
+   together in HTTP tests. For optional OAuth / OpenID Connect, declare your
+   own start and callback routes in `openapi.yaml` and call `oauth::begin`,
+   `oauth::login`, `oauth::delegate`, and `oauth::renew`.
 5. Format, check, then serve on loopback. Fix the first diagnostic at its
    source. The first Bazel build can take several minutes.
 

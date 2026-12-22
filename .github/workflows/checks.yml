@@ -68,11 +68,17 @@ jobs:
           chmod 755 "$tmp"
           until docker exec "$db" pg_isready -h 127.0.0.1 -U postgres; do sleep 1; done
           docker exec -i "$db" psql -X -v ON_ERROR_STOP=1 -U postgres <examples/journal/Migrations/000_journal_schema.sql
-          docker run --rm --platform linux/amd64 --entrypoint /bin/bash \
+          docker exec -i "$db" psql -X -v ON_ERROR_STOP=1 -U postgres <examples/journal/Migrations/001_identities.sql
+          docker run --rm --user 0 --platform linux/amd64 --entrypoint /bin/bash \
             --network "container:$db" -e PGUSER=postgres -v "$tmp:/inputs:ro" \
             -v "$PWD:/repo:ro" -w /opt/rattle/rattle \
             ghcr.io/ngomes82/rattle-toolchain@sha256:501c5389f850cc1356c63205587d2d76e04bedc8c134a5a1dbdc0458b72d5972 \
             -ec 'sha256sum -c ../binaries.sha256
+                 if [[ ! -f /usr/include/curl/curl.h || ! -f /usr/include/openssl/evp.h ]]; then
+                   apt-get update && apt-get install -y --no-install-recommends libcurl4-openssl-dev libssl-dev
+                 fi
+                 owner=$(stat -c %U /opt/rattle/rattle)
                  export RATTLE_ROOT=$PWD
-                 bash /repo/tests/policies.sh --jobs=3
-                 bash /repo/tests/pagination.sh /inputs --jobs=3'
+                 su -p -s /bin/bash "$owner" -c "set -e
+                   bash /repo/tests/policies.sh --jobs=3
+                   bash /repo/tests/pagination.sh /inputs --jobs=3"'

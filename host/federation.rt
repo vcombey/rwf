@@ -1,0 +1,555 @@
+#![dialect(Rust)]
+
+// Explicit OAuth 2.0 and OpenID Connect helpers for application-owned OpenAPI routes.
+// In-flight state lives in a short-lived ChaCha20-Poly1305 cookie bound to the session.
+use crate::{channel, crypto, host, oauth_native, oidc, transport};
+use crate::encoding::quote;
+use crate::host::{Map, get};
+use crate::json::{Value, parse};
+use crate::rwf::{ExternalUrl, Redirect, RouteUrl, Supports, method};
+use std::fmt::Write;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+const OAUTH_AAD: &[u8] = b"rwf_oauth:v1";
+const OAUTH_TTL: i64 = 300;
+
+pub struct Provider {
+    name: String,
+    issuer: String,
+    login: bool,
+    oidc: bool,
+    offline: bool,
+    scopes: String,
+}
+impl Provider {
+    pub fn google() -> Self { Self::oidc("google", "https://accounts.google.com") }
+    pub fn microsoft() -> Self { Self::oidc("microsoft", "microsoft") }
+    pub fn oidc(name: &str, issuer: &str) -> Self {
+        Self { name: name.to_string(), issuer: issuer.to_string(), login: true, oidc: true, offline: false, scopes: String::new() }
+    }
+    pub fn with_scopes(mut self, scopes: &str) -> Self {
+        self.scopes = scopes.to_string();
+        self
+    }
+    pub fn delegate(mut self, scopes: &str) -> Self {
+        self.login = false;
+        self.with_scopes(scopes)
+    }
+    pub fn offline(mut self) -> Self {
+        self.offline = true;
+        self
+    }
+    pub fn oauth(name: &str, issuer: &str, scopes: &str) -> Self {
+        Self { name: name.to_string(), issuer: issuer.to_string(), login: false, oidc: false, offline: false, scopes: scopes.to_string() }
+    }
+}
+
+pub struct Identity { pub issuer: String, pub subject: String }
+pub struct Access {
+    pub token: String,
+    pub scopes: String,
+    pub expires_in: Option<i64>,
+    pub renewal: Option<String>,
+}
+pub enum OAuthError { BadRequest, Forbidden }
+
+struct Settings {
+    provider: Provider,
+    issuer: String,
+    id: String,
+    secret: String,
+    origin: String,
+    authority: String,
+}
+
+struct Metadata {
+    authorization_endpoint: String,
+    token_endpoint: String,
+    jwks_uri: Option<String>,
+    auth_post: bool,
+    iss_param: bool,
+}
+
+fn now_secs() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+}
+
+fn valid_host_port(authority: &str) -> Option<(&str, Option<u16>)> {
+    if authority.is_empty() || authority.len() > 255
+        || !authority.bytes().all(|b| b.is_ascii_graphic())
+        || authority.contains(['/', '?', '#', '@', '\\', '[', ']']) {
+        return None;
+    }
+    let (host, port) = match authority.rsplit_once(':') {
+        Some((h, p)) => {
+            if p.is_empty() || p.starts_with('0') || !p.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            let num = p.parse::<u16>().ok()?;
+            if num == 0 { return None; }
+            (h, Some(num))
+        }
+        None => (authority, None),
+    };
+    if host.is_empty() || host.starts_with(['.', '-']) || host.ends_with(['.', '-'])
+        || host.contains("..")
+        || !host.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-') {
+        return None;
+    }
+    Some((host, port))
+}
+
+fn valid_origin(raw: &str) -> Option<&str> {
+    let (scheme, authority) = raw.split_once("://")?;
+    let (host, _) = valid_host_port(authority)?;
+    match scheme {
+        "https" => Some(authority),
+        "http" if host == "localhost" || host == "127.0.0.1" => Some(authority),
+        _ => None,
+    }
+}
+
+fn valid_https_url(raw: &str, allow_query: bool) -> bool {
+    let Some(rest) = raw.strip_prefix("https://") else { return false; };
+    if raw.len() > 4096 || !raw.bytes().all(|b| b.is_ascii_graphic())
+        || raw.contains(['#', '\\']) || (!allow_query && raw.contains('?')) {
+        return false;
+    }
+    let end = rest.find(['/', '?']).unwrap_or(rest.len());
+    if valid_host_port(&rest[..end]).is_none() { return false; }
+    let tail = &rest[end..];
+    let path = tail.split('?').next().unwrap_or("");
+    !path.contains("/../") && !path.ends_with("/..")
+}
+
+fn valid_uuid(raw: &str) -> bool {
+    let bytes = raw.as_bytes();
+    if bytes.len() != 36 { return false; }
+    for (i, &b) in bytes.iter().enumerate() {
+        let dash = matches!(i, 8 | 13 | 18 | 23);
+        if dash {
+            if b != b'-' { return false; }
+        } else if !matches!(b, b'0'..=b'9' | b'a'..=b'f') {
+            return false;
+        }
+    }
+    true
+}
+
+fn valid_env(key: &str) -> Option<String> {
+    let value = std::env::var(key).ok()?;
+    if value.is_empty() || value.len() > 4096
+        || !value.bytes().all(|b| (32..=126).contains(&b)) {
+        return None;
+    }
+    Some(value)
+}
+
+fn form_encode(value: &str) -> String {
+    let mut out = String::new();
+    for b in value.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(b as char);
+        } else {
+            write!(&mut out, "%{b:02X}").unwrap();
+        }
+    }
+    out
+}
+
+fn form_body(pairs: &[(&str, &str)]) -> String {
+    let mut out = String::new();
+    for (i, (k, v)) in pairs.iter().enumerate() {
+        if i > 0 { out.push('&'); }
+        out.push_str(&form_encode(k));
+        out.push('=');
+        out.push_str(&form_encode(v));
+    }
+    out
+}
+
+fn resolve(provider: &Provider) -> Option<(String, String, String, String, String)> {
+    let name = &provider.name;
+    if name.is_empty() || name.len() > 40
+        || !name.starts_with(|c: char| c.is_ascii_lowercase())
+        || !name.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_') {
+        return None;
+    }
+    let origin = std::env::var("RWF_OAUTH_ORIGIN").ok()?;
+    let authority = valid_origin(&origin)?.to_string();
+    let issuer = if provider.issuer == "microsoft" {
+        // Pin the issuer and its signing keys to a single configured Entra tenant.
+        let tenant = std::env::var("RWF_MICROSOFT_TENANT").ok()?;
+        if !valid_uuid(&tenant) { return None; }
+        format!("https://login.microsoftonline.com/{tenant}/v2.0")
+    } else {
+        provider.issuer.clone()
+    };
+    if !valid_https_url(&issuer, false) || issuer.ends_with('/') { return None; }
+    let prefix = format!("RWF_{}", name.to_ascii_uppercase());
+    let id = valid_env(&format!("{prefix}_ID"))?;
+    let secret = valid_env(&format!("{prefix}_SECRET"))?;
+    Some((issuer, id, secret, origin, authority))
+}
+
+fn settings(provider: Provider) -> Option<Settings> {
+    let (issuer, id, secret, origin, authority) = resolve(&provider)?;
+    Some(Settings { provider, issuer, id, secret, origin, authority })
+}
+
+pub fn configured(provider: &Provider) -> bool {
+    resolve(provider).is_some()
+}
+
+fn https_json(url: &str, body: &str, auth: &str) -> Option<Value> {
+    if !valid_https_url(url, true) { return None; }
+    let mut buffer = vec![0u8; 1048576];
+    let len = oauth_native::rwf_https(
+        url.as_bytes(),
+        body.as_bytes(),
+        auth.as_bytes(),
+        &mut buffer,
+    );
+    if len == 0 || len > buffer.len() { return None; }
+    let text = std::str::from_utf8(&buffer[..len]).ok()?;
+    parse(text).ok()
+}
+
+fn discovery_url(issuer: &str, oidc_mode: bool) -> Option<String> {
+    let rest = issuer.strip_prefix("https://")?;
+    let (authority, path) = match rest.split_once('/') {
+        Some((a, p)) => (a, format!("/{p}")),
+        None => (rest, String::new()),
+    };
+    if oidc_mode {
+        Some(format!("https://{authority}{path}/.well-known/openid-configuration"))
+    } else {
+        Some(format!("https://{authority}/.well-known/oauth-authorization-server{path}"))
+    }
+}
+
+fn discover(issuer: &str, oidc_mode: bool, need_jwks: bool) -> Option<Metadata> {
+    let url = discovery_url(issuer, oidc_mode)?;
+    let doc = https_json(&url, "", "")?;
+    if oidc::field(&doc, "issuer")? != issuer { return None; }
+    let authorization_endpoint = oidc::field(&doc, "authorization_endpoint")?.to_string();
+    let token_endpoint = oidc::field(&doc, "token_endpoint")?.to_string();
+    if !valid_https_url(&authorization_endpoint, true) || !valid_https_url(&token_endpoint, true) {
+        return None;
+    }
+    let jwks_uri = if need_jwks {
+        let uri = oidc::field(&doc, "jwks_uri")?.to_string();
+        if !valid_https_url(&uri, true) { return None; }
+        if let Some(algs) = doc.get("id_token_signing_alg_values_supported") {
+            if !algs.list().ok()?.iter().any(|a| a.text().ok() == Some("RS256")) {
+                return None;
+            }
+        }
+        Some(uri)
+    } else {
+        None
+    };
+    let auth_post = match doc.get("token_endpoint_auth_methods_supported") {
+        None => false,
+        Some(methods) => {
+            let list = methods.list().ok()?;
+            if list.iter().any(|m| m.text().ok() == Some("client_secret_post")) {
+                true
+            } else if list.iter().any(|m| m.text().ok() == Some("client_secret_basic")) {
+                false
+            } else {
+                return None;
+            }
+        }
+    };
+    let iss_param = matches!(
+        doc.get("authorization_response_iss_parameter_supported"),
+        Some(Value::Bool(true))
+    );
+    Some(Metadata { authorization_endpoint, token_endpoint, jwks_uri, auth_post, iss_param })
+}
+
+fn token_request(meta: &Metadata, settings: &Settings, params: &[(&str, &str)]) -> Option<Value> {
+    let mut fields = params.to_vec();
+    let auth = if meta.auth_post {
+        fields.push(("client_id", &settings.id));
+        fields.push(("client_secret", &settings.secret));
+        String::new()
+    } else {
+        let creds = format!("{}:{}", form_encode(&settings.id), form_encode(&settings.secret));
+        format!("Authorization: Basic {}", crypto::base64(creds.as_bytes()))
+    };
+    let body = form_body(&fields);
+    let tokens = https_json(&meta.token_endpoint, &body, &auth)?;
+    if tokens.get("error").is_some() { return None; }
+    Some(tokens)
+}
+
+fn valid_bearer(token: &str) -> bool {
+    if token.is_empty() || token.len() > 16384 { return false; }
+    let core = token.trim_end_matches('=');
+    !core.is_empty() && core.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._~+/".contains(&b))
+}
+
+fn parse_access(tokens: &Value, requested_scopes: &str, offline: bool, previous: Option<&str>) -> Option<Access> {
+    if !oidc::field(tokens, "token_type")?.eq_ignore_ascii_case("bearer") { return None; }
+    let token = oidc::field(tokens, "access_token")?;
+    if !valid_bearer(token) { return None; }
+    let granted = match tokens.get("scope") {
+        None => requested_scopes,
+        Some(value) => value.text().ok()?,
+    };
+    let granted_list: Vec<&str> = granted.split(' ').filter(|s| !s.is_empty()).collect();
+    for scope in requested_scopes.split(' ').filter(|s| !s.is_empty()) {
+        if !granted_list.contains(&scope) { return None; }
+    }
+    let expires_in = match tokens.get("expires_in") {
+        None => None,
+        Some(value) => {
+            let secs = value.integer().ok()?;
+            if secs < 0 { return None; }
+            Some(secs)
+        }
+    };
+    let renewal = if offline {
+        match tokens.get("refresh_token") {
+            None | Some(Value::Null) => previous.map(String::from),
+            Some(value) => {
+                let raw = value.text().ok()?;
+                if raw.is_empty() || raw.len() > 16384 || !raw.bytes().all(|b| (33..=126).contains(&b)) {
+                    return None;
+                }
+                Some(raw.to_string())
+            }
+        }
+    } else {
+        None
+    };
+    Some(Access {
+        token: token.to_string(),
+        scopes: granted.to_string(),
+        expires_in,
+        renewal,
+    })
+}
+
+fn security_headers() {
+    channel::current(|a| {
+        a.response.header("Cache-Control", "no-store");
+        a.response.header("Referrer-Policy", "no-referrer");
+    });
+}
+
+fn oauth_cookie(value: &str, age: i64) -> String {
+    let secure = if host::secure_cookie() { "; Secure" } else { "" };
+    format!("rwf_oauth={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={age}{secure}")
+}
+
+fn valid_callback_path<R>(callback: &RouteUrl<R>) -> Option<&str> {
+    let path = callback.as_str();
+    if !path.starts_with('/') || path.starts_with("//") || path.contains(['?', '#', '\\']) {
+        return None;
+    }
+    Some(path)
+}
+
+pub async fn begin<R: Supports<method::GET>>(provider: Provider, callback: RouteUrl<R>) -> Result<Redirect, OAuthError> {
+    security_headers();
+    let (headers, user, csrf) = channel::current(|a| (a.headers.clone(), a.user.clone(), a.csrf.clone()));
+    if headers.contains_key("hx-request") { return Err(OAuthError::BadRequest); }
+    let callback_path = valid_callback_path(&callback).ok_or(OAuthError::BadRequest)?;
+    let s = settings(provider).ok_or(OAuthError::BadRequest)?;
+    if !get(&headers, "host").eq_ignore_ascii_case(&s.authority)
+        || (headers.contains_key("origin") && get(&headers, "origin") != s.origin) {
+        return Err(OAuthError::Forbidden);
+    }
+    if csrf.is_empty() || user.is_empty() != s.provider.login {
+        return Err(OAuthError::Forbidden);
+    }
+
+    let mut requested: Vec<&str> = s.provider.scopes.split(' ').filter(|v| !v.is_empty()).collect();
+    if requested.iter().any(|v| *v == "openid" || !v.bytes().all(|b| (33..=126).contains(&b))) {
+        return Err(OAuthError::BadRequest);
+    }
+    if (!s.provider.login && requested.is_empty()) || (s.provider.offline && requested.is_empty()) {
+        return Err(OAuthError::BadRequest);
+    }
+    if s.provider.login { requested.insert(0, "openid"); }
+    if s.provider.offline && s.provider.oidc
+        && s.issuer != "https://accounts.google.com"
+        && !requested.contains(&"offline_access") {
+        requested.push("offline_access");
+    }
+    let scope = requested.join(" ");
+    let meta = discover(&s.issuer, s.provider.oidc, s.provider.login).ok_or(OAuthError::BadRequest)?;
+    let state = crypto::token(32);
+    let nonce = if s.provider.login { crypto::token(32) } else { String::new() };
+    let verifier = crypto::token(32);
+    let challenge = oidc::encode(&crypto::sha256(verifier.as_bytes()));
+    let exp = now_secs() + OAUTH_TTL;
+    let attempt = format!(
+        "{{\"p\":{},\"i\":{},\"id\":{},\"cb\":{},\"l\":{},\"s\":{},\"o\":{},\"oi\":{},\"c\":{},\"st\":{},\"n\":{},\"v\":{},\"e\":{exp}}}",
+        quote(&s.provider.name),
+        quote(&s.issuer),
+        quote(&s.id),
+        quote(callback_path),
+        s.provider.login,
+        quote(&s.provider.scopes),
+        s.provider.offline,
+        s.provider.oidc,
+        quote(&csrf),
+        quote(&state),
+        quote(&nonce),
+        quote(&verifier),
+    );
+    let sealed = host::seal_cookie(OAUTH_AAD, &attempt);
+    let redirect_uri = format!("{}{callback_path}", s.origin);
+    let mut params: Vec<(&str, &str)> = vec![
+        ("response_type", "code"),
+        ("client_id", &s.id),
+        ("redirect_uri", &redirect_uri),
+        ("state", &state),
+        ("scope", &scope),
+        ("code_challenge_method", "S256"),
+        ("code_challenge", &challenge),
+    ];
+    if s.provider.login { params.push(("nonce", &nonce)); }
+    if s.provider.offline {
+        if s.issuer == "https://accounts.google.com" {
+            params.push(("access_type", "offline"));
+        } else if s.provider.oidc {
+            params.push(("prompt", "consent"));
+        }
+    }
+    let sep = if meta.authorization_endpoint.contains('?') { '&' } else { '?' };
+    let location = format!("{}{sep}{}", meta.authorization_endpoint, form_body(&params));
+    if !valid_https_url(&location, true) { return Err(OAuthError::BadRequest); }
+    channel::current(|a| a.response.set_cookie(&oauth_cookie(&sealed, OAUTH_TTL)));
+    Ok(Redirect::External(ExternalUrl::https(location)))
+}
+
+async fn finish<R: Supports<method::GET>>(provider: Provider, callback: RouteUrl<R>) -> Result<(Settings, String, Option<Access>), OAuthError> {
+    security_headers();
+    let (headers, raw_query, user, csrf) = channel::current(|a| (
+        a.headers.clone(),
+        a.query.clone(),
+        a.user.clone(),
+        a.csrf.clone(),
+    ));
+    if headers.contains_key("hx-request") { return Err(OAuthError::BadRequest); }
+    let callback_path = valid_callback_path(&callback).ok_or(OAuthError::BadRequest)?;
+    let s = settings(provider).ok_or(OAuthError::BadRequest)?;
+    if !get(&headers, "host").eq_ignore_ascii_case(&s.authority) {
+        return Err(OAuthError::Forbidden);
+    }
+    if csrf.is_empty() || user.is_empty() != s.provider.login {
+        return Err(OAuthError::Forbidden);
+    }
+
+    let mut params = Map::new();
+    for (k, v) in transport::pairs(&raw_query).map_err(|_| OAuthError::BadRequest)? {
+        if params.insert(k, v).is_some() { return Err(OAuthError::BadRequest); }
+    }
+    let query_state = params.get("state").filter(|v| !v.is_empty()).ok_or(OAuthError::BadRequest)?;
+
+    let raw_cookie = host::cookie(&headers, "rwf_oauth");
+    let opened = host::open_cookie(OAUTH_AAD, raw_cookie).ok_or(OAuthError::BadRequest)?;
+    let saved = parse(&opened).map_err(|_| OAuthError::BadRequest)?;
+    let exp = saved.get("e").and_then(|v| v.integer().ok()).ok_or(OAuthError::BadRequest)?;
+    if exp <= now_secs() {
+        channel::current(|a| a.response.set_cookie(&oauth_cookie("", 0)));
+        return Err(OAuthError::BadRequest);
+    }
+    let text = |key: &str| saved.get(key).and_then(|v| v.text().ok());
+    let flag = |key: &str| match saved.get(key) { Some(Value::Bool(b)) => Some(*b), _ => None };
+    let cookie_csrf = text("c").ok_or(OAuthError::BadRequest)?;
+    let cookie_state = text("st").ok_or(OAuthError::BadRequest)?;
+    let nonce = text("n").ok_or(OAuthError::BadRequest)?.to_string();
+    let verifier = text("v").ok_or(OAuthError::BadRequest)?.to_string();
+    if !crypto::equal(cookie_csrf, &csrf)
+        || text("p") != Some(s.provider.name.as_str())
+        || text("i") != Some(s.issuer.as_str())
+        || text("id") != Some(s.id.as_str())
+        || text("cb") != Some(callback_path)
+        || flag("l") != Some(s.provider.login)
+        || text("s") != Some(s.provider.scopes.as_str())
+        || flag("o") != Some(s.provider.offline)
+        || flag("oi") != Some(s.provider.oidc)
+        || !crypto::equal(cookie_state, query_state) {
+        return Err(OAuthError::BadRequest);
+    }
+
+    // Clear the ephemeral OAuth cookie before checking errors or exchanging the code.
+    channel::current(|a| a.response.set_cookie(&oauth_cookie("", 0)));
+
+    if params.contains_key("error")
+        || params.contains_key("access_token")
+        || params.contains_key("refresh_token")
+        || params.contains_key("id_token")
+        || params.contains_key("token") {
+        return Err(OAuthError::BadRequest);
+    }
+    let code = params.get("code").filter(|c| !c.is_empty()).ok_or(OAuthError::BadRequest)?;
+    let meta = discover(&s.issuer, s.provider.oidc, s.provider.login).ok_or(OAuthError::BadRequest)?;
+    if let Some(cb_iss) = params.get("iss") {
+        if cb_iss != &s.issuer { return Err(OAuthError::BadRequest); }
+    } else if meta.iss_param {
+        return Err(OAuthError::BadRequest);
+    }
+
+    let redirect_uri = format!("{}{callback_path}", s.origin);
+    let tokens = token_request(
+        &meta,
+        &s,
+        &[
+            ("grant_type", "authorization_code"),
+            ("code", code),
+            ("redirect_uri", &redirect_uri),
+            ("code_verifier", &verifier),
+        ],
+    ).ok_or(OAuthError::BadRequest)?;
+
+    let access = if s.provider.scopes.is_empty() {
+        None
+    } else {
+        Some(parse_access(&tokens, &s.provider.scopes, s.provider.offline, None).ok_or(OAuthError::BadRequest)?)
+    };
+    let subject = if s.provider.login {
+        let id_token = oidc::field(&tokens, "id_token").ok_or(OAuthError::BadRequest)?;
+        let jwks_uri = meta.jwks_uri.as_deref().ok_or(OAuthError::BadRequest)?;
+        let keys = https_json(jwks_uri, "", "").ok_or(OAuthError::BadRequest)?;
+        let raw_access = tokens.get("access_token").and_then(|v| v.text().ok()).unwrap_or("");
+        oidc::verify(id_token, &keys, &s.issuer, &s.id, &nonce, raw_access).ok_or(OAuthError::BadRequest)?
+    } else {
+        String::new()
+    };
+    Ok((s, subject, access))
+}
+
+pub async fn login<R: Supports<method::GET>>(provider: Provider, callback: RouteUrl<R>) -> Result<(Identity, Option<Access>), OAuthError> {
+    if !provider.login { return Err(OAuthError::BadRequest); }
+    let (s, subject, access) = finish(provider, callback).await?;
+    Ok((Identity { issuer: s.issuer, subject }, access))
+}
+
+pub async fn delegate<R: Supports<method::GET>>(provider: Provider, callback: RouteUrl<R>) -> Result<Access, OAuthError> {
+    if provider.login { return Err(OAuthError::BadRequest); }
+    let (_, _, access) = finish(provider, callback).await?;
+    access.ok_or(OAuthError::BadRequest)
+}
+
+pub async fn renew(provider: Provider, renewal: &str) -> Option<Access> {
+    let s = settings(provider)?;
+    if !s.provider.offline || s.provider.scopes.is_empty()
+        || renewal.is_empty() || renewal.len() > 16384
+        || !renewal.bytes().all(|b| (33..=126).contains(&b)) {
+        return None;
+    }
+    let meta = discover(&s.issuer, s.provider.oidc, false)?;
+    let tokens = token_request(
+        &meta,
+        &s,
+        &[("grant_type", "refresh_token"), ("refresh_token", renewal)],
+    )?;
+    parse_access(&tokens, &s.provider.scopes, true, Some(renewal))
+}

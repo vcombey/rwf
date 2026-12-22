@@ -256,6 +256,45 @@ paths:
         '422': {$ref: '#/components/responses/422'}
         '500': {$ref: '#/components/responses/500'}
       requestBody: {$ref: '#/components/requestBodies/EmptyForm'}
+  /auth/google:
+    post:
+      operationId: startGoogleLogin
+      tags: [Account]
+      summary: Start Google sign-in
+      description: Begin an OpenID Connect sign-in flow with Google.
+      responses: &OAuthStartResponses
+        '303': {$ref: '#/components/responses/Redirect'}
+        '400': {$ref: '#/components/responses/400'}
+        '403': {$ref: '#/components/responses/403'}
+        '422': {$ref: '#/components/responses/422'}
+        '500': {$ref: '#/components/responses/500'}
+      requestBody: {$ref: '#/components/requestBodies/EmptyForm'}
+  /auth/google/callback:
+    get:
+      operationId: googleCallback
+      tags: [Account]
+      summary: Complete Google sign-in
+      description: Verify the Google OpenID Connect callback and sign in an explicitly linked Journal account.
+      responses: &OAuthCallbackResponses
+        '303': {$ref: '#/components/responses/Redirect'}
+        '400': {$ref: '#/components/responses/400'}
+        '403': {$ref: '#/components/responses/403'}
+        '500': {$ref: '#/components/responses/500'}
+  /auth/microsoft:
+    post:
+      operationId: startMicrosoftLogin
+      tags: [Account]
+      summary: Start Microsoft sign-in
+      description: Begin an OpenID Connect sign-in flow with the configured Microsoft Entra tenant.
+      responses: *OAuthStartResponses
+      requestBody: {$ref: '#/components/requestBodies/EmptyForm'}
+  /auth/microsoft/callback:
+    get:
+      operationId: microsoftCallback
+      tags: [Account]
+      summary: Complete Microsoft sign-in
+      description: Verify the Microsoft OpenID Connect callback and sign in an explicitly linked Journal account.
+      responses: *OAuthCallbackResponses
   /articles:
     query:
       operationId: searchArticles

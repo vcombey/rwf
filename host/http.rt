@@ -139,6 +139,9 @@ pub fn write(out: &mut impl Write, mut r: Response, head: bool, bytes: Option<Ve
     for (k, v) in r.headers {
         msg.push_str(&format!("{k}: {v}\r\n"));
     }
+    for c in r.cookies {
+        msg.push_str(&format!("Set-Cookie: {c}\r\n"));
+    }
     msg.push_str("\r\n");
     if out.write_all(msg.as_bytes()).is_ok() && !head && !matches!(r.status, 204 | 304) {
         let _ = out.write_all(&data);

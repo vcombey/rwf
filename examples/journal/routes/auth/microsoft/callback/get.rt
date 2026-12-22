@@ -1,0 +1,13 @@
+#![dialect(Rattle)]
+use crate::rwf::*;
+use crate::generated::*;
+
+pub async fn action(_ctx: Context) -> Action<MicrosoftCallbackResponse> {
+    match oauth::login(Provider::microsoft(), url!(/auth/microsoft/callback)).await {
+        Ok((identity, _)) => Ok(MicrosoftCallbackResponse::Status303(
+            crate::auth::sign_in_identity(identity).await?,
+        )),
+        Err(OAuthError::Forbidden) => Ok(MicrosoftCallbackResponse::Status403(String::new())),
+        Err(OAuthError::BadRequest) => Ok(MicrosoftCallbackResponse::Status400(String::new())),
+    }
+}

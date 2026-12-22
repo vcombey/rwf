@@ -778,7 +778,10 @@ impl Contract {
             }
         }
         out.push_str("_=>None}}\n");
-        let session = self.domains.get("rwf_sessions.user_id").map(|v| v.as_str()).unwrap_or("String");
+        let session = self.domains.get("users.id")
+            .or_else(|| self.domains.get("rwf_sessions.user_id"))
+            .map(|v| v.as_str())
+            .unwrap_or("String");
         out.push_str(&format!("pub type SessionUser = {session};\n"));
         for (origin, domain) in &self.domains {
             let column = self.db.at(domain);

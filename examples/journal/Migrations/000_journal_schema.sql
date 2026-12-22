@@ -7,14 +7,6 @@ CREATE TABLE users (
   image text
 );
 
-CREATE TABLE rwf_sessions (
-  token text PRIMARY KEY,
-  csrf text NOT NULL,
-  user_id uuid REFERENCES users(id) ON DELETE CASCADE,
-  expires_at timestamptz NOT NULL
-);
-CREATE INDEX ON rwf_sessions(expires_at);
-
 CREATE TABLE articles (
   id uuid PRIMARY KEY DEFAULT pg_catalog.gen_random_uuid(),
   author_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,

@@ -113,6 +113,9 @@ snapshot() {
         openssl dgst -sha256 -binary <"$path" || exit 1
     done | openssl dgst -sha256
 }
+if [[ -z ${RWF_SESSION_KEY:-} && -z ${RWF_SESSION_KEY_FILE:-} ]]; then
+    export RWF_SESSION_KEY_FILE="$app/.rwf_session_key"
+fi
 active= last=
 stop() {
     if [[ -n $active ]]; then

@@ -58,7 +58,7 @@ request HEAD /healthz 200 '' ''
 get /docs
 contains 'id="swagger-ui" data-openapi='
 get /openapi.json
-check '([.paths[][] | .operationId? // empty] | length == 28) and
+check '([.paths[][] | .operationId? // empty] | length == 32) and
     (.components.schemas | length == 35 and has("ArticleDetails") and
        ([has("Profile"),has("Comment"),has("AccountSettings"),has("ArticleSummary"),has("ArticleView")] | any | not)) and (tostring|contains("Gen/Db.openapi.yaml")|not)'
 get /static/rwf-auto-refresh.mjs

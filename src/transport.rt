@@ -23,7 +23,7 @@ pub(crate) fn component(value: &str, plus: bool) -> Parse<String> {
     String::from_utf8(result).map_err(|_| INVALID)
 }
 
-fn pairs(raw: &str) -> Parse<Vec<(String,String)>> {
+pub(crate) fn pairs(raw: &str) -> Parse<Vec<(String,String)>> {
     let mut result = Vec::new();
     for item in raw.split('&') {
         if item.is_empty() { continue; }

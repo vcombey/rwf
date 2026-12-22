@@ -1,6 +1,19 @@
 #![dialect(Rattle)]
 use crate::rwf::*;
+use crate::generated::*;
 
 pub fn login_url() -> Option<Url> {
     Some(url!(/login).page())
+}
+
+pub async fn sign_in_identity(identity: Identity) -> Task<Redirect> {
+    let issuer = JournalLoginIssuer::new(identity.issuer).map_err(|_| Failure::Missing)?;
+    let subject = JournalLoginSubject::new(identity.subject).map_err(|_| Failure::Missing)?;
+    let account = sql!("
+      SELECT user_id FROM journal_logins WHERE issuer = {issuer} AND subject = {subject} LIMIT 1
+    ").await.optional()?;
+    if let Some(row) = account {
+        return Ok(Redirect::SignIn(row.user_id, url!(/)));
+    }
+    Ok(Redirect::To(url!(/login).page()))
 }
