@@ -56,6 +56,24 @@ fn preview(title: &str, author: &str) -> Html {
 
 Inside an element, `{expr}` escapes text and inserts an `Html` fragment directly. Plain text and explicit strings can share a line, as in `<p>Hello,{" "}{name}!</p>`. Use explicit strings for literal braces or a less-than sign. When migrating older views, replace `@{page}` with `{page}`. Ordinary function calls such as `{tags(items)}` still work. See the [component design](docs/adr/0001-view-component-calls.md) for examples.
 
+## Route loading views
+
+Add [`routes/loading.rt`](examples/journal/routes/loading.rt) to show a placeholder when opening a page takes longer than 150 ms. Use `pub fn loading() -> Html` for a language-independent skeleton. To translate the view, declare the locale as in [Journal's article view](examples/journal/routes/article/loading.rt).
+
+```rust
+#![dialect(Rust)]
+use crate::rwf::*;
+use crate::generated::*;
+
+pub fn loading(locale: &str) -> Html {
+    html! { <p role="status">{msg_loading_article(locale)}</p> }
+}
+```
+
+The closest loading file above the destination GET wins. Keep it synchronous and independent of user data. A boosted link with a typed `href={url!(...)}` uses a template already in the current document. Links sharing a loading file reuse the same template in the page language. Forms, fragment requests and Auto Refresh leave the page in place.
+
+On a direct visit or reload, the server can stream the layout and placeholder while the action runs. JavaScript applies the final document from the same response. Authentication runs first. Routes with dynamic response headers or possible redirects wait for a complete response. Once streaming starts, the HTTP status stays 200 even if the action later fails. RWF shows the error page, marks it `noindex` and logs the action status. JSON and HTMX requests retain their HTTP status.
+
 ### Typed HTML and HTMX destinations
 
 Write the HTTP method once, on the element that sends the request. Given Journal's routes, a link and a form can share the same destination.
@@ -93,6 +111,8 @@ rwf dev --port 8000
 ```
 
 Visit [the greeting](http://127.0.0.1:8000/hello/Ada) and edit `routes/hello/_name/get.rt`. The development server keeps the last verified build available during a rebuild. A failed check leaves it running.
+
+Within one `rwf dev` session, the generator reuses unchanged view expansions and route code. Changing a module path or function signature invalidates the view cache. Each build still checks every distinct prepared SQL query against PostgreSQL, checks each call's projection, and requires both Bazel verdicts. The cache lives in the private development directory and disappears when the session ends. See the [compilation benchmarks](benchmarks/compilation/README.md).
 
 ## Typed SQL
 

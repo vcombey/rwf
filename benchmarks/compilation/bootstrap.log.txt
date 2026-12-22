@@ -1,0 +1,75 @@
+build/rattle: OK
+/usr/local/bin/antt: OK
+/usr/local/bin/bazel: OK
+benchpolicy:policy
+Extracting Bazel installation...
+Starting local Bazel server (9.3.1) and connecting to it...
+... still trying to connect to local Bazel server (14) after 10 seconds ...
+... still trying to connect to local Bazel server (14) after 20 seconds ...
+... still trying to connect to local Bazel server (14) after 30 seconds ...
+Computing main repo mapping:
+Computing main repo mapping:
+Computing main repo mapping:
+Computing main repo mapping:
+Computing main repo mapping:
+Computing main repo mapping:
+Computing main repo mapping:
+Computing main repo mapping:
+Loading:
+Loading: 1 packages loaded
+Loading: 1 packages loaded
+    currently loading: benchpolicy
+Loading: 1 packages loaded
+    currently loading: benchpolicy
+Analyzing: target //benchpolicy:policy (6 packages loaded, 6 targets configured)
+Analyzing: target //benchpolicy:policy (6 packages loaded, 6 targets configured)
+
+Analyzing: target //benchpolicy:policy (46 packages loaded, 1803 targets configured)
+
+Analyzing: target //benchpolicy:policy (79 packages loaded, 1837 targets configured)
+
+Analyzing: target //benchpolicy:policy (117 packages loaded, 2092 targets configured)
+
+Analyzing: target //benchpolicy:policy (138 packages loaded, 4131 targets configured)
+
+Analyzing: target //benchpolicy:policy (139 packages loaded, 4131 targets configured)
+
+Analyzing: target //benchpolicy:policy (160 packages loaded, 5207 targets configured)
+
+INFO: Analyzed target //benchpolicy:policy (167 packages loaded, 5467 targets configured).
+[1 / 14] checking cached actions
+[4 / 14] checking cached actions
+[9 / 14] Checking the logic of //bazel:checked_logic; 10s processwrapper-sandbox
+[9 / 14] Checking the logic of //bazel:checked_logic; 25s processwrapper-sandbox
+[9 / 14] Checking the logic of //bazel:checked_logic; 41s processwrapper-sandbox
+[9 / 14] Checking the logic of //bazel:checked_logic; 102s processwrapper-sandbox
+[9 / 14] Checking the logic of //bazel:checked_logic; 168s processwrapper-sandbox
+[9 / 14] Checking the logic of //bazel:checked_logic; 232s processwrapper-sandbox
+[9 / 14] Checking the logic of //bazel:checked_logic; 296s processwrapper-sandbox
+[9 / 14] Checking the logic of //bazel:checked_logic; 359s processwrapper-sandbox
+[9 / 14] Checking the logic of //bazel:checked_logic; 423s processwrapper-sandbox
+[9 / 14] Checking the logic of //bazel:checked_logic; 486s processwrapper-sandbox
+
+Bazel caught terminate signal; cancelling pending invocation.
+
+
+Bazel caught terminate signal; cancelling pending invocation.
+
+[10 / 14] checking cached actions
+Target //benchpolicy:policy failed to build
+Use --verbose_failures to see the command lines of failed build steps.
+ERROR: build interrupted
+INFO: Elapsed time: 911.681s, Critical Path: 533.69s
+INFO: 10 processes: 2 internal, 8 processwrapper-sandbox.
+ERROR: Build did NOT complete successfully
+
+real	15m20.634s
+user	0m5.418s
+sys	0m4.976s
+low 0
+high 0
+max 0
+oom 0
+oom_kill 0
+oom_group_kill 0
+sock_throttled 0

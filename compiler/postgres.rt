@@ -1,24 +1,178 @@
 #![dialect(Rust)]
 // Generation is sequential. Run the same wire implementation as the server.
 use crate::pg;
+use std::collections::{BTreeMap, BTreeSet};
 pub use pg::{Cardinality, Cell, Description, Field, Result, Rows};
-pub struct Database { client: pg::Database, runtime: coil::Runtime }
+
+// Per-invocation catalog facts. Dropped when the generator exits; nothing
+// survives into the next invocation, even on an incremental view cache hit.
+pub struct Catalog {
+    pub types: BTreeMap<u32, String>,
+    pub origins: BTreeMap<(u32, u16), (String, bool)>,
+    pub fixed: BTreeMap<String, bool>,
+    pub unique: BTreeMap<(String, String, String, String), bool>,
+    pub array_remove: Option<String>,
+}
+
+impl Catalog {
+    fn new() -> Self {
+        Self {
+            types: BTreeMap::new(),
+            origins: BTreeMap::new(),
+            fixed: BTreeMap::new(),
+            unique: BTreeMap::new(),
+            array_remove: None,
+        }
+    }
+}
+
+pub struct Database {
+    client: pg::Database,
+    runtime: coil::Runtime,
+    pub catalog: Catalog,
+    run_tag: u32,
+    batch_seq: u64,
+}
+
 pub fn open() -> Result<Database> {
     let runtime = coil::Runtime::new().map_err(|_| "cannot start generator IO")?;
     let client = runtime.block_on(pg::connect(runtime.handle()))?;
-    Ok(Database { client, runtime })
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u32)
+        .unwrap_or(0);
+    let run_tag = nanos ^ std::process::id().wrapping_mul(2654435761);
+    Ok(Database { client, runtime, catalog: Catalog::new(), run_tag, batch_seq: 0 })
 }
+
+pub(crate) const ARRAY_REMOVE: &str =
+    "SELECT 'pg_catalog.array_remove(anycompatiblearray,anycompatible)'::regprocedure::oid";
+
 impl Database {
+    pub fn next_prefix(&mut self) -> String {
+        let seq = self.batch_seq;
+        self.batch_seq += 1;
+        format!("rwf_{:08x}_{seq}_", self.run_tag)
+    }
     pub fn prepare(&mut self, sql: &str) -> Result<Description> {
         self.runtime.block_on(self.client.prepare(sql))
+    }
+    pub fn prepare_batch(&mut self, statements: &[&str]) -> Result<Vec<Description>> {
+        let mut results = Vec::new();
+        for group in statements.chunks(64) {
+            results.extend(self.runtime.block_on(self.client.prepare_batch(group))?);
+        }
+        Ok(results)
     }
     pub fn query(&mut self, sql: &str, params: &[Cell]) -> Result<Rows> {
         self.runtime.block_on(self.client.query(sql, params))
     }
+    pub fn batch(&mut self, commands: &[pg::Command<'_>]) -> Result<Vec<Rows>> {
+        let mut results = Vec::new();
+        // Bound both the outgoing packet and the server response backlog.
+        for group in commands.chunks(64) {
+            results.extend(self.runtime.block_on(self.client.batch(group))?);
+        }
+        Ok(results)
+    }
+    pub fn rollback_if_in_tx(&mut self) -> Result<()> {
+        if self.client.transaction == b'E' || self.client.transaction == b'T' {
+            self.batch(&[("ROLLBACK", Vec::new(), 0)])?;
+        }
+        Ok(())
+    }
 }
-pub fn origin(db: &mut Database, f: &Field) -> Result<(String, bool)> {
-    db.runtime.block_on(pg::origin(&mut db.client, f))
+
+pub struct Metadata {
+    pub args: String,
+    pub origins: Vec<(String, bool)>,
+    pub signature: String,
 }
-pub fn signature(db: &mut Database, desc: &Description) -> Result<String> {
-    db.runtime.block_on(pg::signature(&mut db.client, desc))
+
+// Fetch any unseen parameter types, column origins and array_remove OID once
+// per invocation, then build the same column metadata for the runtime signature
+// and generated Rust types.
+pub fn metadata_batch(db: &mut Database, descs: &[Description]) -> Result<Vec<Metadata>> {
+    let mut missing_types = BTreeSet::new();
+    let mut missing_origins = BTreeSet::new();
+    let mut need_array_remove = false;
+    for desc in descs {
+        for &oid in &desc.params {
+            if !db.catalog.types.contains_key(&oid) {
+                missing_types.insert(oid);
+            }
+        }
+        for f in &desc.fields {
+            if f.table != 0 && f.column != 0 && !db.catalog.origins.contains_key(&(f.table, f.column)) {
+                missing_origins.insert((f.table, f.column));
+            }
+            if f.oid == 1009 && db.catalog.array_remove.is_none() {
+                need_array_remove = true;
+            }
+        }
+    }
+    if !missing_types.is_empty() || !missing_origins.is_empty() || need_array_remove {
+        let types: Vec<u32> = missing_types.into_iter().collect();
+        let origins: Vec<(u32, u16)> = missing_origins.into_iter().collect();
+        let mut commands = Vec::with_capacity(types.len() + origins.len() + usize::from(need_array_remove));
+        for &oid in &types {
+            commands.push(("SELECT pg_catalog.format_type($1::oid, NULL)", vec![Some(oid.to_string())], 1));
+        }
+        for &(table, column) in &origins {
+            commands.push((pg::ORIGIN, vec![Some(table.to_string()), Some(column.to_string())], 2));
+        }
+        if need_array_remove {
+            commands.push((ARRAY_REMOVE, Vec::new(), 1));
+        }
+        let results = db.batch(&commands)?;
+        for (oid, rows) in types.iter().zip(&results[..types.len()]) {
+            let name = rows
+                .first()
+                .ok_or("missing parameter type")?[0]
+                .clone()
+                .ok_or("unknown parameter type")?;
+            db.catalog.types.insert(*oid, name);
+        }
+        let origin_results = &results[types.len()..types.len() + origins.len()];
+        for (&key, rows) in origins.iter().zip(origin_results) {
+            db.catalog.origins.insert(key, pg::decode_origin(rows)?);
+        }
+        if need_array_remove {
+            let rows = &results[types.len() + origins.len()];
+            let oid = rows
+                .first()
+                .ok_or("missing array_remove")?[0]
+                .clone()
+                .ok_or("missing array_remove")?;
+            db.catalog.array_remove = Some(oid);
+        }
+    }
+    let mut out = Vec::with_capacity(descs.len());
+    for desc in descs {
+        let mut types = Vec::with_capacity(desc.params.len());
+        for oid in &desc.params {
+            types.push(db.catalog.types.get(oid).ok_or("missing parameter type")?.as_str());
+        }
+        let mut origins = Vec::with_capacity(desc.fields.len());
+        let mut signature = format!("{:?}", desc.params);
+        for f in &desc.fields {
+            let (source, nullable) = if f.table == 0 || f.column == 0 {
+                (String::new(), false)
+            } else {
+                db.catalog
+                    .origins
+                    .get(&(f.table, f.column))
+                    .ok_or("missing column origin")?
+                    .clone()
+            };
+            pg::append_field(&mut signature, f, &source, nullable);
+            origins.push((source, nullable));
+        }
+        out.push(Metadata { args: types.join(","), origins, signature });
+    }
+    Ok(out)
+}
+
+pub fn metadata_one(db: &mut Database, desc: &Description) -> Result<Metadata> {
+    Ok(metadata_batch(db, std::slice::from_ref(desc))?.pop().unwrap())
 }

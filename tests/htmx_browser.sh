@@ -18,7 +18,7 @@ unpack htmx.org package/dist/htmx.min.js
 unpack morphdom package/dist/morphdom-esm.js
 cp "$tmp/package/dist/htmx.min.js" "$tmp/"
 cp "$tmp/package/dist/morphdom-esm.js" "$tmp/morphdom.mjs"
-cp "$root/browser/"{rwf-htmx,rwf-layout}.mjs "$tmp/"
+cp "$root/browser/"{rwf-htmx,rwf-layout,rwf-loading}.mjs "$tmp/"
 cd "$tmp"
 node --input-type=module >port <<'JS' &
 import {createServer} from 'node:http';
@@ -36,7 +36,7 @@ const server = createServer((req,res) => {
     <button id="gone" hx-get="/html" hx-target="#absent"></button>
     <button id="api" hx-get="/json" hx-target="#target"></button>
     <button id="empty" hx-delete="/empty" hx-target="#target" hx-swap="none"></button>`);
-  if (['/htmx.min.js','/rwf-htmx.mjs','/rwf-layout.mjs','/morphdom.mjs'].includes(req.url))
+  if (['/htmx.min.js','/rwf-htmx.mjs','/rwf-layout.mjs','/rwf-loading.mjs','/morphdom.mjs'].includes(req.url))
     return send(200,'text/javascript',readFileSync('.'+req.url));
   if (req.headers['hx-request'] !== 'true') return send(400,'text/plain','missing HX-Request');
   if (req.url === '/html') return send(200,'text/html','<p>other</p><b id="part">yes</b>');

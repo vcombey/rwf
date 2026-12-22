@@ -1,0 +1,53 @@
+#![dialect(Rust)]
+use crate::{Contract, Strings, Value, source};
+use crate::routes::{Route, wrap_layout};
+
+fn nearest(file: &str, files: &Strings) -> Option<String> {
+    let mut dir = file;
+    while let Some((parent, _)) = dir.rsplit_once('/') {
+        let path = format!("{parent}/loading.rt");
+        if files.contains_key(&path) { return Some(path); }
+        dir = parent;
+    }
+    None
+}
+
+// Compile the association once. All verbs sharing a URL use the GET's loading view.
+pub fn emit(c: &Contract, routes: &[Route], src: &Value, files: &Strings, out: &mut String) -> Strings {
+    let mut views = String::new();
+    let mut eligible = String::new();
+    let mut shells = String::new();
+    let mut links = Strings::new();
+    for (path,module) in files {
+        if !path.starts_with("routes/") || !path.ends_with("/loading.rt") { continue; }
+        let tokens = source::tokens(src.s(path));
+        let sig = source::signatures(&tokens).into_iter().find(|f| f.name=="loading")
+            .unwrap_or_else(|| panic!("{path}: missing pub fn loading"));
+        let localized = sig.args.len()==1 && sig.args[0].1=="&str";
+        assert!(sig.public && !sig.asynchronous && sig.result=="Html" && (sig.args.is_empty() || localized),
+            "{path}: expected pub fn loading() -> Html or pub fn loading(locale: &str) -> Html");
+        let arg = if localized { "locale" } else { "" };
+        views.push_str(&format!("{module:?}=>crate::{module}::loading({arg}),"));
+    }
+    for r in routes {
+        if r.method!="GET" { continue; }
+        let Some(path) = nearest(&r.file,files) else { continue; };
+        let res = r.op.at("responses");
+        if !res.has("200") || !c.resolve(res.at("200")).at("content").has("text/html") { continue; }
+        let key = files.get(&path).unwrap();
+        links.insert(r.path.clone(),key.clone());
+        // A streamed 200 cannot carry headers decided by the action later.
+        if res.entries().iter().any(|(code,raw)| {
+            let code = code.parse::<u32>().unwrap_or(0);
+            !(code==200 || (400..600).contains(&code)) || c.resolve(raw).has("headers")
+        }) { continue; }
+        let op = r.op.s("operationId");
+        let page = wrap_layout(&r.file,files,&format!("loading_view({key:?},locale)"),"path,0");
+        eligible.push_str(&format!("{op:?}=>true,"));
+        shells.push_str(&format!("{op:?}=>Some(({page}).into_string()),"));
+    }
+    out.push_str(&format!("pub fn can_stream(op:&str)->bool{{match op{{{eligible}_=>false}}}}\n"));
+    out.push_str(&format!("pub fn loading_view(key:&str,locale:&str)->Html{{match key{{{views}_=>Html::trusted(String::new())}}}}\n"));
+    out.push_str(&format!("pub fn loading_shell(op:&str,path:&str,locale:&str,signed:bool)->Option<String>{{match op{{{shells}_=>None}}}}\n"));
+    links
+}

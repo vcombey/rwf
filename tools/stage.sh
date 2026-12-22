@@ -15,11 +15,24 @@ case $1 in
         # Paths and source text are data, never interpolated into jq programs.
         (
             cd "$app"
+            # Bound argv and process startup. Only integer slots enter the jq
+            # program. Both paths and complete file contents remain data.
+            pack() {
+                local file i=0 fields= args=()
+                while IFS= read -r -d '' file; do
+                    case ${file#./} in routes/*) ;; */*) mkdir -p "$out/${file%/*}" ;; esac
+                    args+=(--arg "k$i" "${file#./}" --rawfile "v$i" "$file")
+                    fields+="${fields:+,}(\$k$i):\$v$i"
+                    i=$((i+1))
+                    if (( i == 64 )); then
+                        jq -nc "${args[@]}" "{$fields}"
+                        i=0 fields= args=()
+                    fi
+                done
+                if (( i )); then jq -nc "${args[@]}" "{$fields}"; fi
+            }
             find . -type d ! -name . \( -name '.*' -o -name build -o -name generated -o -name Gen -o -name vendor -o -name node_modules -o -name dist -o -name static -o -name tests -o -name proofs -o -name specs \) -prune -o -type f -name '*.rt' -print0 |
-            while IFS= read -r -d '' file; do
-                case ${file#./} in routes/*) ;; */*) mkdir -p "$out/${file%/*}" ;; esac
-                jq -Rsc --arg file "${file#./}" '{($file): .}' <"$file"
-            done
+            pack
         ) | jq -sc 'add // {}' > "$out/source.json"
         if command -v yaml2json >/dev/null; then
             yaml2json <"$contract/openapi.yaml" >"$out/openapi.input.json"

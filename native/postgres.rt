@@ -56,6 +56,23 @@ impl Frame {
         self.pos += 1;
         Ok(s)
     }
+    fn row(&mut self, columns: usize) -> Result<Vec<Cell>> {
+        let n = self.short()?;
+        if n as usize != columns {
+            return Err("PostgreSQL result shape changed");
+        }
+        let mut row = Vec::new();
+        for _ in 0..n {
+            let size = self.word()?;
+            row.push(if size == u32::MAX {
+                None
+            } else {
+                Some(self.text(size as usize)?)
+            });
+        }
+        self.finish()?;
+        Ok(row)
+    }
     fn finish(&self) -> Result<()> {
         if self.pos == self.bytes.len() {
             Ok(())
@@ -86,9 +103,38 @@ fn append(out: &mut Vec<u8>, tag: u8, data: &[u8]) -> Result<()> {
     Ok(())
 }
 
+fn bind_values(params: &[Cell]) -> Result<Vec<u8>> {
+    if params.len() > u16::MAX as usize { return Err("wrong PostgreSQL parameter count"); }
+    let mut bind = vec![0, 0, 0, 0];
+    bind.extend_from_slice(&(params.len() as u16).to_be_bytes());
+    for v in params {
+        if bind.len() + 4 > LIMIT {
+            return Err("PostgreSQL request too large");
+        }
+        if let Some(s) = v {
+            if s.len() > LIMIT - bind.len() - 4 || s.as_bytes().contains(&0) {
+                return Err("invalid PostgreSQL value");
+            }
+            bind.extend_from_slice(&(s.len() as u32).to_be_bytes());
+            bind.extend_from_slice(s.as_bytes());
+        } else {
+            bind.extend_from_slice(&[255, 255, 255, 255]);
+        }
+    }
+    bind.extend_from_slice(&[0, 0]);
+    Ok(bind)
+}
+
+// Fixed-width internal statements only. The compiler never submits the
+// application statement for execution. Each Parse still accepts one statement.
+pub(crate) type Command<'a> = (&'a str, Vec<Cell>, usize);
+
 pub struct Database {
     handle: Handle,
     socket: TcpStream,
+    buf: Vec<u8>,
+    pos: usize,
+    filled: usize,
     pub transaction: u8,
     pub notifications: Vec<(String, String)>,
 }
@@ -100,6 +146,9 @@ impl Database {
         let mut db = Self {
             handle,
             socket,
+            buf: vec![0u8; 32768],
+            pos: 0,
+            filled: 0,
             transaction: 0,
             notifications: Vec::new(),
         };
@@ -153,11 +202,43 @@ impl Database {
         self.write(packet).await
     }
 
-    async fn read(&self, bytes: &mut [u8]) -> Result<()> {
-        match self.handle.timeout(Duration::from_secs(10),self.socket.read_exact(bytes)).await {
-            Some(Ok(true)) => Ok(()),
-            _ => Err("PostgreSQL short read or timeout"),
+    async fn read_into(&mut self, bytes: &mut [u8], timed: bool) -> Result<()> {
+        let mut offset = 0usize;
+        while offset < bytes.len() {
+            if self.pos == self.filled {
+                self.pos = 0;
+                self.filled = 0;
+                let n = if timed {
+                    self.handle
+                        .timeout(Duration::from_secs(10), self.socket.read(&mut self.buf))
+                        .await
+                        .ok_or("PostgreSQL short read or timeout")?
+                        .map_err(|_| "PostgreSQL short read or timeout")?
+                } else {
+                    self.socket
+                        .read(&mut self.buf)
+                        .await
+                        .map_err(|_| "notification read")?
+                };
+                if n == 0 {
+                    return Err(if timed {
+                        "PostgreSQL short read or timeout"
+                    } else {
+                        "notification connection closed"
+                    });
+                }
+                self.filled = n;
+            }
+            let take = (self.filled - self.pos).min(bytes.len() - offset);
+            bytes[offset..offset + take].copy_from_slice(&self.buf[self.pos..self.pos + take]);
+            self.pos += take;
+            offset += take;
         }
+        Ok(())
+    }
+
+    async fn read(&mut self, bytes: &mut [u8]) -> Result<()> {
+        self.read_into(bytes, true).await
     }
 
     async fn next(&mut self) -> Result<(u8, Frame)> {
@@ -165,7 +246,7 @@ impl Database {
         self.read(&mut header).await?;
         self.payload(header).await
     }
-    async fn payload(&self, header: [u8;5]) -> Result<(u8,Frame)> {
+    async fn payload(&mut self, header: [u8;5]) -> Result<(u8,Frame)> {
         let n = u32::from_be_bytes([header[1], header[2], header[3], header[4]]) as usize;
         if n < 4 || n > LIMIT + 4 {
             return Err("invalid PostgreSQL length");
@@ -253,27 +334,96 @@ impl Database {
         }
     }
 
+    // Pipeline Parse + Describe for independent statements under one Sync.
+    // Never executes any statement. Drains through ReadyForQuery on error.
+    pub(crate) async fn prepare_batch(&mut self, statements: &[&str]) -> Result<Vec<Description>> {
+        let mut packet = Vec::new();
+        for sql in statements {
+            let mut parse = vec![0];
+            string(&mut parse, sql)?;
+            parse.extend_from_slice(&[0, 0]);
+            append(&mut packet, b'P', &parse)?;
+            append(&mut packet, b'D', &[b'S', 0])?;
+        }
+        append(&mut packet, b'S', &[])?;
+        self.exchange(&packet).await?;
+        let mut results = Vec::new();
+        let mut desc = Description {
+            params: Vec::new(),
+            fields: Vec::new(),
+        };
+        let mut failed = false;
+        let mut phase = b'1';
+        loop {
+            let (kind, mut frame) = self.next().await?;
+            match kind {
+                b'N' | b'S' => {}
+                b'A' => self.notify(&mut frame)?,
+                b'E' => failed = true,
+                b'Z' => {
+                    self.ready(&mut frame)?;
+                    if failed || results.len() != statements.len() || phase != b'1' {
+                        return Err("PostgreSQL prepare failed");
+                    }
+                    return Ok(results);
+                }
+                _ if failed => {}
+                b'1' if phase == b'1' && results.len() < statements.len() => {
+                    frame.finish()?;
+                    phase = b't';
+                }
+                b't' if phase == b't' => {
+                    for _ in 0..frame.short()? {
+                        desc.params.push(frame.word()?);
+                    }
+                    frame.finish()?;
+                    phase = b'T';
+                }
+                b'T' if phase == b'T' => {
+                    for _ in 0..frame.short()? {
+                        let name = frame.string()?;
+                        let table = frame.word()?;
+                        let column = frame.short()?;
+                        let oid = frame.word()?;
+                        frame.take(8)?;
+                        desc.fields.push(Field {
+                            name,
+                            table,
+                            column,
+                            oid,
+                        });
+                    }
+                    frame.finish()?;
+                    results.push(std::mem::replace(
+                        &mut desc,
+                        Description {
+                            params: Vec::new(),
+                            fields: Vec::new(),
+                        },
+                    ));
+                    phase = b'1';
+                }
+                b'n' if phase == b'T' => {
+                    frame.finish()?;
+                    results.push(std::mem::replace(
+                        &mut desc,
+                        Description {
+                            params: Vec::new(),
+                            fields: Vec::new(),
+                        },
+                    ));
+                    phase = b'1';
+                }
+                _ => return Err("unexpected PostgreSQL describe response"),
+            }
+        }
+    }
+
     pub async fn execute(&mut self, desc: &Description, params: &[Cell]) -> Result<Rows> {
         if desc.params.len() != params.len() {
             return Err("wrong PostgreSQL parameter count");
         }
-        let mut bind = vec![0, 0, 0, 0];
-        bind.extend_from_slice(&(params.len() as u16).to_be_bytes());
-        for v in params {
-            if bind.len() + 4 > LIMIT {
-                return Err("PostgreSQL request too large");
-            }
-            if let Some(s) = v {
-                if s.len() > LIMIT - bind.len() - 4 || s.as_bytes().contains(&0) {
-                    return Err("invalid PostgreSQL value");
-                }
-                bind.extend_from_slice(&(s.len() as u32).to_be_bytes());
-                bind.extend_from_slice(s.as_bytes());
-            } else {
-                bind.extend_from_slice(&[255, 255, 255, 255]);
-            }
-        }
-        bind.extend_from_slice(&[0, 0]);
+        let bind = bind_values(params)?;
         let mut packet = Vec::new();
         append(&mut packet, b'B', &bind)?;
         append(&mut packet, b'E', &[0, 0, 0, 0, 0])?;
@@ -298,21 +448,7 @@ impl Database {
                         failed = true;
                         continue;
                     }
-                    let n = frame.short()?;
-                    if n as usize != desc.fields.len() {
-                        return Err("PostgreSQL result shape changed");
-                    }
-                    let mut row = Vec::new();
-                    for _ in 0..n {
-                        let size = frame.word()?;
-                        row.push(if size == u32::MAX {
-                            None
-                        } else {
-                            Some(frame.text(size as usize)?)
-                        });
-                    }
-                    frame.finish()?;
-                    rows.push(row);
+                    rows.push(frame.row(desc.fields.len())?);
                 }
                 b'E' => failed = true,
                 b'Z' => {
@@ -323,6 +459,68 @@ impl Database {
                     return Ok(rows);
                 }
                 _ => return Err("unexpected PostgreSQL execute response"),
+            }
+        }
+    }
+
+    // Pipeline independent extended-protocol commands under one Sync. The
+    // server skips to Sync on error. Never return partial results or reuse a
+    // connection with unread messages after a malformed response.
+    pub(crate) async fn batch(&mut self, commands: &[Command<'_>]) -> Result<Vec<Rows>> {
+        let mut packet = Vec::new();
+        for (sql, params, _) in commands {
+            let mut parse = vec![0];
+            string(&mut parse, sql)?;
+            parse.extend_from_slice(&[0, 0]);
+            append(&mut packet, b'P', &parse)?;
+            append(&mut packet, b'B', &bind_values(params)?)?;
+            append(&mut packet, b'E', &[0, 0, 0, 0, 0])?;
+        }
+        append(&mut packet, b'S', &[])?;
+        self.exchange(&packet).await?;
+        let mut results = Vec::new();
+        let mut rows = Vec::new();
+        let mut total = 0usize;
+        let mut failed = false;
+        let mut phase = b'1';
+        loop {
+            let (kind, mut frame) = self.next().await?;
+            match kind {
+                b'N' | b'S' => {}
+                b'A' => self.notify(&mut frame)?,
+                b'E' => failed = true,
+                b'Z' => {
+                    self.ready(&mut frame)?;
+                    if failed || results.len() != commands.len() || phase != b'1' {
+                        return Err("PostgreSQL batch failed");
+                    }
+                    return Ok(results);
+                }
+                _ if failed => {}
+                b'1' if phase == b'1' && results.len() < commands.len() => {
+                    frame.finish()?;
+                    phase = b'2';
+                }
+                b'2' if phase == b'2' => {
+                    frame.finish()?;
+                    phase = b'D';
+                }
+                b'D' if phase == b'D' => {
+                    total += frame.bytes.len();
+                    if total > LIMIT || rows.len() >= 65536 {
+                        failed = true;
+                        continue;
+                    }
+                    rows.push(frame.row(commands[results.len()].2)?);
+                }
+                b'C' if phase == b'D' => {
+                    frame.string()?;
+                    frame.finish()?;
+                    results.push(std::mem::take(&mut rows));
+                    total = 0;
+                    phase = b'1';
+                }
+                _ => return Err("unexpected PostgreSQL batch response"),
             }
         }
     }
@@ -349,15 +547,20 @@ pub async fn connect(handle: Handle) -> Result<Database> {
     ).await
 }
 
+pub(crate) const ORIGIN: &str = "SELECT attrelid::regclass::text || '.' || attname, attnotnull FROM pg_attribute WHERE attrelid=$1::oid AND attnum=$2::smallint";
+
 pub async fn origin(db: &mut Database, f: &Field) -> Result<(String, bool)> {
     if f.table == 0 || f.column == 0 {
         return Ok((String::new(), false));
     }
-    let sql="SELECT attrelid::regclass::text || '.' || attname, attnotnull FROM pg_attribute WHERE attrelid=$1::oid AND attnum=$2::smallint";
     let rows = db.query(
-        sql,
+        ORIGIN,
         &[Some(f.table.to_string()), Some(f.column.to_string())],
     ).await?;
+    decode_origin(&rows)
+}
+
+pub(crate) fn decode_origin(rows: &Rows) -> Result<(String, bool)> {
     let row = rows.first().ok_or("column disappeared")?;
     Ok((
         row[0].clone().ok_or("unnamed column")?,
@@ -365,11 +568,15 @@ pub async fn origin(db: &mut Database, f: &Field) -> Result<(String, bool)> {
     ))
 }
 
+pub(crate) fn append_field(sig: &mut String, f: &Field, source: &str, nullable: bool) {
+    sig.push_str(&format!("|{}:{}:{}:{}", f.name, f.oid, source, nullable));
+}
+
 pub async fn signature(db: &mut Database, desc: &Description) -> Result<String> {
     let mut sig = format!("{:?}", desc.params);
     for f in &desc.fields {
         let (source, nullable) = origin(db, f).await?;
-        sig.push_str(&format!("|{}:{}:{}:{}", f.name, f.oid, source, nullable));
+        append_field(&mut sig, f, &source, nullable);
     }
     Ok(sig)
 }
@@ -397,9 +604,7 @@ impl Database {
     pub async fn pending(&mut self) -> Result<Vec<String>> {
         if self.notifications.is_empty() {
             let mut header = [0u8;5];
-            if !self.socket.read_exact(&mut header).await.map_err(|_|"notification read")? {
-                return Err("notification connection closed");
-            }
+            self.read_into(&mut header, false).await?;
             let (tag, mut frame) = self.payload(header).await?;
             if tag != b'A' { return Err("unexpected notification"); }
             self.notify(&mut frame)?;

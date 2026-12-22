@@ -2,6 +2,7 @@
   "default": "en",
   "locales": {
     "en": {
+      "loading_article": "Loading article…",
       "main_navigation": "Main navigation",
       "settings": "Settings",
       "sign_in": "Sign in",
@@ -39,6 +40,7 @@
       "enter_comment": "Write a comment of 1 to 20,000 characters"
     },
     "fr": {
+      "loading_article": "Chargement de l’article…",
       "main_navigation": "Navigation principale",
       "settings": "Paramètres",
       "sign_in": "Se connecter",

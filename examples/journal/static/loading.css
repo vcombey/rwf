@@ -1,0 +1,21 @@
+.journal-loading {
+  display: grid;
+  gap: .85rem;
+  max-width: 42rem;
+  color: var(--ui-muted-foreground);
+}
+.journal-loading > div {
+  height: 1rem;
+  border-radius: .25rem;
+  background: var(--ui-border);
+}
+.journal-loading > div:first-child {
+  width: 70%;
+  height: 2.25rem;
+}
+.journal-loading > div:last-child { width: 48%; }
+.journal-loading > p { margin-bottom: 1.5rem; }
+@media (prefers-reduced-motion: no-preference) {
+  .journal-loading > div { animation: journal-pulse 1.2s ease-in-out infinite alternate; }
+  @keyframes journal-pulse { to { opacity: .4; } }
+}

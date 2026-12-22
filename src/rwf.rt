@@ -108,18 +108,18 @@ impl Supports<method::GET> for Page {}
 impl Swaps<method::GET> for Page {}
 impl Fragment<method::GET> for Page {}
 
-pub struct RouteUrl<R>(String, Option<R>);
+pub struct RouteUrl<R>(String, Option<R>, &'static str);
 pub type Url = RouteUrl<Page>;
-impl<R> Clone for RouteUrl<R> { fn clone(&self) -> Self { Self(self.0.clone(),None) } }
+impl<R> Clone for RouteUrl<R> { fn clone(&self) -> Self { Self(self.0.clone(),None,self.2) } }
 impl<R: Fragment<method::GET>> RouteUrl<R> {
-    pub fn page(self) -> Url { RouteUrl(self.0,None) }
+    pub fn page(self) -> Url { RouteUrl(self.0,None,self.2) }
 }
 impl<R> RouteUrl<R> {
     #[total]
     pub fn as_str(&self) -> &str { &self.0 }
-    pub(crate) fn from_route(path: String, pairs: Vec<(String,String)>) -> Self {
+    pub(crate) fn from_route(path: String, pairs: Vec<(String,String)>, loading: &'static str) -> Self {
         assert!(path.starts_with('/') && !path.starts_with("//") && !path.contains('\\'));
-        let mut url = Self(path,None);
+        let mut url = Self(path,None,loading);
         for (key,value) in pairs { url.push_query(&key, &value); }
         url
     }
@@ -309,6 +309,7 @@ pub fn attribute(out: &mut String, name: &str, value: &str) {
 }
 pub fn url_attribute<M,R:Supports<M>>(out:&mut String, name:&str, _:M, value:RouteUrl<R>) {
     attribute(out,name,value.as_str());
+    if name=="href" && !value.2.is_empty() { attribute(out,"data-rwf-loading",value.2); }
 }
 pub fn swap_attribute<M,R:Swaps<M>>(out:&mut String, name:&str, method:M, value:RouteUrl<R>) {
     url_attribute(out,name,method,value);

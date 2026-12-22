@@ -319,6 +319,18 @@
             ]
           },
           {
+            "id": "route-loading",
+            "title": [
+              "Show a loading view",
+              "Afficher une vue de chargement"
+            ],
+            "file": "examples/journal/routes/article/loading.rt",
+            "detail": [
+              "The nearest <code>loading.rt</code> above the destination wins. After 150 ms, a boosted link uses a local template. A direct visit or reload can stream the same view after access checks. JavaScript displays the result. A late error keeps HTTP 200 and adds <code>noindex</code>. HTMX and JSON keep the actual status.",
+              "RWF choisit le fichier <code>loading.rt</code> le plus proche de la page demandée. Après 150 ms, un lien HTMX utilise un modèle déjà présent. En accès direct ou au rechargement, le serveur peut envoyer la même vue après les contrôles d’accès. JavaScript affiche le résultat. Une erreur tardive conserve le statut HTTP 200 et ajoute <code>noindex</code>. HTMX et JSON gardent le statut réel."
+            ]
+          },
+          {
             "id": "view-components",
             "title": [
               "Call a view component",

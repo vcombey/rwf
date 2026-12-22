@@ -4,15 +4,26 @@ use std::collections::BTreeMap;
 
 pub type Index = BTreeMap<String,Signature>;
 
-pub fn index(files: &crate::json::Object) -> Index {
+pub fn index(files: &crate::json::Object, incremental: bool) -> (Index,String) {
+    // Include every declaration before resolving names (even shadowed ones),
+    // argument order, visibility, and files without functions, e.g. layouts.
+    let mut shape = String::new();
     let mut defs = Index::new();
     for (path, file) in files {
         let module = path.trim_end_matches(".rt").replace("/", "::");
+        if incremental { shape.push_str(&format!("file{}",crate::quote(path))); }
         for sig in signatures(&tokens(file.text().unwrap())) {
+            if incremental {
+                shape.push_str(&format!("fn{}{}{}{}",crate::quote(&sig.name),sig.public,
+                                        sig.asynchronous,crate::quote(&sig.result)));
+                for (key,ty) in &sig.args {
+                    shape.push_str(&format!("arg{}{}",crate::quote(key),crate::quote(ty)));
+                }
+            }
             defs.insert(format!("{module}::{}",sig.name),sig);
         }
     }
-    defs
+    (defs,shape)
 }
 
 // Imports select the signature used for named arguments. The emitted call

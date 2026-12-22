@@ -1,0 +1,12 @@
+#![dialect(Rattle)]
+use crate::rwf::*;
+
+pub fn loading() -> Html {
+    html! {
+      <div role="status" class="journal-loading">
+        <div></div>
+        <div></div>
+        <div></div>
+      </div>
+    }
+}
