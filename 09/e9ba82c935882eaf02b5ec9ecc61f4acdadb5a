@@ -1,0 +1,37 @@
+examples/journal/routes/article/_slug/comments/get.rt
+  s_ac6b958551b8a8::t_13c30fa5f30aae 4,21-22
+examples/journal/routes/article/_slug/get.rt
+  s_ac6b958551b8a8::t_0cebd61b2cced8 175
+examples/journal/routes/get.rt
+  s_ac6b958551b8a8::t_fa5ee6d5b84a94 5,55
+examples/journal/routes/register/get.rt
+  s_ac6b958551b8a8::t_c29a4ef0482c1b 4,11-24
+examples/journal/routes/settings/get.rt
+  s_ac6b958551b8a8::t_6071767deb95ef 4,17-42
+site/guide.json
+  s_a1acdb896c7c11::t_1c934ff627f971 685,689-690
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "09e9ba82c935882eaf02b5ec9ecc61f4acdadb5a",
+  "prompts": {},
+  "sessions": {
+    "s_a1acdb896c7c11": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29d7d-af82-7081-acb6-8c40b221c439",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    },
+    "s_ac6b958551b8a8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29d7c-c7df-7d31-9785-bb5e09dd2acc",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    }
+  }
+}
