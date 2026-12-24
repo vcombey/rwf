@@ -703,6 +703,24 @@
           "Choose tables with <code>watch!</code>. The predicate receives one <code>&amp;[Change&lt;Row&gt;]</code> per table. For comments, <code>c.article_id.same(id)</code> checks whether the comment belongs to this article. Passing a user ID fails at compile time. Returning false skips rendering.",
           "Choisissez les tables avec <code>watch!</code>. Le prédicat reçoit un <code>&amp;[Change&lt;Row&gt;]</code> par table. Pour les commentaires, <code>c.article_id.same(id)</code> vérifie que le commentaire appartient à cet article. Passer un identifiant utilisateur provoque une erreur de compilation. Si le prédicat renvoie faux, RWF évite le rendu."
         ],
+        "steps": [
+          {
+            "id": "article-changes",
+            "title": [
+              "Skip unrelated article updates",
+              "Ignorer les changements qui concernent un autre article"
+            ],
+            "file": "examples/journal/routes/article/[slug]/get.rt",
+            "lines": [
+              52,
+              68
+            ],
+            "detail": [
+              "When you open an article, Journal gets the article and author IDs from the full query. When a batch of changes arrives, Journal reads just those IDs first. If someone comments on another article, the predicate skips the full article and comments queries.",
+              "À l’ouverture de la page, Journal récupère les identifiants de l’article et de son auteur dans la requête complète. À réception d’un lot de changements, Journal lit d’abord ces deux identifiants. Si quelqu’un commente un autre article, le prédicat évite les requêtes qui chargent l’article complet et ses commentaires."
+            ]
+          }
+        ],
         "tips": [
           [
             "Run <code>rwf install-refresh</code> after migrations to create <code>rwf_runtime.change_notifications</code> and attach triggers to application tables.",
@@ -830,7 +848,7 @@
         "file": "examples/journal/routes/article/[slug]/get.rt",
         "lines": [
           6,
-          40
+          43
         ],
         "detail": [
           "EXISTS answers whether the viewer follows this author or has saved the article. A separate count gives the total, independent of the viewer.",

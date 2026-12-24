@@ -46,12 +46,12 @@ def chapter($page):
 # Keep the highlighted projection in the landing demo identical to the checked action.
 def article_query:
   ($files[0]["examples/journal/routes/article/[slug]/get.rt"] |
-    (capture("(?<query>pub async fn action[\\s\\S]*?\"#\\)\\.await\\?;)").query // error("Missing article query"))) as $src |
+    (capture("(?<query>async fn load_article[\\s\\S]*?\"#\\)\\.await\\?;)").query // error("Missing article query"))) as $src |
     ($src | @html |
-      gsub("(?<word>\\b(?:pub async fn|await|let|sql!|as|SELECT|FROM|WHERE|AND|JOIN|ON|AS|EXISTS|LIMIT)\\b)";"<span class=\"code-key\">"+.word+"</span>") |
+      gsub("(?<word>\\b(?:async fn|await|let|sql!|as|SELECT|FROM|WHERE|AND|JOIN|ON|AS|EXISTS|LIMIT)\\b)";"<span class=\"code-key\">"+.word+"</span>") |
       sub("ArticleSlug";"<span class=\"contract-token contract-input\" data-type=\"request\" data-link=\"address\">ArticleSlug</span>") |
       sub("\\{slug\\}";"<span class=\"contract-token\" data-type=\"request\" data-link-source=\"address\">{slug}</span>") |
-      gsub("\\{ctx[.]user\\}";"<span class=\"code-param\">{ctx.user}</span>") |
+      gsub("\\{user\\}";"<span class=\"code-param\">{user}</span>") |
       gsub("&quot;(?<key>article\\.(?:slug|title|description|body|author\\.username|author\\.following))&quot;";"<span class=\"contract-token\" data-type=\"response\" data-link=\""+.key+"\">&quot;"+.key+"&quot;</span>")) +
     "\n    <span class=\"code-comment\">// …</span>\n}";
 def chapter_results:
