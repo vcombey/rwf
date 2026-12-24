@@ -718,3 +718,6 @@ pub fn scalar_text(value:&impl Encode) -> String {
     let wire=value.encode();
     if let Ok(crate::json::Value::Text(s))=crate::json::parse(&wire) {s} else {wire}
 }
+
+pub use crate::streaming::{StreamBody, StreamWriter, StreamError};
+pub use crate::rwf_client as client;

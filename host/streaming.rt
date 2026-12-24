@@ -1,0 +1,68 @@
+#![dialect(Rust)]
+use std::future::Future;
+use std::pin::Pin;
+use std::rc::Rc;
+use std::time::Duration;
+use crate::channel;
+
+pub struct StreamError;
+type Done = Result<(), StreamError>;
+type Producer = Box<dyn FnOnce(StreamWriter) -> Pin<Box<dyn Future<Output=Done>>>>;
+
+pub struct StreamBody(Producer);
+impl StreamBody {
+    pub fn new<F: Future<Output=Done> + 'static>(produce: impl FnOnce(StreamWriter) -> F + 'static) -> Self {
+        Self(Box::new(move |writer| Box::pin(produce(writer))))
+    }
+}
+
+pub fn reply(status:u32, mime:&str, body:StreamBody) {
+    channel::reply(status,"stream",String::new());
+    channel::current(|a| {
+        a.response.header("Content-Type",mime);
+        a.response.stream=Some(body);
+    });
+}
+
+async fn send(socket:&coil::TcpStream, bytes:&[u8]) -> Done {
+    match channel::handle().timeout(Duration::from_secs(30),socket.write_all(bytes)).await {
+        Some(Ok(())) => Ok(()),
+        _ => Err(StreamError),
+    }
+}
+
+// One outstanding write. The application cannot enqueue more data on a failed connection.
+pub struct StreamWriter {
+    socket: Rc<coil::TcpStream>,
+    failed: Rc<std::cell::Cell<bool>>,
+}
+impl StreamWriter {
+    pub async fn write(&mut self, bytes:&[u8]) -> Done {
+        if self.failed.get() { return Err(StreamError); }
+        for part in bytes.chunks(16384) {
+            self.failed.set(true);
+            let mut chunk=format!("{:x}\r\n",part.len()).into_bytes();
+            chunk.extend_from_slice(part);
+            chunk.extend_from_slice(b"\r\n");
+            send(&self.socket,&chunk).await?;
+            self.failed.set(false);
+        }
+        Ok(())
+    }
+    // write already drains each chunk to the socket, with no user-space queue.
+    pub async fn flush(&mut self) -> Done {
+        if self.failed.get() { Err(StreamError) } else { Ok(()) }
+    }
+}
+
+pub async fn deliver(socket:Rc<coil::TcpStream>, headers:&[u8], body:StreamBody) -> Done {
+    send(&socket,headers).await?;
+    let failed=Rc::new(std::cell::Cell::new(false));
+    let writer=StreamWriter{socket:socket.clone(),failed:failed.clone()};
+    let (result,_)=channel::scope(async move { (body.0)(writer).await }).await;
+    // Invalidate any retained writer before the final chunk.
+    let interrupted=failed.replace(true);
+    result?;
+    if interrupted { return Err(StreamError); }
+    send(&socket,b"0\r\n\r\n").await
+}

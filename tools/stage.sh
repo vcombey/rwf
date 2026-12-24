@@ -12,6 +12,7 @@ case $1 in
         app=$3
         contract=$4
         cp "$root"/{src,host}/*.rt "$root/host/modules.txt" "$out/"
+        cp "$root/http-client/lib.rt" "$out/http_client.rt"
         # Paths and source text are data, never interpolated into jq programs.
         (
             cd "$app"

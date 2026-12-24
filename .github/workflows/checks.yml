@@ -44,6 +44,8 @@ jobs:
           bash tests/views.sh --prepare "$tmp/views"
           bash tools/stage.sh app "$tmp/htmx" "$PWD/starter" "$PWD/starter"
           bash tests/htmx.sh --prepare "$tmp/htmx"
+          bash tools/stage.sh app "$tmp/streaming" "$PWD/starter" "$PWD/starter"
+          bash tests/streaming.sh --prepare "$tmp/streaming"
           docker run --rm --network none --platform linux/amd64 --entrypoint /bin/bash \
             --user "$(id -u):$(id -g)" -v "$PWD:/repo:ro" -v "$tmp:/work" -w /opt/rattle/rattle \
             ghcr.io/ngomes82/rattle-toolchain@sha256:501c5389f850cc1356c63205587d2d76e04bedc8c134a5a1dbdc0458b72d5972 \
@@ -51,6 +53,7 @@ jobs:
                  export RATTLE_ROOT=$PWD
                  bash /repo/tests/openapi.sh --run /work
                  bash /repo/tests/views.sh --run /work/views /work/gen/generator
+                 bash /repo/tests/streaming.sh --run /work/streaming /work/gen/generator
                  bash /repo/tests/htmx.sh --run /work/htmx /work/gen/generator'
   journal-policies:
     runs-on: ubuntu-24.04
@@ -65,6 +68,8 @@ jobs:
           db=$(docker run --rm -d -e POSTGRES_HOST_AUTH_METHOD=trust postgres:17-alpine -c listen_addresses=127.0.0.1)
           trap 'docker stop "$db" >/dev/null; rm -r "$tmp"' EXIT
           bash tests/pagination.sh --prepare "$tmp"
+          bash tools/stage.sh app "$tmp/streaming" "$PWD/starter" "$PWD/starter"
+          bash tests/streaming.sh --prepare "$tmp/streaming"
           chmod 755 "$tmp"
           until docker exec "$db" pg_isready -h 127.0.0.1 -U postgres; do sleep 1; done
           docker exec -i "$db" psql -X -v ON_ERROR_STOP=1 -U postgres <examples/journal/Migrations/000_journal_schema.sql
@@ -81,4 +86,5 @@ jobs:
                  export RATTLE_ROOT=$PWD
                  su -p -s /bin/bash "$owner" -c "set -e
                    bash /repo/tests/policies.sh --jobs=3
+                   bash /repo/tests/streaming.sh --verify /inputs
                    bash /repo/tests/pagination.sh /inputs --jobs=3"'

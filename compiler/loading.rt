@@ -30,7 +30,7 @@ pub fn emit(c: &Contract, routes: &[Route], src: &Value, files: &Strings, out: &
         views.push_str(&format!("{module:?}=>crate::{module}::loading({arg}),"));
     }
     for r in routes {
-        if r.method!="GET" { continue; }
+        if !r.stream_media.is_empty() || r.method!="GET" { continue; }
         let Some(path) = nearest(&r.file,files) else { continue; };
         let res = r.op.at("responses");
         if !res.has("200") || !c.resolve(res.at("200")).at("content").has("text/html") { continue; }

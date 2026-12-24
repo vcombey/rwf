@@ -17,13 +17,13 @@ pub fn marker(c:&Contract, routes:&[&Route], kinds:&mut Strings) -> String {
             if !status.starts_with('2') || status == "204" { continue; }
             let response = c.resolve(raw);
             let content = response.at("content");
-            if content.has("text/html") { html = true; }
+            if r.stream_media.is_empty() && content.has("text/html") { html = true; }
             else { other = true; }
         }
         // RedirectOrJson selects the redirect in a browser. A 204 alone
         // supplies no markup and is compatible with hx-swap="none".
         let redirect = responses.has("303");
-        let swap = redirect || (html && !other);
+        let swap = r.stream_media.is_empty() && (redirect || (html && !other));
         name.push_str(method);
         let m = format!("crate::rwf::method::{method}");
         traits.push_str(&format!("impl crate::rwf::Supports<{m}> for KIND {{}}\n"));

@@ -129,3 +129,12 @@ Give the user the project path, what worked, the checks actually run and
 any failures. Share a preview URL only if reachable from their browser.
 Otherwise give exact commands to restart locally. Clean up disposable test
 resources when done, preserving the user's project.
+
+## Streaming bytes
+
+For a direct HTTP/1.1 response, mark the OpenAPI success response with
+`x-rwf-stream: true`, choose a single media type and omit the body schema.
+Return the generated variant with a `StreamBody`. Keep SSE encoding in the
+application. Use a separate route for Auto Refresh, HTMX and MCP.
+The built-in `client::connect` adapter uses plaintext IPv4 TCP. Use an
+authenticated TLS transport for HTTPS. See [streaming](../docs/streaming.md).

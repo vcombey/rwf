@@ -1,0 +1,169 @@
+#![dialect(Rust)]
+// One HTTP/1.x exchange over a caller-owned choice of transport. No RWF runtime.
+pub enum Error { Transport, Invalid, Truncated, Limit }
+type Result<T> = std::result::Result<T, Error>;
+
+pub trait Transport {
+    async fn read(&mut self, buf: &mut [u8]) -> Result<usize>;
+    async fn write_all(&mut self, bytes: &[u8]) -> Result<()>;
+}
+
+const MAX_HEAD: usize = 32768;
+fn token(s:&str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
+}
+fn value(s:&str) -> bool { s.bytes().all(|b| b==9 || (b>=32 && b!=127)) }
+
+struct Input<T> {
+    io: T,
+    buf: Vec<u8>,
+    start: usize,
+    end: usize,
+}
+
+impl<T: Transport> Input<T> {
+    async fn fill(&mut self) -> Result<bool> {
+        if self.start==self.end {
+            self.start=0;
+            self.end=self.io.read(&mut self.buf).await?;
+            if self.end>self.buf.len() { return Err(Error::Transport); }
+        }
+        Ok(self.start<self.end)
+    }
+
+    async fn line(&mut self, budget:&mut usize) -> Result<String> {
+        let mut bytes=Vec::new();
+        loop {
+            if *budget==0 { return Err(Error::Limit); }
+            if !self.fill().await? { return Err(Error::Truncated); }
+            let byte=self.buf[self.start];
+            self.start+=1;
+            *budget-=1;
+            if byte==10 {
+                if bytes.pop()!=Some(13) { return Err(Error::Invalid); }
+                return String::from_utf8(bytes).map_err(|_|Error::Invalid);
+            }
+            bytes.push(byte);
+        }
+    }
+
+    async fn fields(&mut self, budget:&mut usize) -> Result<Vec<(String,String)>> {
+        let mut fields=Vec::new();
+        loop {
+            let line=self.line(budget).await?;
+            if line.is_empty() { return Ok(fields); }
+            let (k,v)=line.split_once(':').ok_or(Error::Invalid)?;
+            if !token(k) || !value(v) { return Err(Error::Invalid); }
+            fields.push((k.to_ascii_lowercase(),v.trim().to_string()));
+        }
+    }
+}
+
+enum Framing { Close, Fixed(u64), Chunk(u64), Size, End, Failed }
+
+pub struct Response<T> {
+    pub status: u32,
+    pub headers: Vec<(String,String)>,
+    input: Input<T>,
+    framing: Framing,
+}
+
+impl<T: Transport> Response<T> {
+    // Zero means end of body. A failed or cancelled read cannot be resumed.
+    pub async fn read(&mut self, out:&mut [u8]) -> Result<usize> {
+        if out.is_empty() { return Err(Error::Invalid); }
+        loop {
+            let state=std::mem::replace(&mut self.framing,Framing::Failed);
+            match state {
+                Framing::Failed => return Err(Error::Invalid),
+                Framing::Fixed(0) | Framing::End => {
+                    self.framing=Framing::End;
+                    return Ok(0);
+                }
+                Framing::Chunk(0) => {
+                    let mut budget=2;
+                    if !self.input.line(&mut budget).await?.is_empty() { return Err(Error::Invalid); }
+                    self.framing=Framing::Size;
+                }
+                Framing::Size => {
+                    let mut budget=MAX_HEAD;
+                    let line=self.input.line(&mut budget).await?;
+                    let size=line.split(';').next().unwrap_or("");
+                    if !value(&line) || size.is_empty() || !size.bytes().all(|b|b.is_ascii_hexdigit()) {
+                        return Err(Error::Invalid);
+                    }
+                    let n=u64::from_str_radix(size,16).map_err(|_|Error::Invalid)?;
+                    self.framing=if n==0 {
+                        self.input.fields(&mut budget).await?;
+                        Framing::End
+                    } else { Framing::Chunk(n) };
+                }
+                other => {
+                    if !self.input.fill().await? {
+                        if !matches!(other,Framing::Close) { return Err(Error::Truncated); }
+                        self.framing=Framing::End;
+                        return Ok(0);
+                    }
+                    let input=&mut self.input;
+                    let mut count=out.len().min(input.end-input.start);
+                    self.framing=match other {
+                        Framing::Fixed(n) => { count=count.min(n as usize); Framing::Fixed(n-count as u64) }
+                        Framing::Chunk(n) => { count=count.min(n as usize); Framing::Chunk(n-count as u64) }
+                        _ => Framing::Close,
+                    };
+                    out[..count].copy_from_slice(&input.buf[input.start..input.start+count]);
+                    input.start+=count;
+                    return Ok(count);
+                }
+            }
+        }
+    }
+}
+
+// Send an origin-form request. Dropping the result drops the transport.
+pub async fn request<T:Transport>(mut io:T, method:&str, host:&str, path:&str,
+    headers:&[(&str,&str)], body:&[u8]) -> Result<Response<T>> {
+    if !token(method) || method=="CONNECT" || host.is_empty()
+        || !host.bytes().all(|b|b.is_ascii_alphanumeric() || b".-:[]".contains(&b))
+        || !path.starts_with('/') || !path.bytes().all(|b|b.is_ascii_graphic() && b!=b'#') {
+        return Err(Error::Invalid);
+    }
+    let mut head=format!("{method} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\nContent-Length: {}\r\n",body.len());
+    for (key,v) in headers {
+        if !token(key) || !value(v) || matches!(key.to_ascii_lowercase().as_str(),
+            "host"|"content-length"|"transfer-encoding"|"connection"|"upgrade"|"expect") {
+            return Err(Error::Invalid);
+        }
+        head.push_str(&format!("{key}: {v}\r\n"));
+    }
+    head.push_str("\r\n");
+    if head.len()>MAX_HEAD { return Err(Error::Limit); }
+    io.write_all(head.as_bytes()).await?;
+    if !body.is_empty() { io.write_all(body).await?; }
+    let mut input=Input{io,buf:vec![0u8;8192],start:0,end:0};
+    let mut budget=MAX_HEAD;
+    loop {
+        let line=input.line(&mut budget).await?;
+        let mut parts=line.split(' ');
+        if !matches!(parts.next(),Some("HTTP/1.0"|"HTTP/1.1")) || !value(&line) { return Err(Error::Invalid); }
+        let code=parts.next().ok_or(Error::Invalid)?;
+        if code.len()!=3 || !code.bytes().all(|b|b.is_ascii_digit()) { return Err(Error::Invalid); }
+        let status=code.parse::<u32>().map_err(|_|Error::Invalid)?;
+        if !(100..600).contains(&status) || status==101 { return Err(Error::Invalid); }
+        let fields=input.fields(&mut budget).await?;
+        if status<200 { continue; }
+        let mut framing=Framing::Close;
+        for (k,v) in &fields {
+            if k=="transfer-encoding" || k=="content-length" {
+                if !matches!(framing,Framing::Close) { return Err(Error::Invalid); }
+                framing=if k=="transfer-encoding" && v.eq_ignore_ascii_case("chunked") {
+                    Framing::Size
+                } else if k=="content-length" && v.bytes().all(|b|b.is_ascii_digit()) {
+                    Framing::Fixed(v.parse::<u64>().map_err(|_|Error::Invalid)?)
+                } else { return Err(Error::Invalid); };
+            }
+        }
+        if method=="HEAD" || matches!(status,204|304) { framing=Framing::End; }
+        return Ok(Response{status,headers:fields,input,framing});
+    }
+}

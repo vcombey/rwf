@@ -7,6 +7,7 @@ pub struct Route {
     pub access: &'static str,
     pub credentials: &'static [(&'static str,&'static str)],
     pub session: bool,
+    pub stream_media: &'static str,
     pub html: bool,
     pub api: bool,
     pub negotiate: bool,
@@ -38,6 +39,7 @@ pub struct Response {
     pub cookies: Vec<String>,
     pub body: String,
     pub bytes: Option<Vec<u8>>,
+    pub stream: Option<crate::streaming::StreamBody>,
     pub watches: Vec<String>,
     pub unchanged: bool,
 }
@@ -51,6 +53,7 @@ impl Response {
             cookies: Vec::new(),
             body: String::new(),
             bytes: None,
+            stream: None,
             watches: Vec::new(),
             unchanged: false,
         }
@@ -422,6 +425,11 @@ async fn dispatch_inner(method:&str,url:&str,h:&Map,bytes:&[u8],fields:&Map,expe
         .find(|r| r.method == method && matches(path, r.path));
     let mut result = if let Some(r) = matched {
         if let Some(response)=challenge(r,h) {return response;}
+        if !r.stream_media.is_empty() && (delivery.is_none() || score(accept,&r.stream_media.to_ascii_lowercase()).0==0) {
+            let mut reject=Response::new(406);
+            reject.header("Vary","Accept, HX-Request, HX-History-Restore-Request");
+            return reject;
+        }
         if !expected.is_empty() && (expected != r.name || !r.api) {
             return Response::new(400);
         }
@@ -468,6 +476,10 @@ async fn dispatch_inner(method:&str,url:&str,h:&Map,bytes:&[u8],fields:&Map,expe
                     refresh,
                 ).await
             };
+        if res.stream.is_some() {
+            if !res.watches.is_empty() { return Response::new(500); }
+            vary.push("Accept, HX-Request, HX-History-Restore-Request");
+        }
         if !vary.is_empty() && !res.headers.contains_key("Vary") {
             res.header("Vary", &vary.join(", "));
         }
@@ -519,7 +531,7 @@ async fn dispatch_inner(method:&str,url:&str,h:&Map,bytes:&[u8],fields:&Map,expe
         };
         result.header("Vary", &format!("Accept-Language, Accept, {HX}"));
     }
-    if get(&result.headers, "Content-Type") == "text/html" {
+    if result.stream.is_none() && get(&result.headers, "Content-Type") == "text/html" {
         crate::loading::templates(&mut result.body,&locale);
         let vary = get(&result.headers, "Vary");
         if !vary.contains("Accept-Language") {
@@ -598,7 +610,7 @@ async fn run(
     a.refresh = refresh;
     let needs_session = anonymous && r.session && !mutation && r.access != "visitor";
     let mut set_cookie = String::new();
-    let a = if let Some(stream) = delivery.filter(|_| !api && r.html && generated::can_stream(r.name)) {
+    let a = if let Some(stream) = delivery.filter(|_| r.method=="GET" && !api && r.html && generated::can_stream(r.name)) {
         // Acquire the session before streaming headers.
         if needs_session {
             (csrf, set_cookie) = rotate("", false);

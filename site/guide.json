@@ -681,6 +681,36 @@
     ],
     "pages": [
       {
+        "slug": "http-streaming",
+        "title": [
+          "Streaming HTTP responses",
+          "Réponses HTTP progressives"
+        ],
+        "intro": [
+          "Send the first bytes while the route is still producing the rest of the response.",
+          "Envoyez les premiers octets pendant que la route produit la suite de la réponse."
+        ],
+        "section": [
+          "Write an event from a route",
+          "Écrire un événement depuis une route"
+        ],
+        "file": "tests/streaming.rt",
+        "detail": [
+          "For the <code>events</code> operation, declare <code>x-rwf-stream: true</code> on response 200, a required string header <code>Cache-Control</code> and <code>content: {text/event-stream: {}}</code>. The application formats the event. Each write waits for the socket and propagates errors with <code>?</code>.",
+          "Pour l’opération <code>events</code>, déclarez sur la réponse 200 <code>x-rwf-stream: true</code>, un en-tête texte obligatoire <code>Cache-Control</code> et <code>content: {text/event-stream: {}}</code>. L’application formate l’événement. Chaque écriture attend la disponibilité de la connexion et propage les erreurs avec <code>?</code>."
+        ],
+        "tips": [
+          [
+            "Use a direct HTTP/1.1 request. Auto Refresh, HTMX and MCP require complete responses.",
+            "Utilisez une requête HTTP/1.1 directe. Auto Refresh, HTMX et MCP attendent des réponses complètes."
+          ],
+          [
+            "To read a response, call <code>client::request</code> with a transport, then await <code>response.read(&amp;mut bytes)</code> until it returns zero. The supplied TCP adapter is plaintext. HTTPS requires a transport that verifies the server.",
+            "Pour lire une réponse, passez un transport à <code>client::request</code>, puis attendez <code>response.read(&amp;mut bytes)</code> jusqu’à obtenir zéro. L’adaptateur TCP fourni communique en clair. HTTPS nécessite un transport qui vérifie le serveur."
+          ]
+        ]
+      },
+      {
         "slug": "auto-refresh",
         "title": [
           "Auto Refresh",
