@@ -1,0 +1,25 @@
+examples/journal/routes/article/[slug]/get.rt
+  s_096cbfb6ed14ef::t_4703ead5e03632 15,27,33,35,42-45,47,51-62,64-68
+site/guide.json
+  s_096cbfb6ed14ef::t_89e2ecf6e3d71c 706-723,851
+site/pages.jq
+  s_096cbfb6ed14ef::t_c0522696d541b9 49,51,54
+src/rwf.rt
+  s_096cbfb6ed14ef::t_ccd73fc62cf583 326-329
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "23e0034fd9fdf57bce0b1aa87b959cdc70be1995",
+  "prompts": {},
+  "sessions": {
+    "s_096cbfb6ed14ef": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a421-68fd-7271-91cf-e56abf57f36f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    }
+  }
+}
