@@ -1,0 +1,12 @@
+#![dialect(Rattle)]
+use crate::rwf::*;
+use crate::generated::*;
+
+pub async fn action(_config: Config) -> Action<EventsResponse> {
+    let body = StreamBody::new(|mut writer| async move {
+        writer.write(b"data: hello\n\n").await?;
+        writer.flush().await
+    });
+    let headers = EventsResponseStatus200Headers { cache_control: String::from("no-cache") };
+    Ok(EventsResponse::Status200(headers, body))
+}

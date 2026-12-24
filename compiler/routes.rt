@@ -25,6 +25,7 @@ pub struct Route {
     pub optional_json: bool,
     pub manual: bool,
     pub session: bool,
+    pub stream_media: String,
 }
 
 fn security(c: &Contract, op: &Value, credentials:&mut Vec<(String,String)>) -> String {
@@ -142,6 +143,33 @@ pub fn discover(c: &Contract, sources: &Value, sync:bool) -> Vec<Route> {
                 .at(&file)
                 .text()
                 .unwrap_or_else(|_| if sync { "pub async fn action() {}" } else { panic!("missing {file}") });
+            let responses=op.at("responses");
+            let mut stream_media=String::new();
+            for (status,raw) in responses.entries() {
+                let response=c.resolve(raw);
+                if !response.has("x-rwf-stream") { continue; }
+                assert!(matches!(response.at("x-rwf-stream"),Value::Bool(_)),"{wire}: x-rwf-stream must be boolean");
+                if !response.yes("x-rwf-stream") { continue; }
+                let media=response.at("content").entries();
+                let n=status.parse::<u32>().unwrap_or(0);
+                assert!((200..300).contains(&n) && !matches!(n,204|205) && media.len()==1,
+                    "{wire}: streaming requires one media type and a concrete success status with a body");
+                let (mime,part)=media[0];
+                let token=|s:&str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"!#$&^_.+-".contains(&b));
+                assert!(mime.split_once('/').is_some_and(|(a,b)|token(a) && token(b)) && !part.has("schema") && !part.has("itemSchema"),
+                    "{wire}: use a concrete media type with no schema for a raw byte stream");
+                assert!(stream_media.is_empty() || stream_media==*mime,"{wire}: choose one streaming media type");
+                stream_media=mime.clone();
+            }
+            if !stream_media.is_empty() {
+                assert!(method!="head" && responses.entries().iter().all(|(code,v)|
+                    !code.starts_with('2') || c.resolve(v).yes("x-rwf-stream")),
+                    "{wire}: a streaming operation cannot also serve a buffered success or HEAD");
+                let tokens=source::tokens(src);
+                assert!(!tokens.windows(2).any(|pair| (pair[0].text=="watch" && pair[1].text=="!")
+                    || (pair[0].text=="auto_refresh" && pair[1].text=="(")),
+                    "{wire}: Auto Refresh needs a complete response");
+            }
             let functions = source::functions(src);
             let args = functions.get("action").unwrap_or_else(|| panic!("{file}: missing pub async fn action"));
             let mut views = Vec::new();
@@ -228,6 +256,7 @@ pub fn discover(c: &Contract, sources: &Value, sync:bool) -> Vec<Route> {
                     .iter()
                     .any(|m| m == "application/x-www-form-urlencoded");
             routes.push(Route {
+                stream_media,
                 file,
                 name,
                 method: method.to_ascii_uppercase(),
@@ -447,6 +476,7 @@ fn response(c: &Contract, r: &Route, preview: bool, out: &mut String) -> (bool, 
         let dynamic = status == "default" || status.ends_with("XX");
         let n = if dynamic { 0 } else { status.parse::<u32>().unwrap_or_else(|_|panic!("{label}: invalid response status")) };
         assert!(dynamic || (100..600).contains(&n), "{label}: invalid response status");
+        if c.resolve(raw).yes("x-rwf-stream") && preview { panic!("{label}: streaming cannot be a preview"); }
         if (n == 200 && preview) || (n == 303 && split) {
             continue;
         }
@@ -506,6 +536,14 @@ fn response(c: &Contract, r: &Route, preview: bool, out: &mut String) -> (bool, 
             let t = format!("{name}{variant}Headers");
             out.push_str(&format!("pub struct {t}{{{header_fields}}}\n"));
             args.push("headers"); types.push(t);
+        }
+        if response.yes("x-rwf-stream") {
+            let mime=&r.stream_media;
+            types.push("StreamBody".to_string());
+            args.push("v");
+            variants.push_str(&format!("{variant}({}),",types.join(",")));
+            arms.push_str(&format!("Self::{variant}({})=>{{{before}crate::streaming::reply({n},{mime:?},v)}},",args.join(",")));
+            continue;
         }
         for (mime,part) in content.entries() {
             if matches!(mime.as_str(),"application/json"|"text/plain"|"text/html") {continue;}
@@ -823,6 +861,8 @@ pub fn emit(
             if optional_json { reads.push_str("Some(payload)};"); }
             params.push_str(",payload");
         }
+        let stream_media=&r.stream_media;
+        let streaming=!stream_media.is_empty();
         let (generic, html, api, _) = response(c, r, preview, out);
         let missing = if res.has("404") { 404 } else { 500 };
         let ctx = match access.as_str() {
@@ -846,10 +886,10 @@ pub fn emit(
         let page = layout(&r.file, files, "page");
         arms.push_str(&format!("{wire:?}=>{{let policy=crate::errors::Validation{{api:json,status:{status},array:{array}}};let Some(request)=crate::transport::Request::read({path:?},&input) else {{return;}};{reads} let layout=|page:Html|if fragment{{page}}else{{{page}}};let ctx={ctx};{dispatch}}},\n"));
         let media = &r.media;
-        let negotiate = res.has("406") || generic;
+        let negotiate = !streaming && (res.has("406") || generic);
         let chain = layouts(&r.file, files);
-        registry.push_str(&format!("Route{{layouts:&{chain:?},name:{wire:?},path:{path:?},method:{method:?},access:{access:?},credentials:&{credentials:?},session:{session},html:{html},api:{api},negotiate:{negotiate},media:&{media:?},optional_json:{optional_json},pages:&{pages:?},preview:{preview},preview_json:{live_json},preview_html:{live_html},schema:{:?}}},\n",body.encode()));
-        if api && credentials.is_empty() && !r.params.iter().any(|p|p.kind=="header" || p.deep) && files.contains_key("mcp.rt") {
+        registry.push_str(&format!("Route{{layouts:&{chain:?},name:{wire:?},path:{path:?},method:{method:?},access:{access:?},credentials:&{credentials:?},session:{session},stream_media:{stream_media:?},html:{html},api:{api},negotiate:{negotiate},media:&{media:?},optional_json:{optional_json},pages:&{pages:?},preview:{preview},preview_json:{live_json},preview_html:{live_html},schema:{:?}}},\n",body.encode()));
+        if !streaming && api && credentials.is_empty() && !r.params.iter().any(|p|p.kind=="header" || p.deep) && files.contains_key("mcp.rt") {
             let v = title(name);
             tools.push_str(&format!("{v},"));
             let mime = media.first().map(|x| x.as_str()).unwrap_or("");

@@ -13,6 +13,7 @@ fn permit() -> Option<Permit> {
     else { ACTIVE.fetch_sub(1,Ordering::Relaxed); None }
 }
 pub struct Request {
+    http11: bool,
     pub method: String,
     pub url: String,
     pub h: Map,
@@ -71,7 +72,7 @@ fn parse_head(reader: &mut impl Read) -> Result<(Request,usize), u32> {
     if len > 1048576 {
         return Err(413);
     }
-    Ok((Request { method: start[0].to_string(), url: start[1].to_string(), h, body: Vec::new() },len))
+    Ok((Request { http11:start[2]=="HTTP/1.1", method: start[0].to_string(), url: start[1].to_string(), h, body: Vec::new() },len))
 }
 pub fn read(reader: &mut impl Read) -> Result<Request,u32> {
     let (mut req,len) = parse_head(reader)?;
@@ -105,7 +106,7 @@ async fn incoming(stream: &coil::TcpStream) -> Result<Request,u32> {
 }
 pub fn write(out: &mut impl Write, mut r: Response, head: bool, bytes: Option<Vec<u8>>) {
     let data = bytes.or_else(||r.bytes.take()).unwrap_or_else(|| std::mem::take(&mut r.body).into_bytes());
-    if !matches!(r.status, 204 | 304) {
+    if !matches!(r.status, 204 | 304) && !r.headers.contains_key("Transfer-Encoding") {
         r.header("Content-Length", &data.len().to_string());
     }
     r.header("Connection", "close");
@@ -148,7 +149,7 @@ pub fn write(out: &mut impl Write, mut r: Response, head: bool, bytes: Option<Ve
     }
     let _ = out.flush();
 }
-pub async fn respond(req: Request, out: &mut impl Write, socket: Option<&coil::TcpStream>) {
+pub async fn respond(req: Request, out: &mut impl Write, socket: Option<std::rc::Rc<coil::TcpStream>>) {
     let start=std::time::Instant::now();
     let head = req.method == "HEAD";
     let path = req.url.split('?').next().unwrap();
@@ -196,12 +197,25 @@ pub async fn respond(req: Request, out: &mut impl Write, socket: Option<&coil::T
             return;
         }
     }
-    let mut delivery = socket.filter(|_| req.method=="GET" && !req.h.contains_key("hx-request")
+    let mut delivery = socket.as_deref().filter(|_| req.http11 && !req.h.contains_key("hx-request")
         && !req.h.contains_key("hx-history-restore-request") && !req.h.contains_key("rwf-validate"))
         .map(|socket| crate::loading::Stream { socket,start,id:String::new(),cookie:String::new() });
     let mut r = dispatch_bytes(&req.method, &req.url, &req.h, &req.body, &Map::new(), "", delivery.as_mut()).await;
     if let Some(stream) = &delivery {
         if !stream.cookie.is_empty() { r.header("Set-Cookie",&stream.cookie); }
+    }
+    if let Some(body)=r.stream.take() {
+        r.elapsed_ms=start.elapsed().as_millis();
+        r.header("Transfer-Encoding","chunked");
+        let mut headers=Vec::new();
+        write(&mut headers,r,true,None);
+        if head { let _=out.write_all(&headers); }
+        else if let Some(socket)=socket {
+            if crate::streaming::deliver(socket,&headers,body).await.is_err() {
+                eprintln!("stream interrupted");
+            }
+        }
+        return;
     }
     if !head && req.method == "GET" {
         crate::live::capture(&req, &mut r);
@@ -229,7 +243,12 @@ async fn client(stream: coil::TcpStream, slot: Option<Permit>) {
             drop(slot);
             return crate::live::socket(req,stream).await;
         }
-        Some(Ok(req)) => respond(req,&mut out,Some(&stream)).await,
+        Some(Ok(req)) => {
+            let socket=std::rc::Rc::new(stream);
+            respond(req,&mut out,Some(socket.clone())).await;
+            if !out.is_empty() { let _=h.timeout(Duration::from_secs(30),socket.write_all(&out)).await; }
+            return;
+        }
         Some(Err(n)) => write(&mut out,Response::new(n),false,None),
     }
     let _ = h.timeout(Duration::from_secs(30),stream.write_all(&out)).await;

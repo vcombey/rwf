@@ -1,0 +1,51 @@
+#![dialect(Rust)]
+mod http_client;
+use http_client::{request, Error, Transport};
+
+struct Input {
+    data: Vec<u8>,
+    sent: bool,
+}
+impl Transport for Input {
+    async fn write_all(&mut self, data:&[u8]) -> Result<(),Error> {
+        assert!(data.starts_with(b"GET / HTTP/1.1\r\nHost: local\r\n"));
+        self.sent=true;
+        Ok(())
+    }
+    async fn read(&mut self, data:&mut [u8]) -> Result<usize,Error> {
+        assert!(self.sent);
+        // Deliver one byte per read, even across CRLF and chunk boundaries.
+        if self.data.is_empty() { return Ok(0); }
+        data[0]=self.data.remove(0);
+        Ok(1)
+    }
+}
+fn source(bytes:&[u8]) -> Input { Input{data:bytes.to_vec(),sent:false} }
+async fn read(bytes:&[u8]) -> Result<Vec<u8>,Error> {
+    let mut res=request(source(bytes),"GET","local","/",&[],&[]).await?;
+    let mut out=Vec::new();
+    let mut buf=[0u8;16];
+    loop {
+        let n=res.read(&mut buf).await?;
+        if n==0 { return Ok(out); }
+        out.extend_from_slice(&buf[..n]);
+    }
+}
+async fn test() {
+    let mut res=request(source(b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\na"),"GET","local","/",&[],&[]).await.ok().unwrap();
+    let mut buf=[0u8;8];
+    assert!(res.status==200 && res.headers.len()==1);
+    assert!(matches!(res.read(&mut buf).await,Ok(1)) && buf[0]==97);
+    assert!(matches!(res.read(&mut buf).await,Err(Error::Truncated)));
+    assert!(matches!(res.read(&mut buf).await,Err(Error::Invalid)));
+    assert!(read(b"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nTransfer-Encoding: Chunked\r\n\r\n2;x=1\r\nab\r\n1\r\nc\r\n0\r\nX-End: yes\r\n\r\n").await.ok().unwrap()==b"abc".to_vec());
+    assert!(read(b"HTTP/1.0 200 OK\r\n\r\nhello").await.ok().unwrap()==b"hello".to_vec());
+    assert!(read(b"HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\nxx").await.ok().unwrap()==b"x".to_vec());
+    assert!(matches!(read(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nx").await,Err(Error::Truncated)));
+    assert!(matches!(read(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nTransfer-Encoding: chunked\r\n\r\n").await,Err(Error::Invalid)));
+    assert!(matches!(request(source(b""),"GET","local","/",&[("X","\r\n")],&[]).await,Err(Error::Invalid)));
+}
+fn main() {
+    coil::Runtime::new().unwrap().block_on(test());
+    println!("PASS progressive HTTP client");
+}

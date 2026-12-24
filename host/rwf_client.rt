@@ -1,0 +1,15 @@
+#![dialect(Rust)]
+pub use crate::http_client::{Error, Transport, Response, request};
+
+impl Transport for coil::TcpStream {
+    async fn read(&mut self, buf:&mut [u8]) -> Result<usize,Error> {
+        coil::TcpStream::read(self,buf).await.map_err(|_|Error::Transport)
+    }
+    async fn write_all(&mut self, bytes:&[u8]) -> Result<(),Error> {
+        coil::TcpStream::write_all(self,bytes).await.map_err(|_|Error::Transport)
+    }
+}
+
+pub async fn connect(address:[u8;4], port:u16) -> Result<coil::TcpStream,Error> {
+    crate::channel::handle().connect(address,port).await.map_err(|_|Error::Transport)
+}

@@ -1,0 +1,19 @@
+#![dialect(Rattle)]
+use crate::rwf::*;
+use crate::generated::*;
+
+pub async fn action(_config: Config) -> Action<RelayResponse> {
+    let body = StreamBody::new(|mut writer| async move {
+        let socket = client::connect([127, 0, 0, 1], 19114).await.map_err(|_| StreamError)?;
+        let mut response = client::request(socket, "GET", "localhost:19114", "/", &[], &[])
+            .await.map_err(|_| StreamError)?;
+        let mut bytes = [0u8; 128];
+        loop {
+            let count = response.read(&mut bytes).await.map_err(|_| StreamError)?;
+            if count == 0 { return Ok(()); }
+            let part = bytes.get(..count).ok_or(StreamError)?;
+            writer.write(part).await?;
+        }
+    });
+    Ok(RelayResponse::Status200(body))
+}
