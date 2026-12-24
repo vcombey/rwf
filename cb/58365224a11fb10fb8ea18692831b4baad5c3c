@@ -1,0 +1,65 @@
+.github/workflows/checks.yml
+  s_0e413b458a8aaa::t_f391e476ca370a 47-48,56,71-72,89
+GLOSSARY.md
+  s_0e413b458a8aaa::t_85e9dfcb3629a5 69-72
+README.md
+  s_0e413b458a8aaa::t_a684a1f9ec3d64 28
+compiler/links.rt
+  s_0e413b458a8aaa::t_acd47b2ce025a2 20,26
+compiler/loading.rt
+  s_0e413b458a8aaa::t_b5162f132e1258 33
+compiler/routes.rt
+  s_0e413b458a8aaa::t_b841de4c89d296 28,146-172,259,479,540-547,864-865,889,891-892
+docs/adr/0008-http-streaming-boundary.md
+  s_0e413b458a8aaa::t_138841765ceb86 1-3
+docs/streaming.md
+  s_0e413b458a8aaa::t_bef160ce3202f6 1-64
+host/host.rt
+  s_0e413b458a8aaa::t_4b7daa19de0932 10,42,56,428-432,479-482,534,613
+host/http.rt
+  s_0e413b458a8aaa::t_ac16898469c8f6 16,75,109,152,200,207-219,246-251
+host/modules.txt
+  s_0e413b458a8aaa::t_c6f9b3879a0bcd 22-24
+host/rwf_client.rt
+  s_0e413b458a8aaa::t_c8d9702faa2d41 1-15
+host/streaming.rt
+  s_0e413b458a8aaa::t_fcec7ff6f58933 1-68
+http-client/lib.rt
+  s_0e413b458a8aaa::t_b8d09ea8cf32d9 1-169
+site/agent.md
+  s_0e413b458a8aaa::t_5d200fe5a74113 132-140
+site/guide.json
+  s_0e413b458a8aaa::t_e8c59c08490ab5 683-712
+src/rwf.rt
+  s_0e413b458a8aaa::t_a5f4d3f815b19d 721-723
+tests/http_client.rt
+  s_0e413b458a8aaa::t_a9b2bcc3980ddc 1-51
+tests/native_live.rt
+  s_0e413b458a8aaa::t_eb9c058b4bddce 36-37
+tests/relay.rt
+  s_0e413b458a8aaa::t_0fcdf92f9c5168 1-19
+tests/streaming.py
+  s_0e413b458a8aaa::t_083d1c2cb8e0e7 1-87
+tests/streaming.rt
+  s_0e413b458a8aaa::t_e0d3f2aa3e4ca3 1-12
+tests/streaming.sh
+  s_0e413b458a8aaa::t_47f44dbe850a89 1-52
+tools/stage.sh
+  s_0e413b458a8aaa::t_f9a1f9b9cd3695 15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "cb58365224a11fb10fb8ea18692831b4baad5c3c",
+  "prompts": {},
+  "sessions": {
+    "s_0e413b458a8aaa": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a75c-9497-7a21-af9f-664a3c923528",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "vcombey <23608875+vcombey@users.noreply.github.com>"
+    }
+  }
+}
