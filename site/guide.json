@@ -63,7 +63,7 @@
           "Load the demo data",
           "Charger les données de démonstration"
         ],
-        "sample": "cd examples/journal\nexport PGHOST=127.0.0.1 PGUSER=journal PGDATABASE=journal\nrwf db check\npsql -X -v ON_ERROR_STOP=1 -1 \\\n  -f Migrations/000_journal_schema.sql \\\n  -f Migrations/001_identities.sql \\\n  -f Fixtures.sql\nrwf install-refresh\nrwf dev --port 8000",
+        "sample": "cd examples/journal\nexport PGHOST=127.0.0.1 PGUSER=journal PGDATABASE=journal\nrwf db check\npsql -X -v ON_ERROR_STOP=1 -1 \\\n  -f Migrations/000_journal_schema.sql \\\n  -f Fixtures.sql\nrwf install-refresh\nrwf dev --port 8000",
         "detail": [
           "Start at the repository root after installation with a fresh database. Open <code>http://127.0.0.1:8000</code>. Sign in with the public fixture <code>camille@example.test</code> and its demonstration password <code>journal-demo</code>.",
           "Depuis la racine du dépôt, après installation, utilisez une base vierge. Ouvrez <code>http://127.0.0.1:8000</code>. Connectez-vous avec le compte public <code>camille@example.test</code> et son mot de passe de démonstration <code>journal-demo</code>."
@@ -174,10 +174,10 @@
           "Create Journal tables",
           "Créer les tables de Journal"
         ],
-        "sample": "cd examples/journal\npsql -X -v ON_ERROR_STOP=1 -1 \\\n  -f Migrations/000_journal_schema.sql \\\n  -f Migrations/001_identities.sql\nrwf install-refresh",
+        "sample": "cd examples/journal\npsql -X -v ON_ERROR_STOP=1 -1 -f Migrations/000_journal_schema.sql\nrwf install-refresh",
         "detail": [
-          "The migrations create users, external login links, articles, comments and relationships on an empty database; sessions live in encrypted cookies rather than a database table. The second command installs notification triggers.",
-          "Les migrations créent les comptes, les liaisons d’identité externe, les articles, les commentaires et les relations sur une base vide ; les sessions résident dans des cookies chiffrés plutôt que dans une table. La seconde commande installe les déclencheurs de notification."
+          "The migration creates users, external login links, articles, comments and relationships on an empty database; sessions live in encrypted cookies rather than a database table. The second command installs notification triggers.",
+          "La migration crée les comptes, les liaisons d’identité externe, les articles, les commentaires et les relations sur une base vide ; les sessions résident dans des cookies chiffrés plutôt que dans une table. La seconde commande installe les déclencheurs de notification."
         ],
         "steps": [
           {

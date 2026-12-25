@@ -12,7 +12,7 @@ Les sessions RWF utilisent un cookie stateless chiffré et authentifié en **Cha
 
 ## Ajouter des routes OAuth / OIDC dans son `openapi.yaml`
 
-RWF ne réserve aucune route cachée et n’impose aucun nom d’URL : l’application choisit ses propres routes dans `openapi.yaml` et appelle les helpers `oauth::*`. Journal donne un exemple complet avec [openapi.yaml](../examples/journal/openapi.yaml), [routes/auth/google/post.rt](../examples/journal/routes/auth/google/post.rt), [routes/auth/google/callback/get.rt](../examples/journal/routes/auth/google/callback/get.rt), [auth.rt](../examples/journal/auth.rt), la [page de connexion](../examples/journal/routes/login/get.rt) et [Migrations/001_identities.sql](../examples/journal/Migrations/001_identities.sql).
+RWF ne réserve aucune route cachée et n’impose aucun nom d’URL : l’application choisit ses propres routes dans `openapi.yaml` et appelle les helpers `oauth::*`. Journal donne un exemple complet avec [openapi.yaml](../examples/journal/openapi.yaml), [routes/auth/google/post.rt](../examples/journal/routes/auth/google/post.rt), [routes/auth/google/callback/get.rt](../examples/journal/routes/auth/google/callback/get.rt), [auth.rt](../examples/journal/auth.rt), la [page de connexion](../examples/journal/routes/login/get.rt) et [Migrations/000_journal_schema.sql](../examples/journal/Migrations/000_journal_schema.sql).
 
 1. **Déclarer les routes dans `openapi.yaml`** : une route `POST` (corps `EmptyForm`, protégée automatiquement par CSRF) et une route `GET` de retour (callback).
 2. **Afficher son propre formulaire HTML** sur la page de connexion (avec `hx-boost="false"`, habillage libre, masqué si `!oauth::configured(&Provider::google())`) :
