@@ -395,9 +395,13 @@ async fn dispatch_inner(method:&str,url:&str,h:&Map,bytes:&[u8],fields:&Map,expe
     let json = score(accept, "application/json");
     let html = score(accept, "text/html");
     let locale = language(h);
-    let htmx = get(h, "hx-request") == "true" && get(h, "hx-history-restore-request") != "true";
-    let navigation = htmx && method == "GET" && get(h, "hx-boosted") == "true" && !h.contains_key("hx-target");
-    let hx = htmx && !navigation;
+    let hx_request = get(h, "hx-request") == "true";
+    let history_restore = get(h, "hx-history-restore-request") == "true";
+    let boosted_get = method == "GET" && get(h, "hx-boosted") == "true";
+    let has_target = h.contains_key("hx-target");
+    let htmx = hx_request && !history_restore;
+    let navigation = htmx && boosted_get && !has_target;
+    let hx = rwf_rules::html_fragment(true, hx_request, history_restore, boosted_get, has_target);
     let media = get(h, "content-type")
         .split(';')
         .next()
@@ -469,7 +473,7 @@ async fn dispatch_inner(method:&str,url:&str,h:&Map,bytes:&[u8],fields:&Map,expe
                     &locale,
                     preview,
                     api,
-                    hx && !api,
+                    rwf_rules::html_fragment(!api, hx_request, history_restore, boosted_get, has_target),
                     shared,
                     fields,
                     delivery,

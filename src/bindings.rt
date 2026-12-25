@@ -31,6 +31,14 @@ macro_rules! domain_impl {
         }
         domain_impl!($name, $base);
     };
+    ($name:ident, $base:ty, direct_ctor) => {
+        impl $crate::json::Decode for $name {
+            fn decode(value: &$crate::json::Value) -> $crate::json::Parse<Self> {
+                Self::new($crate::json::Decode::decode(value)?)
+            }
+        }
+        domain_impl!($name, $base);
+    };
     ($name:ident, $base:ty, $spec:literal) => {
         impl $name {
             pub fn new(value: $base) -> $crate::json::Parse<Self> {

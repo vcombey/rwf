@@ -42,6 +42,31 @@ pub fn validation_status(preview: bool, failure: u32) -> u32 {
     if preview { 200 } else { failure }
 }
 
+#[derive(Drop)]
+pub enum FormDecision { Submit, Invalid, Feedback }
+
+pub fn form_decision(preview: bool, manual: bool, issues: usize, denied: usize) -> FormDecision
+    ensures preview_never_submits { preview ≡ true → result ≡ types.FormDecision.Feedback }
+    ensures issues_never_submit { ¬ (issues ≡ 0) → ¬ (result ≡ types.FormDecision.Submit) }
+    ensures denied_never_submit { ¬ (denied ≡ 0) → ¬ (result ≡ types.FormDecision.Submit) }
+{
+    if preview {
+        FormDecision::Feedback
+    } else if issues > 0 || denied > 0 {
+        if manual { FormDecision::Invalid } else { FormDecision::Feedback }
+    } else {
+        FormDecision::Submit
+    }
+}
+
+pub fn html_fragment(wants_html: bool, hx_request: bool, history_restore: bool, boosted_get: bool, has_target: bool) -> bool
+    ensures json_never_fragment { wants_html ≡ false → result ≡ false }
+    ensures history_restore_requests_page { history_restore ≡ true → result ≡ false }
+    ensures boosted_navigation_requests_page { boosted_get ≡ true → has_target ≡ false → result ≡ false }
+{
+    wants_html && hx_request && !history_restore && !(boosted_get && !has_target)
+}
+
 fn is_digit(b: u8) -> bool
     ensures { result ≡ specs.is_digit b }
 {

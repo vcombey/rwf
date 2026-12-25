@@ -119,48 +119,63 @@
 }</code></pre>
 </article>
 </div></div></div></section>
-<section class="selling-point point-proofs" id="proofs" aria-labelledby="proofs-title"><div class="wrap"><div class="point-copy"><p class="point-name">{{Dependent types|Types dépendants}}</p><h2 id="proofs-title">{{Let your agent prove laws about your code.|Laissez votre agent prouver les lois de votre code.}}</h2><p>{{With dependent types, you can prove that a rule holds for every valid input, even when there are infinitely many possible inputs. These interactive examples illustrate the rules.|Avec les types dépendants, vous pouvez prouver qu’une règle vaut pour toute entrée valide, même s’il en existe une infinité. Ces simulations illustrent les règles.}} <a href="@lang/code/#specs/policy.rt">{{Journal’s checked rules|Les règles vérifiées de Journal}}</a> · <a href="@lang/code/#specs/Lib.antt">{{Specification|Spécification}}</a> · <a href="@lang/code/#proofs/Lib.antt">{{Proof|Preuve}}</a> · <a href="https://github.com/vcombey/rwf/actions/runs/50661086616/job/156323789569">CI</a></p></div><div class="proof-examples">
-<article class="example contract-demo proof-example" aria-label="Invalid drafts never reach the database" data-feature-animation="data-feature-animation" data-animation-duration="4900" data-mismatch-type="None" data-failed-status="{{Simulation failed|Échec de la simulation}}"><div class="contract-heading"><p class="file-name">forms.rt · finish_step</p><span class="contract-status">{{Simulation passed|Simulation réussie}}</span></div>
-<pre tabindex="0" aria-label="Article publication controller"><code><span class="code-comment">// On submission, both checks must succeed.</span>
-<span class="code-key">fn</span> finish_step(assembled: Option&lt;ArticleForm&gt;,
-               issues: Vec&lt;FormIssue&gt;) -&gt; Decision {
-    match assembled {
-        <span class="contract-input proof-value">Some(_)</span> if issues.is_empty() =&gt; Decision::Publish,
-        _ =&gt; Decision::Feedback(issues),
+<section class="selling-point point-proofs" id="proofs" aria-labelledby="proofs-title"><div class="wrap"><div class="point-copy"><p class="point-name">{{Dependent types|Types dépendants}}</p><h2 id="proofs-title">{{Let your agent prove laws about your code.|Laissez votre agent prouver les lois de votre code.}}</h2><p>{{With dependent types, you can prove that a rule holds for every valid input, even when there are infinitely many possible inputs. Write the rule in <code>laws.rt</code> and let Rattle verify the proof at build time.|Avec les types dépendants, vous pouvez prouver qu’une règle vaut pour toute entrée valide, même s’il en existe une infinité. Écrivez la règle dans <code>laws.rt</code> et laissez Rattle vérifier la preuve à la compilation.}} <a href="@lang/code/#laws.rt">{{Journal’s laws|Les lois de Journal}}</a> · <a href="@lang/code/#specs/policy.rt">{{Response policies|Politiques de réponse}}</a> · <a href="@lang/code/#specs/Lib.antt">{{Specification|Spécification}}</a> · <a href="@lang/code/#proofs/Lib.antt">{{Proof|Preuve}}</a></p></div><div class="proof-examples">
+<article class="example contract-demo proof-example" aria-label="Invalid drafts never reach the database" data-feature-animation="data-feature-animation" data-animation-duration="4900" data-mismatch-type="false" data-failed-status="{{Proof failed|Échec de la preuve}}"><div class="contract-heading"><p class="file-name">native/rules.rt · form_decision</p><span class="contract-status">{{Proof passed|Preuve vérifiée}}</span></div>
+<pre tabindex="0" aria-label="Form submission decision"><code><span class="code-comment">// On submission, neither schema issues nor business denials may remain.</span>
+<span class="code-key">pub fn</span> form_decision(preview: bool, manual: bool,
+                     issues: usize, denied: usize) -&gt; FormDecision {
+    <span class="code-key">if</span> preview {
+        FormDecision::Feedback
+    } <span class="code-key">else if</span> <span class="contract-input proof-value">issues &gt; 0 || denied &gt; 0</span> {
+        <span class="code-key">if</span> manual { FormDecision::Invalid } <span class="code-key">else</span> { FormDecision::Feedback }
+    } <span class="code-key">else</span> {
+        FormDecision::Submit
     }
 }</code></pre>
-<p class="file-name">laws.rt · {{example|exemple}}</p>
-<pre class="journal-law" tabindex="0" aria-label="Draft publication law"><code><span class="code-key">fn</span> <span class="code-fn">invalid_draft_cannot_publish</span>(
-    draft: Option&lt;ArticleForm&gt;,
-    issues: Vec&lt;FormIssue&gt;,
-) -&gt; Decision
-    <span class="code-key">requires</span> { draft ≡ None }
-    <span class="code-key">ensures</span> { result ≡ Decision.Feedback issues }
+<p class="file-name">laws.rt</p>
+<pre class="journal-law" tabindex="0" aria-label="Draft publication law"><code>#[total]
+<span class="code-key">pub fn</span> <span class="code-fn">invalid_draft_cannot_publish</span>(
+    manual: bool,
+    issues: usize,
+    denied: usize,
+) -&gt; bool
+    <span class="code-key">requires</span> { (¬ (issues ≡ 0)) ⊎ (¬ (denied ≡ 0)) }
+    <span class="code-key">ensures</span> { result ≡ false }
 {
-    finish_step(draft, issues)
+    matches!(
+        rwf_rules::form_decision(false, manual, issues, denied),
+        rwf_rules::FormDecision::Submit
+    )
 }</code></pre>
 </article>
-<article class="example contract-demo proof-example" aria-label="Passwords need at least eight characters" data-feature-animation="data-feature-animation" data-animation-duration="4900" data-mismatch-type="6" data-failed-status="{{Simulation failed|Échec de la simulation}}"><div class="contract-heading"><p class="file-name">openapi.yaml</p><span class="contract-status">{{Simulation passed|Simulation réussie}}</span></div>
+<article class="example contract-demo proof-example" aria-label="Passwords need at least eight characters" data-feature-animation="data-feature-animation" data-animation-duration="4900" data-mismatch-type="6" data-failed-status="{{Proof failed|Échec de la preuve}}"><div class="contract-heading"><p class="file-name">openapi.yaml</p><span class="contract-status">{{Proof passed|Preuve vérifiée}}</span></div>
 <pre tabindex="0" aria-label="Password schema"><code><span class="code-fn">NewPassword</span>:
   type: string
   format: password
   writeOnly: true
   minLength: <span class="contract-input proof-value">8</span>
   maxLength: 256
-<span class="code-comment"># Example of a checked type and constructor.</span></code></pre>
-<p class="file-name">{{Generated Rattle · example|Rattle généré · exemple}}</p>
-<pre tabindex="0" aria-label="Illustrative password type"><code><span class="code-key">struct</span> <span class="code-type">NewPassword</span> { value: String }
-<span class="code-key">fn</span> checked(value: String) -&gt; NewPassword
-    <span class="code-key">requires</span> { specs.valid_password value }
-{ NewPassword { value } }</code></pre>
-<p class="file-name">laws.rt · {{example|exemple}}</p>
+<span class="code-comment"># RWF generates the checked type and total constructor.</span></code></pre>
+<p class="file-name">{{Generated Rattle|Rattle généré}}</p>
+<pre tabindex="0" aria-label="Generated password type"><code><span class="code-key">pub struct</span> <span class="code-type">NewPassword</span> {
+    value: String,
+    <span class="code-key">ghost</span> minLength: { (chars : List ℕ) → AreScalars chars
+        → value ≡ encode_all chars → <span class="contract-input proof-value">8</span> ≤ length chars },
+    <span class="code-key">ghost</span> maxLength: { (chars : List ℕ) → AreScalars chars
+        → value ≡ encode_all chars → length chars ≤ 256 },
+}</code></pre>
+<p class="file-name">laws.rt</p>
 <pre class="journal-law" tabindex="0" aria-label="Password length law"><code><span class="code-comment">// Prove rejection for every password shorter than 8 characters.</span>
 #[total]
-<span class="code-key">fn</span> <span class="code-fn">password_requires_eight_characters</span>(length: <span class="code-type">u32</span>) -&gt; bool
-    <span class="code-key">requires</span> { length &lt; 8 }
-    <span class="code-key">ensures</span> { result ≡ false }
+<span class="code-key">pub fn</span> <span class="code-fn">password_requires_eight_characters</span>(value: <span class="code-type">String</span>) -&gt; bool
+    <span class="code-key">ensures</span> { (chars : List ℕ) → AreScalars chars
+        → value ≡ encode_all chars → length chars &lt; 8
+        → result ≡ false }
 {
-    valid_new_password(length)
+    <span class="code-key">match</span> NewPassword::new(value) {
+        Ok(_) =&gt; true,
+        Err(_) =&gt; false,
+    }
 }</code></pre>
 </article>
 </div></div></section>

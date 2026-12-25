@@ -189,26 +189,31 @@ impl Checked {
 
     pub fn finish<T:Decode>(self,ctx:&Context,manual:bool,policy:&crate::errors::Validation,
         present:impl Fn(&str,Problem)->Option<Message>) -> Option<Submission<T>> {
-        if self.input.preview || !self.issues.is_empty() || !self.denied.is_empty() {
-            let mut errors = Vec::new();
-            for (field,code) in self.issues {
-                let rule=self.spec.get("properties").unwrap().get(&field).unwrap();
-                let (code,message)=match present(&field,problem(code,rule,self.input.raw.get(&field))) {
-                    Some(m)=>(m.code().to_string(),m.render(&ctx.locale)),
-                    None=>(code.to_string(),crate::generated::issue_message(&ctx.locale,code,rule)),
-                };
-                errors.push(FormIssue {field,code,message});
+        let decision = rwf_rules::form_decision(self.input.preview, manual, self.issues.len(), self.denied.len());
+        match decision {
+            rwf_rules::FormDecision::Submit => match T::decode(&self.input.raw) {
+                Ok(v) => Some(Submission::Valid(v)),
+                Err(_) => {reply(400,"bad",String::new()); None}
+            },
+            rwf_rules::FormDecision::Invalid | rwf_rules::FormDecision::Feedback => {
+                let mut errors = Vec::new();
+                for (field,code) in self.issues {
+                    let rule=self.spec.get("properties").unwrap().get(&field).unwrap();
+                    let (code,message)=match present(&field,problem(code,rule,self.input.raw.get(&field))) {
+                        Some(m)=>(m.code().to_string(),m.render(&ctx.locale)),
+                        None=>(code.to_string(),crate::generated::issue_message(&ctx.locale,code,rule)),
+                    };
+                    errors.push(FormIssue {field,code,message});
+                }
+                for (field,m) in self.denied {
+                    errors.push(FormIssue {field,code:m.code().to_string(),message:m.render(&ctx.locale)});
+                }
+                if matches!(decision, rwf_rules::FormDecision::Invalid) {
+                    return Some(Submission::Invalid(errors));
+                }
+                policy.report(self.input.preview,errors);
+                None
             }
-            for (field,m) in self.denied {
-                errors.push(FormIssue {field,code:m.code().to_string(),message:m.render(&ctx.locale)});
-            }
-            if manual && !self.input.preview { return Some(Submission::Invalid(errors)); }
-            policy.report(self.input.preview,errors);
-            return None;
-        }
-        match T::decode(&self.input.raw) {
-            Ok(v) => Some(Submission::Valid(v)),
-            Err(_) => {reply(400,"bad",String::new()); None}
         }
     }
 }

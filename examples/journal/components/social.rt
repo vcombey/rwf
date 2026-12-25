@@ -27,7 +27,9 @@ pub fn tags(items: Vec<String>) -> Html {
 pub enum FavoriteAction { SignIn, Add, Remove }
 
 #[total]
-pub fn favorite_action(signed: bool, mine: bool) -> FavoriteAction {
+pub fn favorite_action(signed: bool, mine: bool) -> FavoriteAction
+    ensures guest_signs_in { signed ≡ false → ¬ (result ≡ types.Add) × ¬ (result ≡ types.Remove) }
+{
     if !signed { FavoriteAction::SignIn }
     else if mine { FavoriteAction::Remove }
     else { FavoriteAction::Add }
@@ -93,7 +95,10 @@ pub fn favorite(slug: &ArticleSlug, count: i32, action: FavoriteAction) -> Html 
 pub enum FollowAction { SignIn, EditProfile, Follow, Unfollow }
 
 #[total]
-pub fn follow_action(signed: bool, owner: bool, following: bool) -> FollowAction {
+pub fn follow_action(signed: bool, owner: bool, following: bool) -> FollowAction
+    ensures guest_signs_in { signed ≡ false → ¬ (result ≡ types.EditProfile) × ¬ (result ≡ types.Follow) × ¬ (result ≡ types.Unfollow) }
+    ensures owner_edits { signed ≡ true → owner ≡ true → result ≡ types.EditProfile }
+{
     if !signed { FollowAction::SignIn }
     else if owner { FollowAction::EditProfile }
     else if following { FollowAction::Unfollow }

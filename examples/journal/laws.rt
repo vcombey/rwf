@@ -1,0 +1,166 @@
+#![dialect(Rattle)]
+use crate::components::feed::{self, HomeFeed};
+use crate::components::social::{self, FavoriteAction, FollowAction};
+use crate::generated::*;
+
+ghost { from Rattle.core.specs.Text.Utf8 use AreScalars, encode_all };
+ghost { from native.List use get_elem?, length };
+ghost { from std.Option use some };
+
+// Account and article input constraints proved against the OpenAPI constructors.
+
+#[total]
+pub fn password_requires_eight_characters(value: String) -> bool
+    ensures { (chars : List ℕ) → AreScalars chars → value ≡ encode_all chars → length chars < 8 → result ≡ false }
+{
+    match NewPassword::new(value) {
+        Ok(_) => true,
+        Err(_) => false,
+    }
+}
+
+#[total]
+pub fn password_limits_length_to_256_characters(value: String) -> bool
+    ensures { (chars : List ℕ) → AreScalars chars → value ≡ encode_all chars → 256 < length chars → result ≡ false }
+{
+    match NewPassword::new(value) {
+        Ok(_) => true,
+        Err(_) => false,
+    }
+}
+
+#[total]
+pub fn email_requires_at_sign(value: String) -> bool
+    ensures { result ≡ true → (at : ℕ) × (get_elem? value at ≡ some 64) }
+{
+    match Email::new(value) {
+        Ok(_) => true,
+        Err(_) => false,
+    }
+}
+
+#[total]
+pub fn oversized_title_is_rejected(value: String) -> bool
+    ensures { (chars : List ℕ) → AreScalars chars → value ≡ encode_all chars → 200 < length chars → result ≡ false }
+{
+    match ArticleFormTitle::new(value) {
+        Ok(_) => true,
+        Err(_) => false,
+    }
+}
+
+#[total]
+pub fn empty_title_is_rejected(value: String) -> bool
+    ensures { (chars : List ℕ) → AreScalars chars → value ≡ encode_all chars → length chars ≡ 0 → result ≡ false }
+{
+    match ArticleFormTitle::new(value) {
+        Ok(_) => true,
+        Err(_) => false,
+    }
+}
+
+// Form submission and HTMX fragment decisions proved against rwf_rules.
+
+#[total]
+pub fn invalid_draft_cannot_publish(manual: bool, issues: usize, denied: usize) -> bool
+    requires { (¬ (issues ≡ 0)) ⊎ (¬ (denied ≡ 0)) }
+    ensures { result ≡ false }
+{
+    matches!(
+        rwf_rules::form_decision(false, manual, issues, denied),
+        rwf_rules::FormDecision::Submit
+    )
+}
+
+#[total]
+pub fn preview_never_publishes(manual: bool, issues: usize, denied: usize) -> bool
+    ensures { result ≡ false }
+{
+    matches!(
+        rwf_rules::form_decision(true, manual, issues, denied),
+        rwf_rules::FormDecision::Submit
+    )
+}
+
+#[total]
+pub fn json_is_never_an_htmx_fragment(
+    hx_request: bool,
+    history_restore: bool,
+    boosted_get: bool,
+    has_target: bool,
+) -> bool
+    ensures { result ≡ false }
+{
+    rwf_rules::html_fragment(false, hx_request, history_restore, boosted_get, has_target)
+}
+
+#[total]
+pub fn htmx_history_restore_requests_a_page(
+    wants_html: bool,
+    hx_request: bool,
+    boosted_get: bool,
+    has_target: bool,
+) -> bool
+    ensures { result ≡ false }
+{
+    rwf_rules::html_fragment(wants_html, hx_request, true, boosted_get, has_target)
+}
+
+#[total]
+pub fn invalid_csrf_is_forbidden(login: bool) -> u32
+    ensures { result ≡ 403 }
+{
+    rwf_rules::csrf(false, login)
+}
+
+// Feed bounds and viewer access decisions.
+
+#[total]
+pub fn negative_page_is_rejected(page: i32) -> bool
+    requires { ¬ (pos 0 ≤ℤ page) }
+    ensures { result ≡ false }
+{
+    match PageNumber::new(page) {
+        Ok(_) => true,
+        Err(_) => false,
+    }
+}
+
+#[total]
+pub fn page_beyond_limit_is_rejected(page: i32) -> bool
+    requires { ¬ (page ≤ℤ pos 99999) }
+    ensures { result ≡ false }
+{
+    match PageNumber::new(page) {
+        Ok(_) => true,
+        Err(_) => false,
+    }
+}
+
+#[total]
+pub fn guest_cannot_view_following_feed(filter: Option<FeedFilter>) -> bool
+    ensures { result ≡ true }
+{
+    matches!(feed::home(None, filter), HomeFeed::Global(None))
+}
+
+#[total]
+pub fn guest_cannot_favorite(mine: bool) -> bool
+    ensures { result ≡ true }
+{
+    matches!(social::favorite_action(false, mine), FavoriteAction::SignIn)
+}
+
+#[total]
+pub fn guest_cannot_follow(owner: bool, following: bool) -> bool
+    ensures { result ≡ true }
+{
+    matches!(social::follow_action(false, owner, following), FollowAction::SignIn)
+}
+
+#[total]
+pub fn owner_edits_own_profile(following: bool) -> bool
+    ensures { result ≡ true }
+{
+    matches!(social::follow_action(true, true, following), FollowAction::EditProfile)
+}

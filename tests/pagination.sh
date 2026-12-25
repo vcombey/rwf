@@ -9,6 +9,8 @@ if [[ ${1:-} == --prepare ]]; then
     bash "$root/tools/stage.sh" app "$2/app" "$app" "$app"
     jq '.components.schemas.PageNumber.maximum = 214748365' \
         "$2/app/openapi.input.json" >"$2/wide.json"
+    jq '.components.schemas.NewPassword.minLength = 6' \
+        "$2/app/openapi.input.json" >"$2/short_password.json"
     fixtures=$root/tests/openapi
     bash "$root/tools/stage.sh" app "$2/refinements" "$fixtures/requests" "$root/starter"
     jq -f "$fixtures/refinements.jq" "$fixtures/requests.json" >"$2/refinements/openapi.input.json"
@@ -48,6 +50,13 @@ if bazel build "//$pkg/app:app" "${bazel_args[@]}" >"$tmp/log" 2>&1 || ! grep -q
     exit 1
 fi
 echo 'PASS widening PageNumber.maximum invalidates the offset proof'
+cp "$inputs/short_password.json" "$tmp/app/openapi.input.json"
+generate
+if bazel build "//$pkg/app:app" "${bazel_args[@]}" >"$tmp/log" 2>&1 || ! grep -q 'password_requires_eight_characters' "$tmp/log"; then
+    tail -100 "$tmp/log" >&2
+    exit 1
+fi
+echo 'PASS weakening NewPassword.minLength invalidates the password law proof'
 
 # Formally prove all 60+ generated refinement domains and downstream #[total]
 # consumers (safe_div, total_cents, first_tag, uuid_hyphen, date_sep, etc.).

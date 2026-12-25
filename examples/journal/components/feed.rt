@@ -68,7 +68,9 @@ impl Clone for HomeFeed {
 }
 
 #[total]
-pub fn home(viewer: Option<UserId>, filter: Option<FeedFilter>) -> HomeFeed {
+pub fn home(viewer: Option<UserId>, filter: Option<FeedFilter>) -> HomeFeed
+    ensures guest_is_global { viewer ≡ None → result ≡ types.Global None }
+{
     match (viewer, filter) {
         (Some(id), Some(_)) => HomeFeed::Following(id),
         (user, _) => HomeFeed::Global(user),

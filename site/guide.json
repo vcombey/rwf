@@ -933,8 +933,8 @@
         ],
         "file": "examples/journal/components/feed.rt",
         "lines": [
-          107,
-          122
+          124,
+          138
         ],
         "detail": [
           "The eleventh result determines whether to display a next link. Each pair of URLs targets the page and its feed fragment with the same filters.",
@@ -1005,12 +1005,28 @@
             ],
             "file": "examples/journal/components/feed.rt",
             "lines": [
-              45,
-              48
+              50,
+              53
             ],
             "detail": [
               "OpenAPI limits PageNumber to 99,999. RWF generates ghost fields for the bounds. Rattle uses them to prove that multiplying by ten fits in an i32. The title constructor also proves that the title contains between 1 and 200 Unicode scalar values.",
               "OpenAPI limite PageNumber à 99 999. RWF génère des champs ghost pour ces bornes. Rattle s’en sert pour prouver que le produit par dix tient dans un i32. Le constructeur du titre prouve aussi que celui-ci contient entre 1 et 200 valeurs scalaires Unicode."
+            ]
+          },
+          {
+            "id": "laws",
+            "title": [
+              "Prove application laws",
+              "Prouver les lois de l’application"
+            ],
+            "file": "examples/journal/laws.rt",
+            "lines": [
+              12,
+              32
+            ],
+            "detail": [
+              "Generated constructors expose their OpenAPI constraints as postconditions. <code>laws.rt</code> uses them to prove that short or oversized passwords, emails without <code>@</code>, invalid titles, out-of-range pages, invalid form submissions, guest actions and non-HTML HTMX responses are always rejected. Weakening <code>NewPassword.minLength</code> in <code>openapi.yaml</code> breaks the proof in <code>tests/pagination.sh</code>.",
+              "Les constructeurs générés exposent leurs contraintes OpenAPI en postconditions. <code>laws.rt</code> s’en sert pour prouver que les mots de passe trop courts ou trop longs, les adresses sans <code>@</code>, les titres invalides, les pages hors bornes, les soumissions de formulaire invalides, les actions réservées aux membres et les réponses HTMX non HTML sont toujours rejetés. Affaiblir <code>NewPassword.minLength</code> dans <code>openapi.yaml</code> fait échouer la preuve dans <code>tests/pagination.sh</code>."
             ]
           },
           {
