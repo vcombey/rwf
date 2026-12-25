@@ -40,14 +40,15 @@ jobs:
           trap 'docker stop "$db" >/dev/null 2>&1 || true' EXIT
           until docker exec "$db" pg_isready -h 127.0.0.1 -U postgres; do sleep 1; done
           docker exec -i "$db" psql -X -v ON_ERROR_STOP=1 -U postgres <examples/journal/Migrations/000_journal_schema.sql
+          yq_bin=$(command -v yq)
           docker run --rm --user 0 --platform linux/amd64 --entrypoint /bin/bash \
             --network "container:$db" -e PGUSER=postgres -e PGDATABASE=postgres \
-            -v "$PWD:/repo:ro" -v "$PWD/build:/out" -w /opt/rattle/rattle \
+            -v "$PWD:/repo:ro" -v "$PWD/build:/out" -v "$yq_bin:/usr/local/bin/yq:ro" \
+            -w /opt/rattle/rattle \
             ghcr.io/ngomes82/rattle-toolchain@sha256:501c5389f850cc1356c63205587d2d76e04bedc8c134a5a1dbdc0458b72d5972 \
             -ec 'sha256sum -c ../binaries.sha256
-                 if [[ ! -f /usr/include/curl/curl.h || ! -f /usr/include/openssl/evp.h ]]; then
-                   apt-get update && apt-get install -y --no-install-recommends libcurl4-openssl-dev libssl-dev
-                 fi
+                 apt-get update && apt-get install -y --no-install-recommends \
+                   ca-certificates curl jq libcurl4-openssl-dev libssl-dev openssl
                  owner=$(stat -c %U /opt/rattle/rattle)
                  export RATTLE_ROOT=$PWD
                  su -p -s /bin/bash "$owner" -c "set -e
