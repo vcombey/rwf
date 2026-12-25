@@ -5,21 +5,11 @@ use crate::channel::reply;
 use crate::json::{Parse, INVALID};
 use std::collections::BTreeMap;
 
-fn hex(b: Option<u8>) -> Parse<u8> {
-    Ok((b.ok_or(INVALID)? as char).to_digit(16).ok_or(INVALID)? as u8)
-}
-
 pub(crate) fn component(value: &str, plus: bool) -> Parse<String> {
-    let mut bytes = value.bytes();
-    let mut result = Vec::new();
-    while let Some(b) = bytes.next() {
-        let c = match b {
-            b'%' => hex(bytes.next())? * 16 + hex(bytes.next())?,
-            b'+' if plus => b' ',
-            _ => b,
-        };
-        result.push(c);
-    }
+    let bytes = value.as_bytes();
+    let mut result = vec![0u8; bytes.len()];
+    let n = rwf_rules::url_decode_component_into(bytes, plus, &mut result).ok_or(INVALID)?;
+    result.truncate(n);
     String::from_utf8(result).map_err(|_| INVALID)
 }
 

@@ -29,7 +29,9 @@ fn page_link(link: &(impl Fn(PageNumber) -> (Url, Url) + Unconditional), page: i
 }
 
 #[total]
-fn pagination_count(page: Option<&PageNumber>, more: bool) -> i32 {
+pub fn pagination_count(page: Option<&PageNumber>, more: bool) -> i32
+    ensures { pos 1 ≤ℤ result }
+{
     let index = match page { Some(n) => n.value(), None => 0 };
     index + if more { 2 } else { 1 }
 }
@@ -49,7 +51,9 @@ fn pagination(link: impl Fn(PageNumber) -> (Url, Url) + Unconditional + Drop, nu
 }
 
 #[total]
-fn page_offset(page: &PageNumber) -> i32 {
+pub fn page_offset(page: &PageNumber) -> i32
+    ensures { (pos 0 ≤ℤ result) × (result ≤ℤ pos 999990) }
+{
     page.value() * 10
 }
 

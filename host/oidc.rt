@@ -66,23 +66,46 @@ pub fn verify(token: &str, keys: &Value, issuer: &str, client: &str, nonce: &str
 pub fn verify_at(token: &str, keys: &Value, issuer: &str, client: &str, nonce: &str, access: &str, now: i64) -> Option<String> {
     let claims = signature(token, keys, issuer)?;
     let issued = claims.get("iat")?.integer().ok()?;
+    let exp = claims.get("exp")?.integer().ok()?;
     let audience = match claims.get("aud")? {
         Value::Text(value) => value.as_str(),
         Value::List(items) if items.len() == 1 => items[0].text().ok()?,
         _ => return None,
     };
-    if field(&claims,"iss")? != issuer || audience != client || !optional(&claims,"azp",client)
-        || claims.get("exp")?.integer().ok()? <= now || issued > now || issued < now - 300
-        || !crypto::equal(field(&claims,"nonce")?,nonce) { return None; }
-    if let Some(start) = claims.get("nbf") {
-        if start.integer().ok()? > now { return None; }
+    let iss_matches = field(&claims, "iss")? == issuer;
+    let aud_matches = audience == client;
+    let azp_ok = optional(&claims, "azp", client);
+    let nonce_matches = crypto::equal(field(&claims, "nonce")?, nonce);
+    let nbf_ok = match claims.get("nbf") {
+        Some(start) => start.integer().ok()? <= now,
+        None => true,
+    };
+    let at_hash_ok = match claims.get("at_hash") {
+        Some(hash) => {
+            if access.is_empty() {
+                false
+            } else {
+                let digest = crypto::sha256(access.as_bytes());
+                crypto::equal(hash.text().ok()?, &encode(&digest[..16]))
+            }
+        }
+        None => true,
+    };
+    let subject = field(&claims, "sub")?;
+    let sub_valid = subject.len() <= 255 && subject.bytes().all(|c| (32..=126).contains(&c));
+    if !rwf_rules::oidc_claims_valid(
+        iss_matches,
+        aud_matches,
+        azp_ok,
+        exp,
+        issued,
+        nbf_ok,
+        now,
+        nonce_matches,
+        at_hash_ok,
+        sub_valid,
+    ) {
+        return None;
     }
-    if let Some(hash) = claims.get("at_hash") {
-        if access.is_empty() { return None; }
-        let digest = crypto::sha256(access.as_bytes());
-        if !crypto::equal(hash.text().ok()?, &encode(&digest[..16])) { return None; }
-    }
-    let subject = field(&claims,"sub")?;
-    if subject.len() > 255 || !subject.bytes().all(|c| (32..=126).contains(&c)) { return None; }
     Some(subject.to_string())
 }

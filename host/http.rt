@@ -197,8 +197,16 @@ pub async fn respond(req: Request, out: &mut impl Write, socket: Option<std::rc:
             return;
         }
     }
-    let mut delivery = socket.as_deref().filter(|_| req.http11 && !req.h.contains_key("hx-request")
-        && !req.h.contains_key("hx-history-restore-request") && !req.h.contains_key("rwf-validate"))
+    let mut delivery = socket.as_deref().filter(|_| rwf_rules::can_stream_loading(
+        req.http11,
+        true,
+        true,
+        true,
+        true,
+        req.h.contains_key("hx-request"),
+        req.h.contains_key("hx-history-restore-request"),
+        req.h.contains_key("rwf-validate"),
+    ))
         .map(|socket| crate::loading::Stream { socket,start,id:String::new(),cookie:String::new() });
     let mut r = dispatch_bytes(&req.method, &req.url, &req.h, &req.body, &Map::new(), "", delivery.as_mut()).await;
     if let Some(stream) = &delivery {

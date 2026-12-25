@@ -1518,6 +1518,7 @@ fn text_domain(out: &mut String, name: &str, schema: &Value) {
                 checks.push_str(&format!("        if rwf_rules::bytes_eq(value.as_bytes(), {r_bytes}) {{ return Err(crate::json::INVALID); }}\n"));
                 clauses.push_str(&format!("        ensures not_{idx} {{ result ≢ {a_bytes} }}\n"));
                 borrowed.push_str(&format!("        ensures not_{idx} {{ result.now ≢ {a_bytes} }}\n"));
+                ctor_clauses.push_str(&format!("        ensures not_{idx} {{ elim result [ Ok _ ↦ value ≢ {a_bytes} | Err _ ↦ ⊤ ] }}\n"));
             }
         }
         None => { direct = false; }
@@ -1526,59 +1527,67 @@ fn text_domain(out: &mut String, name: &str, schema: &Value) {
     let mut emitted_ascii = false;
     let fmt = schema.s("format");
     if !fmt.is_empty() {
-        let add_ascii = |emitted: &mut bool, fields: &mut String, clauses: &mut String, borrowed: &mut String| {
+        let add_ascii = |emitted: &mut bool, fields: &mut String, clauses: &mut String, borrowed: &mut String, ctor_clauses: &mut String| {
             if !*emitted {
                 *emitted = true;
                 fields.push_str("    ghost is_ascii: { IsAscii value },\n");
                 clauses.push_str("        ensures is_ascii { IsAscii result }\n");
                 borrowed.push_str("        ensures is_ascii { IsAscii result.now }\n");
+                ctor_clauses.push_str("        ensures is_ascii { elim result [ Ok _ ↦ IsAscii value | Err _ ↦ ⊤ ] }\n");
             }
         };
         match fmt {
             "uuid" => {
                 checks.push_str("        if !rwf_rules::is_uuid(value.as_str()) { return Err(crate::json::INVALID); }\n");
-                add_ascii(&mut emitted_ascii, &mut fields, &mut clauses, &mut borrowed);
+                add_ascii(&mut emitted_ascii, &mut fields, &mut clauses, &mut borrowed, &mut ctor_clauses);
                 fields.push_str("    ghost format_uuid: { IsUuid value },\n");
                 clauses.push_str("        ensures format_uuid { IsUuid result }\n");
                 borrowed.push_str("        ensures format_uuid { IsUuid result.now }\n");
+                ctor_clauses.push_str("        ensures format_uuid { elim result [ Ok _ ↦ IsUuid value | Err _ ↦ ⊤ ] }\n");
             }
             "date" => {
                 checks.push_str("        if !rwf_rules::is_date(value.as_str()) { return Err(crate::json::INVALID); }\n");
-                add_ascii(&mut emitted_ascii, &mut fields, &mut clauses, &mut borrowed);
+                add_ascii(&mut emitted_ascii, &mut fields, &mut clauses, &mut borrowed, &mut ctor_clauses);
                 fields.push_str("    ghost format_date: { IsDateShape value },\n");
                 clauses.push_str("        ensures format_date { IsDateShape result }\n");
                 borrowed.push_str("        ensures format_date { IsDateShape result.now }\n");
+                ctor_clauses.push_str("        ensures format_date { elim result [ Ok _ ↦ IsDateShape value | Err _ ↦ ⊤ ] }\n");
             }
             "time" => {
                 checks.push_str("        if !rwf_rules::is_time(value.as_str()) { return Err(crate::json::INVALID); }\n");
-                add_ascii(&mut emitted_ascii, &mut fields, &mut clauses, &mut borrowed);
+                add_ascii(&mut emitted_ascii, &mut fields, &mut clauses, &mut borrowed, &mut ctor_clauses);
                 fields.push_str("    ghost format_time: { 9 ≤ length value },\n");
                 clauses.push_str("        ensures format_time { 9 ≤ length result }\n");
                 borrowed.push_str("        ensures format_time { 9 ≤ length result.now }\n");
+                ctor_clauses.push_str("        ensures format_time { elim result [ Ok _ ↦ 9 ≤ length value | Err _ ↦ ⊤ ] }\n");
             }
             "date-time" => {
                 checks.push_str("        if !rwf_rules::is_date_time(value.as_str()) { return Err(crate::json::INVALID); }\n");
-                add_ascii(&mut emitted_ascii, &mut fields, &mut clauses, &mut borrowed);
+                add_ascii(&mut emitted_ascii, &mut fields, &mut clauses, &mut borrowed, &mut ctor_clauses);
                 fields.push_str("    ghost format_datetime_len: { 20 ≤ length value },\n");
                 fields.push_str("    ghost format_datetime_date: { IsDateShape (take 10 value) },\n");
                 clauses.push_str("        ensures format_datetime_len { 20 ≤ length result }\n");
                 clauses.push_str("        ensures format_datetime_date { IsDateShape (take 10 result) }\n");
                 borrowed.push_str("        ensures format_datetime_len { 20 ≤ length result.now }\n");
                 borrowed.push_str("        ensures format_datetime_date { IsDateShape (take 10 result.now) }\n");
+                ctor_clauses.push_str("        ensures format_datetime_len { elim result [ Ok _ ↦ 20 ≤ length value | Err _ ↦ ⊤ ] }\n");
+                ctor_clauses.push_str("        ensures format_datetime_date { elim result [ Ok _ ↦ IsDateShape (take 10 value) | Err _ ↦ ⊤ ] }\n");
             }
             "ipv4" => {
                 checks.push_str("        if !rwf_rules::is_ipv4(value.as_str()) { return Err(crate::json::INVALID); }\n");
-                add_ascii(&mut emitted_ascii, &mut fields, &mut clauses, &mut borrowed);
+                add_ascii(&mut emitted_ascii, &mut fields, &mut clauses, &mut borrowed, &mut ctor_clauses);
                 fields.push_str("    ghost format_ipv4_min: { 7 ≤ length value },\n");
                 fields.push_str("    ghost format_ipv4_max: { length value ≤ 15 },\n");
                 clauses.push_str("        ensures format_ipv4_min { 7 ≤ length result }\n");
                 clauses.push_str("        ensures format_ipv4_max { length result ≤ 15 }\n");
                 borrowed.push_str("        ensures format_ipv4_min { 7 ≤ length result.now }\n");
                 borrowed.push_str("        ensures format_ipv4_max { length result.now ≤ 15 }\n");
+                ctor_clauses.push_str("        ensures format_ipv4_min { elim result [ Ok _ ↦ 7 ≤ length value | Err _ ↦ ⊤ ] }\n");
+                ctor_clauses.push_str("        ensures format_ipv4_max { elim result [ Ok _ ↦ length value ≤ 15 | Err _ ↦ ⊤ ] }\n");
             }
             "email" => {
                 checks.push_str("        if !rwf_rules::is_email(value.as_str()) { return Err(crate::json::INVALID); }\n");
-                add_ascii(&mut emitted_ascii, &mut fields, &mut clauses, &mut borrowed);
+                add_ascii(&mut emitted_ascii, &mut fields, &mut clauses, &mut borrowed, &mut ctor_clauses);
                 fields.push_str("    ghost format_email: { IsEmailShape value },\n");
                 clauses.push_str("        ensures format_email { IsEmailShape result }\n");
                 borrowed.push_str("        ensures format_email { IsEmailShape result.now }\n");
@@ -1597,6 +1606,7 @@ fn text_domain(out: &mut String, name: &str, schema: &Value) {
                 fields.push_str("    ghost is_ascii: { IsAscii value },\n");
                 clauses.push_str("        ensures is_ascii { IsAscii result }\n");
                 borrowed.push_str("        ensures is_ascii { IsAscii result.now }\n");
+                ctor_clauses.push_str("        ensures is_ascii { elim result [ Ok _ ↦ IsAscii value | Err _ ↦ ⊤ ] }\n");
             }
             if cls.min_len > 0 {
                 let min_l = cls.min_len;
@@ -1604,12 +1614,14 @@ fn text_domain(out: &mut String, name: &str, schema: &Value) {
                 fields.push_str(&format!("    ghost pattern_min: {{ {min_l} ≤ length value }},\n"));
                 clauses.push_str(&format!("        ensures pattern_min {{ {min_l} ≤ length result }}\n"));
                 borrowed.push_str(&format!("        ensures pattern_min {{ {min_l} ≤ length result.now }}\n"));
+                ctor_clauses.push_str(&format!("        ensures pattern_min {{ elim result [ Ok _ ↦ {min_l} ≤ length value | Err _ ↦ ⊤ ] }}\n"));
             }
             if let Some(max_l) = cls.max_len {
                 checks.push_str(&format!("        if value.as_bytes().len() > {max_l} {{ return Err(crate::json::INVALID); }}\n"));
                 fields.push_str(&format!("    ghost pattern_max: {{ length value ≤ {max_l} }},\n"));
                 clauses.push_str(&format!("        ensures pattern_max {{ length result ≤ {max_l} }}\n"));
                 borrowed.push_str(&format!("        ensures pattern_max {{ length result.now ≤ {max_l} }}\n"));
+                ctor_clauses.push_str(&format!("        ensures pattern_max {{ elim result [ Ok _ ↦ length value ≤ {max_l} | Err _ ↦ ⊤ ] }}\n"));
             }
             let r_ranges = rust_ranges(&cls.ranges);
             let a_ranges = antt_ranges(&cls.ranges);
@@ -1618,6 +1630,7 @@ fn text_domain(out: &mut String, name: &str, schema: &Value) {
             fields.push_str(&format!("    ghost pattern_bytes: {{ (i byte : ℕ) → i < length value → get_elem? value i ≡ some byte → matches_class {neg} {a_ranges} byte ≡ true }},\n"));
             clauses.push_str(&format!("        ensures pattern_bytes {{ (i byte : ℕ) → i < length result → get_elem? result i ≡ some byte → matches_class {neg} {a_ranges} byte ≡ true }}\n"));
             borrowed.push_str(&format!("        ensures pattern_bytes {{ (i byte : ℕ) → i < length result.now → get_elem? result.now i ≡ some byte → matches_class {neg} {a_ranges} byte ≡ true }}\n"));
+            ctor_clauses.push_str(&format!("        ensures pattern_bytes {{ (i byte : ℕ) → i < length value → get_elem? value i ≡ some byte → elim result [ Ok _ ↦ matches_class {neg} {a_ranges} byte ≡ true | Err _ ↦ ⊤ ] }}\n"));
         } else {
             // Emit structural prefix/suffix ghost invariants if recognized
             if let Some(pref) = analysis.prefix {
@@ -1628,6 +1641,7 @@ fn text_domain(out: &mut String, name: &str, schema: &Value) {
                 fields.push_str(&format!("    ghost pattern_prefix: {{ ({k} ≤ length value) × (take {k} value ≡ {a_b}) }},\n"));
                 clauses.push_str(&format!("        ensures pattern_prefix {{ ({k} ≤ length result) × (take {k} result ≡ {a_b}) }}\n"));
                 borrowed.push_str(&format!("        ensures pattern_prefix {{ ({k} ≤ length result.now) × (take {k} result.now ≡ {a_b}) }}\n"));
+                ctor_clauses.push_str(&format!("        ensures pattern_prefix {{ elim result [ Ok _ ↦ ({k} ≤ length value) × (take {k} value ≡ {a_b}) | Err _ ↦ ⊤ ] }}\n"));
             }
             if let Some(suf) = analysis.suffix {
                 let k = suf.len();
@@ -1637,6 +1651,7 @@ fn text_domain(out: &mut String, name: &str, schema: &Value) {
                 fields.push_str(&format!("    ghost pattern_suffix: {{ ({k} ≤ length value) × (drop (length value - {k}) value ≡ {a_b}) }},\n"));
                 clauses.push_str(&format!("        ensures pattern_suffix {{ ({k} ≤ length result) × (drop (length result - {k}) result ≡ {a_b}) }}\n"));
                 borrowed.push_str(&format!("        ensures pattern_suffix {{ ({k} ≤ length result.now) × (drop (length result.now - {k}) result.now ≡ {a_b}) }}\n"));
+                ctor_clauses.push_str(&format!("        ensures pattern_suffix {{ elim result [ Ok _ ↦ ({k} ≤ length value) × (drop (length value - {k}) value ≡ {a_b}) | Err _ ↦ ⊤ ] }}\n"));
             }
             // Compile to static total DFA when bounded; fall back to runtime NFA otherwise.
             if let Some(dfa) = pattern::compile(pat).and_then(|p| p.to_dfa()) {
@@ -1671,9 +1686,11 @@ impl {name} {{
     }}
 {new_fn}    #[total]
     pub fn as_str(&self) -> &str
+        ensures value {{ result.now ≡ self.now.value }}
 {borrowed}    {{ self.value.as_str() }}
     #[total]
     pub fn into_inner(self) -> String
+        ensures value {{ result ≡ self.value }}
 {clauses}    {{ self.value }}
 }}
 domain_impl!({name},String,{impl_kind});\n"));
@@ -1728,6 +1745,7 @@ fn number_domain(out: &mut String, name: &str, schema: &Value) {
                 let mut fields = String::new();
                 let mut checks = String::new();
                 let mut clauses = String::new();
+                let mut ctor_clauses = String::new();
                 let lo_a = antt_int("i64", lo);
                 let hi_a = antt_int("i64", hi);
                 fields.push_str(&format!("    ghost minimum: {{ {lo_a} ≤ℤ scaled }},\n"));
@@ -1736,23 +1754,32 @@ fn number_domain(out: &mut String, name: &str, schema: &Value) {
                 checks.push_str(&format!("        if scaled > {hi} {{ return Err(crate::json::INVALID); }}\n"));
                 clauses.push_str(&format!("        ensures minimum {{ {lo_a} ≤ℤ result }}\n"));
                 clauses.push_str(&format!("        ensures maximum {{ result ≤ℤ {hi_a} }}\n"));
+                ctor_clauses.push_str(&format!("        ensures minimum {{ elim result [ Ok v ↦ {lo_a} ≤ℤ v.scaled | Err _ ↦ ⊤ ] }}\n"));
+                ctor_clauses.push_str(&format!("        ensures maximum {{ elim result [ Ok v ↦ v.scaled ≤ℤ {hi_a} | Err _ ↦ ⊤ ] }}\n"));
                 if step > 1 {
                     fields.push_str(&format!("    ghost multipleOf: {{ scaled %ℤ pos {step} ≡ pos 0 }},\n"));
                     checks.push_str(&format!("        if scaled % {step} != 0 {{ return Err(crate::json::INVALID); }}\n"));
                     clauses.push_str(&format!("        ensures multipleOf {{ result %ℤ pos {step} ≡ pos 0 }}\n"));
+                    ctor_clauses.push_str(&format!("        ensures multipleOf {{ elim result [ Ok v ↦ v.scaled %ℤ pos {step} ≡ pos 0 | Err _ ↦ ⊤ ] }}\n"));
                 }
                 let validator = domain_validation(schema, true);
+                let (new_fn, impl_kind) = if validator == "direct" {
+                    (format!("    #[total]\n    pub fn new(value: Decimal) -> crate::json::Parse<Self>\n{ctor_clauses}    {{ Self::from_validated(value) }}\n"), "direct_ctor".to_string())
+                } else {
+                    (String::new(), validator)
+                };
                 out.push_str(&format!("pub struct {name} {{
     value: Decimal,
     scaled: i64,
 {fields}}}
 impl {name} {{
     #[total]
-    fn from_validated(value: Decimal) -> crate::json::Parse<Self> {{
+    fn from_validated(value: Decimal) -> crate::json::Parse<Self>
+{ctor_clauses}    {{
         let Some(scaled) = rwf_rules::parse_scaled_i64(value.as_str(), {scale}u8) else {{ return Err(crate::json::INVALID); }};
 {checks}        Ok(Self {{ value, scaled }})
     }}
-    #[total]
+{new_fn}    #[total]
     pub fn scaled(&self) -> i64
 {clauses}    {{ self.scaled }}
     #[total]
@@ -1760,7 +1787,7 @@ impl {name} {{
     #[total]
     pub fn into_inner(self) -> Decimal {{ self.value }}
 }}
-scaled_domain_impl!({name},{validator});\n"));
+scaled_domain_impl!({name},{impl_kind});\n"));
                 return;
             }
         }
@@ -1773,6 +1800,7 @@ fn emit_array_domain(out: &mut String, name: &str, item: &str, schema: &Value, i
     let mut checks = String::new();
     let mut clauses = String::new();
     let mut borrowed = String::new();
+    let mut ctor_clauses = String::new();
     let mut direct = item_enforced && !schema.yes("uniqueItems");
     for (key, lower) in [("minItems", true), ("maxItems", false)] {
         let Some(raw) = schema.get(key) else { continue; };
@@ -1787,24 +1815,31 @@ fn emit_array_domain(out: &mut String, name: &str, item: &str, schema: &Value, i
         checks.push_str(&format!("        if value.len() {op} {n} {{ return Err(crate::json::INVALID); }}\n"));
         clauses.push_str(&format!("        ensures {key} {{ {res_fact} }}\n"));
         borrowed.push_str(&format!("        ensures {key} {{ {ref_fact} }}\n"));
+        ctor_clauses.push_str(&format!("        ensures {key} {{ elim result [ Ok _ ↦ {fact} | Err _ ↦ ⊤ ] }}\n"));
     }
     let validator = domain_validation(schema, direct);
+    let (new_fn, impl_kind) = if validator == "direct" {
+        (format!("    #[total]\n    pub fn new(value: Vec<{item}>) -> crate::json::Parse<Self>\n{ctor_clauses}    {{ Self::from_validated(value) }}\n"), "direct_ctor".to_string())
+    } else {
+        (String::new(), validator)
+    };
     out.push_str(&format!("pub struct {name} {{
     value: Vec<{item}>,
 {fields}}}
 impl {name} {{
     #[total]
-    fn from_validated(value: Vec<{item}>) -> crate::json::Parse<Self> {{
+    fn from_validated(value: Vec<{item}>) -> crate::json::Parse<Self>
+{ctor_clauses}    {{
 {checks}        Ok(Self {{ value }})
     }}
-    #[total]
+{new_fn}    #[total]
     pub fn as_slice(&self) -> &[{item}]
 {borrowed}    {{ self.value.as_slice() }}
     #[total]
     pub fn into_inner(self) -> Vec<{item}>
 {clauses}    {{ self.value }}
 }}
-array_domain_impl!({name},{item},{validator});\n"));
+array_domain_impl!({name},{item},{impl_kind});\n"));
 }
 
 fn emit_domain(out: &mut String, name: &str, ty: &str, schema: &Value) {

@@ -3,14 +3,26 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_take, same_elements
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use
+    at_set, at_take, drop_at, same_elements
 from Rattle.rwf_rules.crate.needs use
-    bytes_ends_with-returns-goal, bytes_eq-returns-goal, bytes_starts_with-returns-goal
-from RattleGenerated.Prelude use List, [], drop, length, take, ◌∷◌, ◌≡◌
-from native.List use get_elem?, get_elem?-eq-none, length-drop, length-take
-from std.Logic use inl, inr, ◌⊎◌
-from std.Path use ap, refl, sym, ◌∙◌
+    bytes_ends_with-returns-goal, bytes_eq-returns-goal, bytes_starts_with-returns-goal,
+    html_escape_into-loop-i-preserved-goal, html_escape_into-loop-k-preserved-goal,
+    url_decode_component_into-loop-i-preserved-goal, url_decode_component_into-returns-goal,
+    url_encode_has_no_delimiters-returns-goal, url_encode_is_injective-returns-goal,
+    url_encode_round_trips-returns-goal, url_encode_segment_into-loop-i-preserved-goal,
+    url_encode_segment_into-returns-goal
+from Rattle.rwf_rules.specs use
+    from_hex_byte, hex_upper, is_html_safe_byte, is_unreserved_byte,
+    url_decode_from, url_decode_segment, url_encode, url_encode_byte
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, length, take, true, ◌++◌, ◌∷◌, ◌≡◌, ⊤
+from RattleChecker.Goals.EachItem {0} use EachItem
+from native.List use get_elem?, get_elem?-eq-none, length-drop, length-take, set
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌
 
 lt_or_ge : (i n : ℕ) → (i < n) ⊎ (n ≤ i)
 lt_or_ge _ zero = inr omega
@@ -21,6 +33,366 @@ at_drop_k : {A : Type 0} (list : List A) (n k : ℕ) → get_elem? (drop n list)
 at_drop_k list zero k = ap (get_elem? list) omega
 at_drop_k [] (suc _) _ = refl
 at_drop_k (x ∷ rest) (suc n) k = let e : suc n + k ≡ suc (n + k) = omega in at_drop_k rest n k ∙ sym (ap (get_elem? (x ∷ rest)) e)
+
+append_nil : {A : Type 0} (xs : List A) → xs ++ [] ≡ xs
+append_nil [] = refl
+append_nil (x ∷ rest) = ap (λ t. x ∷ t) (append_nil rest)
+
+append_assoc : {A : Type 0} (a b c : List A) → (a ++ b) ++ c ≡ a ++ (b ++ c)
+append_assoc [] _ _ = refl
+append_assoc (x ∷ rest) b c = ap (λ t. x ∷ t) (append_assoc rest b c)
+
+take_all : {A : Type 0} (xs : List A) (n : ℕ) → length xs ≤ n → take n xs ≡ xs
+take_all [] zero _ = refl
+take_all [] (suc _) _ = refl
+take_all (_ ∷ _) zero le = absurd (omega only le)
+take_all (x ∷ rest) (suc n) le = ap (λ t. x ∷ t) (take_all rest n (omega only le))
+
+drop_all : {A : Type 0} (xs : List A) (n : ℕ) → length xs ≤ n → drop n xs ≡ []
+drop_all [] zero _ = refl
+drop_all [] (suc _) _ = refl
+drop_all (_ ∷ _) zero le = absurd (omega only le)
+drop_all (_ ∷ rest) (suc n) le = drop_all rest n (omega only le)
+
+take_step : {A : Type 0} (xs : List A) (i : ℕ) (x : A) → get_elem? xs i ≡ some x → take (i + 1) xs ≡ take i xs ++ [ x ]
+take_step [] _ _ found = absurd (grind only found)
+take_step (y ∷ _) zero x found = grind only found
+take_step (y ∷ rest) (suc i) x found =
+    let e : suc i + 1 ≡ suc (i + 1) = omega in
+    ap (λ n. take n (y ∷ rest)) e
+    ∙ ap (λ t. y ∷ t) (take_step rest i x found)
+
+take_set_end : {A : Type 0} (dst : List A) (out : ℕ) (v : A) → out < length dst → take (out + 1) (set dst out v) ≡ take out dst ++ [ v ]
+take_set_end [] _ _ lt = absurd (omega only lt)
+take_set_end (_ ∷ _) zero _ _ = refl
+take_set_end (y ∷ rest) (suc out) v lt =
+    let e : suc out + 1 ≡ suc (out + 1) = omega in
+    ap (λ n. take n (y ∷ set rest out v)) e
+    ∙ ap (λ t. y ∷ t) (take_set_end rest out v (omega only lt))
+
+length_set : {A : Type 0} (list : List A) (i : ℕ) (v : A) → length (set list i v) ≡ length list
+length_set [] _ _ = refl
+length_set (_ ∷ _) zero _ = refl
+length_set (_ ∷ rest) (suc i) v = ap suc (length_set rest i v)
+
+take_set_3 : {A : Type 0} (dst : List A) (out : ℕ) (a b c : A)
+    → out + 3 ≤ length dst
+    → take (out + 3) (set (set (set dst out a) (out + 1) b) (out + 2) c) ≡ take out dst ++ (a ∷ b ∷ c ∷ [])
+take_set_3 dst out a b c le =
+    let d1 = set dst out a in
+    let d2 = set d1 (out + 1) b in
+    let d3 = set d2 (out + 2) c in
+    let l1 : length d1 ≡ length dst = length_set dst out a in
+    let l2 : length d2 ≡ length d1 = length_set d1 (out + 1) b in
+    let p2 : out + 2 ≡ (out + 1) + 1 = omega in
+    let p3 : out + 3 ≡ (out + 2) + 1 = omega in
+    let e1 : take (out + 1) d1 ≡ take out dst ++ [ a ] = take_set_end dst out a (omega only le) in
+    let e2 : take (out + 2) d2 ≡ take (out + 1) d1 ++ [ b ] =
+        ap (λ n. take n d2) p2 ∙ take_set_end d1 (out + 1) b (omega only (le, l1)) in
+    let e3 : take (out + 3) d3 ≡ take (out + 2) d2 ++ [ c ] =
+        ap (λ n. take n d3) p3 ∙ take_set_end d2 (out + 2) c (omega only (le, l1, l2)) in
+    e3 ∙ ap (λ t. t ++ [ c ]) (e2 ∙ ap (λ t. t ++ [ b ]) e1)
+       ∙ ap (λ t. t ++ [ c ]) (append_assoc (take out dst) [ a ] [ b ])
+       ∙ append_assoc (take out dst) (a ∷ b ∷ []) [ c ]
+
+url_encode_append : (a b : List ℕ) → url_encode (a ++ b) ≡ url_encode a ++ url_encode b
+url_encode_append [] _ = refl
+url_encode_append (x ∷ rest) b =
+    ap (λ t. url_encode_byte x ++ t) (url_encode_append rest b)
+    ∙ sym (append_assoc (url_encode_byte x) (url_encode rest) (url_encode b))
+
+hex_nibble_rt : (n : ℕ) → n < 16 → from_hex_byte (hex_upper n) ≡ some n
+hex_nibble_rt zero _ = refl
+hex_nibble_rt (suc zero) _ = refl
+hex_nibble_rt (suc (suc zero)) _ = refl
+hex_nibble_rt (suc (suc (suc zero))) _ = refl
+hex_nibble_rt (suc (suc (suc (suc zero)))) _ = refl
+hex_nibble_rt (suc (suc (suc (suc (suc zero))))) _ = refl
+hex_nibble_rt (suc (suc (suc (suc (suc (suc zero)))))) _ = refl
+hex_nibble_rt (suc (suc (suc (suc (suc (suc (suc zero))))))) _ = refl
+hex_nibble_rt (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) _ = refl
+hex_nibble_rt (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))) _ = refl
+hex_nibble_rt (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))) _ = refl
+hex_nibble_rt (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))) _ = refl
+hex_nibble_rt (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))) _ = refl
+hex_nibble_rt (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))) _ = refl
+hex_nibble_rt (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))) _ = refl
+hex_nibble_rt (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))) _ = refl
+hex_nibble_rt (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc _)))))))))))))))) lt = absurd (omega only lt)
+
+unreserved_not_pct : (b : ℕ) → is_unreserved_byte b ≡ true → eqb b 37 ≡ false
+unreserved_not_pct b h = grind_qf
+
+bool_cases : (x : Bool) → (x ≡ true) ⊎ (x ≡ false)
+bool_cases true = inl refl
+bool_cases false = inr refl
+
+url_decode_cons_encode_byte : (b : ℕ) (rest : List ℕ) → b < 256
+    → url_decode_segment (url_encode_byte b ++ rest)
+      ≡ elim (url_decode_segment rest) [ none ↦ none | some tail ↦ some (b ∷ tail) ]
+url_decode_cons_encode_byte b rest lt =
+    elim (bool_cases (is_unreserved_byte b)) [
+    | inl u_eq ↦
+        let e_enc : url_encode_byte b ≡ b ∷ [] = ap (λ f. cond f (b ∷ []) (37 ∷ hex_upper (b / 16) ∷ hex_upper (b % 16) ∷ [])) u_eq in
+        let not37 : eqb b 37 ≡ false = unreserved_not_pct b u_eq in
+        ap (λ xs. url_decode_segment (xs ++ rest)) e_enc
+        ∙ ap (λ c. cond c (url_decode_from (some none) rest) (elim (url_decode_from none rest) [ none ↦ none | some tail ↦ some (b ∷ tail) ])) not37
+    | inr u_eq ↦
+        let e_enc : url_encode_byte b ≡ 37 ∷ hex_upper (b / 16) ∷ hex_upper (b % 16) ∷ [] =
+            ap (λ f. cond f (b ∷ []) (37 ∷ hex_upper (b / 16) ∷ hex_upper (b % 16) ∷ [])) u_eq in
+        let hi_rt : from_hex_byte (hex_upper (b / 16)) ≡ some (b / 16) = hex_nibble_rt (b / 16) (omega only lt) in
+        let lo_rt : from_hex_byte (hex_upper (b % 16)) ≡ some (b % 16) = hex_nibble_rt (b % 16) (omega only lt) in
+        let combine : (b / 16) * 16 + (b % 16) ≡ b = omega only lt in
+        ap (λ xs. url_decode_segment (xs ++ rest)) e_enc
+        ∙ ap (λ r. elim r [ none ↦ none | some h ↦ elim (from_hex_byte (hex_upper (b % 16))) [ none ↦ none | some l ↦ elim (url_decode_from none rest) [ none ↦ none | some tail ↦ some ((h * 16 + l) ∷ tail) ] ] ]) hi_rt
+        ∙ ap (λ r. elim r [ none ↦ none | some l ↦ elim (url_decode_from none rest) [ none ↦ none | some tail ↦ some (((b / 16) * 16 + l) ∷ tail) ] ]) lo_rt
+        ∙ ap (λ x. elim (url_decode_from none rest) [ none ↦ none | some tail ↦ some (x ∷ tail) ]) combine
+    ]
+
+url_round_trip_list : (xs : List ℕ) → EachItem ℕ (λ item. item < 2 ^ 8) xs → url_decode_segment (url_encode xs) ≡ some xs
+url_round_trip_list [] _ = refl
+url_round_trip_list (b ∷ rest) items =
+    let b_lt : b < 256 = omega only (items 0 b refl) in
+    let rest_rt : url_decode_segment (url_encode rest) ≡ some rest =
+        url_round_trip_list rest (λ i x p. items (suc i) x p) in
+    url_decode_cons_encode_byte b (url_encode rest) b_lt
+    ∙ ap (λ r. elim r [ none ↦ none | some tail ↦ some (b ∷ tail) ]) rest_rt
+
+hex_upper_safe : (n : ℕ) → n < 16 → (hex_upper n ≢ 47) × (hex_upper n ≢ 63) × (hex_upper n ≢ 35)
+hex_upper_safe n lt = (λ e. grind_qf, λ e. grind_qf, λ e. grind_qf)
+
+url_encode_byte_safe_u : (b i c : ℕ) → is_unreserved_byte b ≡ true → get_elem? (b ∷ []) i ≡ some c → (c ≢ 47) × (c ≢ 63) × (c ≢ 35)
+url_encode_byte_safe_u b zero c u_eq e = (λ eq. grind_qf, λ eq. grind_qf, λ eq. grind_qf)
+url_encode_byte_safe_u _ (suc _) _ _ e = absurd (grind only e)
+
+url_encode_byte_safe_e : (b i c : ℕ) → b < 256 → get_elem? (37 ∷ hex_upper (b / 16) ∷ hex_upper (b % 16) ∷ []) i ≡ some c → (c ≢ 47) × (c ≢ 63) × (c ≢ 35)
+url_encode_byte_safe_e _ zero _ _ e = (λ eq. grind_qf, λ eq. grind_qf, λ eq. grind_qf)
+url_encode_byte_safe_e b (suc zero) c lt e =
+    let ceq : c ≡ hex_upper (b / 16) = grind only e in
+    subst (λ x. (x ≢ 47) × (x ≢ 63) × (x ≢ 35)) (sym ceq) (hex_upper_safe (b / 16) (omega only lt))
+url_encode_byte_safe_e b (suc (suc zero)) c lt e =
+    let ceq : c ≡ hex_upper (b % 16) = grind only e in
+    subst (λ x. (x ≢ 47) × (x ≢ 63) × (x ≢ 35)) (sym ceq) (hex_upper_safe (b % 16) (omega only lt))
+url_encode_byte_safe_e _ (suc (suc (suc _))) _ _ e = absurd (grind only e)
+
+url_encode_byte_safe : (b i c : ℕ) → b < 256 → get_elem? (url_encode_byte b) i ≡ some c → (c ≢ 47) × (c ≢ 63) × (c ≢ 35)
+url_encode_byte_safe b i c lt at_i =
+    elim (bool_cases (is_unreserved_byte b)) [
+    | inl u_eq ↦
+        let e : get_elem? (b ∷ []) i ≡ some c =
+            sym (ap (λ f. get_elem? (cond f (b ∷ []) (37 ∷ hex_upper (b / 16) ∷ hex_upper (b % 16) ∷ [])) i) u_eq) ∙ at_i in
+        url_encode_byte_safe_u b i c u_eq e
+    | inr u_eq ↦
+        let e : get_elem? (37 ∷ hex_upper (b / 16) ∷ hex_upper (b % 16) ∷ []) i ≡ some c =
+            sym (ap (λ f. get_elem? (cond f (b ∷ []) (37 ∷ hex_upper (b / 16) ∷ hex_upper (b % 16) ∷ [])) i) u_eq) ∙ at_i in
+        url_encode_byte_safe_e b i c lt e
+    ]
+
+at_append_cases : {A : Type 0} (front back : List A) (i : ℕ) (x : A)
+    → get_elem? (front ++ back) i ≡ some x
+    → (get_elem? front i ≡ some x) ⊎ ((j : ℕ) × (get_elem? back j ≡ some x))
+at_append_cases [] back i x h = inr (i, h)
+at_append_cases (y ∷ _) _ zero x h = inl h
+at_append_cases (_ ∷ front) back (suc i) x h = at_append_cases front back i x h
+
+url_no_delims_list : (xs : List ℕ) → EachItem ℕ (λ item. item < 2 ^ 8) xs
+    → (i c : ℕ) → get_elem? (url_encode xs) i ≡ some c → (c ≢ 47) × (c ≢ 63) × (c ≢ 35)
+url_no_delims_list [] _ _ _ h = absurd (grind only h)
+url_no_delims_list (b ∷ rest) items i c h =
+    elim (at_append_cases (url_encode_byte b) (url_encode rest) i c h) [
+    | inl left ↦ url_encode_byte_safe b i c (omega only (items 0 b refl)) left
+    | inr right ↦ url_no_delims_list rest (λ k x p. items (suc k) x p) right.0 c right.1
+    ]
+
+pub url_encode_round_trips-returns {𝓁} : url_encode_round_trips-returns-goal {𝓁}
+url_encode_round_trips-returns known = url_round_trip_list known.args.src.now known.ranges.src-items
+
+pub url_encode_is_injective-returns {𝓁} : url_encode_is_injective-returns-goal {𝓁}
+url_encode_is_injective-returns known =
+    let eq : some known.args.left.now ≡ some known.args.right.now =
+        sym (url_round_trip_list known.args.left.now known.ranges.left-items)
+        ∙ ap url_decode_segment known.requires
+        ∙ url_round_trip_list known.args.right.now known.ranges.right-items in
+    grind only eq
+
+pub url_encode_has_no_delimiters-returns {𝓁} : url_encode_has_no_delimiters-returns-goal {𝓁}
+url_encode_has_no_delimiters-returns known = url_no_delims_list known.args.src.now known.ranges.src-items
+
+pub html_escape_into-loop-k-preserved {𝓁} : html_escape_into-loop-k-preserved-goal {𝓁}
+html_escape_into-loop-k-preserved known =
+    let lset : length (set known.loop-k.dst known.loop-k.out known.element-eb.value) ≡ length known.loop-k.dst =
+        length_set known.loop-k.dst known.loop-k.out known.element-eb.value in
+    ( omega only (known.k.is, known.loop-k-test.is, known.len-in-Some-3.ensures.value)
+    , omega only (known.out.is, known.loop-k.invariant.2, known.loop-k-test.is, known.len-in-Some-3.ensures.value, lset)
+    , omega only (known.out.is, known.k.is, known.loop-k.invariant.2, known.loop-k-test.is, known.len-in-Some-3.ensures.value, lset)
+    , λ j byte lt found.
+        elim (at_set known.loop-k.dst known.loop-k.out j known.element-eb.value found) [
+        | inl same ↦
+            let safe = known.html_escape_entity.ensures.entity_safe in
+            let safe_ent = subst (λ o. elim o [ Some e ↦ (i b : ℕ) → i < length e.now → get_elem? e.now i ≡ some b → is_html_safe_byte b ≡ true | None ↦ ⊤ ]) known.in-Some.is safe in
+            let at_eb : get_elem? known.in-Some.field-0.now known.loop-k.k ≡ some known.element-eb.value =
+                sym (ap (λ l. get_elem? l known.loop-k.k) known.as_bytes-eb.ensures.same) ∙ known.element-eb.is in
+            subst (λ b. is_html_safe_byte b ≡ true) (sym same.1)
+                (safe_ent known.loop-k.k known.element-eb.value
+                    (omega only (known.loop-k-test.is, known.len-in-Some-3.ensures.value, ap length known.as_bytes-eb.ensures.same))
+                    at_eb)
+        | inr other ↦
+            known.loop-k.invariant.3 j byte (omega only (lt, known.out.is, other.0)) other.1
+        ]
+    )
+
+pub html_escape_into-loop-i-preserved {𝓁} : html_escape_into-loop-i-preserved-goal {𝓁}
+html_escape_into-loop-i-preserved known =
+    elim known.match-html_escape_entity.branch [
+    | inl way ↦
+        ( omega only (known.i.is, known.loop-i-test.is, known.len.ensures.value)
+        , omega only (way.out-is, way.dst-is, way.loop-k.invariant.1, way.loop-k.dst-keeps_length, known.match-html_escape_entity.dst-keeps_length)
+        , λ j byte lt found.
+            way.loop-k.invariant.3 j byte
+                (omega only (lt, way.out-is))
+                (sym (ap (λ l. get_elem? l j) way.dst-is) ∙ found)
+        )
+    | inr way ↦
+        ( omega only (known.i.is, known.loop-i-test.is, known.len.ensures.value)
+        , omega only (way.out-is, way.out.is, way.if-out-len.is, way.len-in-None.ensures.value, known.match-html_escape_entity.dst-keeps_length)
+        , λ j byte lt found.
+            let found_set : get_elem? (set known.loop-i.dst known.loop-i.out known.element-src.value) j ≡ some byte =
+                sym (ap (λ l. get_elem? l j) way.dst-is) ∙ found in
+            elim (at_set known.loop-i.dst known.loop-i.out j known.element-src.value found_set) [
+            | inl same ↦
+                subst (λ b. is_html_safe_byte b ≡ true) (sym same.1) (known.html_escape_entity.ensures.pass_through_safe way.in-None.is).1
+            | inr other ↦
+                known.loop-i.invariant.2 j byte (omega only (lt, way.out-is, way.out.is, other.0)) other.1
+            ]
+        )
+    ]
+
+pub url_encode_segment_into-loop-i-preserved {𝓁} : url_encode_segment_into-loop-i-preserved-goal {𝓁}
+url_encode_segment_into-loop-i-preserved known =
+    let step_src : take known.i.result known.args.src.now ≡ take known.loop-i.i known.args.src.now ++ [ known.element-src.value ] =
+        ap (λ n. take n known.args.src.now) known.i.is
+        ∙ take_step known.args.src.now known.loop-i.i known.element-src.value known.element-src.is in
+    let enc_step : url_encode (take known.i.result known.args.src.now) ≡ url_encode (take known.loop-i.i known.args.src.now) ++ url_encode_byte known.element-src.value =
+        ap url_encode step_src
+        ∙ url_encode_append (take known.loop-i.i known.args.src.now) [ known.element-src.value ]
+        ∙ ap (λ t. url_encode (take known.loop-i.i known.args.src.now) ++ t) (append_nil (url_encode_byte known.element-src.value)) in
+    elim known.if-is_unreserved_url_byte.branch [
+    | inl way ↦
+        let u_eq : is_unreserved_byte known.element-src.value ≡ true =
+            sym known.is_unreserved_url_byte.ensures.value ∙ way.if-is_unreserved_url_byte.is in
+        let e_byte : url_encode_byte known.element-src.value ≡ [ known.element-src.value ] =
+            ap (λ f. cond f (known.element-src.value ∷ []) (37 ∷ hex_upper (known.element-src.value / 16) ∷ hex_upper (known.element-src.value % 16) ∷ [])) u_eq in
+        ( omega only (known.i.is, known.loop-i-test.is, known.len.ensures.value)
+        , omega only (way.out-is, way.out.is, way.if-out-len.is, way.len-then-is_unreserved_url_byte.ensures.value, known.if-is_unreserved_url_byte.dst-keeps_length)
+        , ap (λ n. take n known.if-is_unreserved_url_byte.dst) (way.out-is ∙ way.out.is)
+          ∙ ap (take (known.loop-i.out + 1)) way.dst-is
+          ∙ take_set_end known.loop-i.dst known.loop-i.out known.element-src.value (omega only (way.if-out-len.is, way.len-then-is_unreserved_url_byte.ensures.value))
+          ∙ ap (λ t. t ++ [ known.element-src.value ]) known.loop-i.invariant.2
+          ∙ sym (ap (λ t. url_encode (take known.loop-i.i known.args.src.now) ++ t) e_byte)
+          ∙ sym enc_step
+        )
+    | inr way ↦
+        let u_eq : is_unreserved_byte known.element-src.value ≡ false =
+            sym known.is_unreserved_url_byte.ensures.value ∙ way.if-is_unreserved_url_byte.is in
+        let e_byte : url_encode_byte known.element-src.value ≡ 37 ∷ hex_upper (known.element-src.value / 16) ∷ hex_upper (known.element-src.value % 16) ∷ [] =
+            ap (λ f. cond f (known.element-src.value ∷ []) (37 ∷ hex_upper (known.element-src.value / 16) ∷ hex_upper (known.element-src.value % 16) ∷ [])) u_eq in
+        ( omega only (known.i.is, known.loop-i-test.is, known.len.ensures.value)
+        , omega only (way.out-is, way.out.is, way.if-len-lt3.is, way.len-else-is_unreserved_url_byte.ensures.value, known.loop-i.invariant.1, known.if-is_unreserved_url_byte.dst-keeps_length)
+        , ap (λ n. take n known.if-is_unreserved_url_byte.dst) (way.out-is ∙ way.out.is)
+          ∙ ap (take (known.loop-i.out + 3)) way.dst-is
+          ∙ take_set_3 known.loop-i.dst known.loop-i.out 37 way.hex_upper_digit-dst.result way.hex_upper_digit-dst-else-is_unreserved_url_byte.result
+              (omega only (way.if-len-lt3.is, way.len-else-is_unreserved_url_byte.ensures.value, known.loop-i.invariant.1))
+          ∙ ap (λ t. t ++ (37 ∷ way.hex_upper_digit-dst.result ∷ way.hex_upper_digit-dst-else-is_unreserved_url_byte.result ∷ [])) known.loop-i.invariant.2
+          ∙ ap (λ h. url_encode (take known.loop-i.i known.args.src.now) ++ (37 ∷ h ∷ way.hex_upper_digit-dst-else-is_unreserved_url_byte.result ∷ [])) way.hex_upper_digit-dst.ensures.value
+          ∙ ap (λ l. url_encode (take known.loop-i.i known.args.src.now) ++ (37 ∷ hex_upper (known.element-src.value / 16) ∷ l ∷ [])) way.hex_upper_digit-dst-else-is_unreserved_url_byte.ensures.value
+          ∙ sym (ap (λ t. url_encode (take known.loop-i.i known.args.src.now) ++ t) e_byte)
+          ∙ sym enc_step
+        )
+    ]
+
+pub url_encode_segment_into-returns {𝓁} : url_encode_segment_into-returns-goal {𝓁}
+url_encode_segment_into-returns known =
+    ( omega only (known.loop-i.invariant.1, ap length known.end-dst)
+    , ap (take known.loop-i.out) known.end-dst
+      ∙ known.loop-i.invariant.2
+      ∙ ap url_encode (take_all known.args.src.now known.loop-i.i (omega only (known.loop-i-test.is, known.len.ensures.value)))
+    )
+
+pub url_decode_component_into-loop-i-preserved {𝓁} : url_decode_component_into-loop-i-preserved-goal {𝓁}
+url_decode_component_into-loop-i-preserved known =
+    elim known.if-b-eq37.branch [
+    | inl way ↦
+        ( omega only (way.i-is, way.i.is, way.if-len-lt3.is, way.len-then-b-eq37.ensures.value, known.loop-i.invariant.0)
+        , omega only (way.out-is, way.out.is, way.if-out-len.is, way.len-then-b-eq37-2.ensures.value, known.if-b-eq37.dst-keeps_length)
+        , λ not_plus rest rest_dec.
+            let drop0 : drop known.loop-i.i known.args.src.now ≡ known.element-src.value ∷ drop (suc known.loop-i.i) known.args.src.now =
+                drop_at known.args.src.now known.loop-i.i known.element-src.is in
+            let s1 : suc known.loop-i.i ≡ known.loop-i.i + 1 = omega in
+            let s2 : suc (suc known.loop-i.i) ≡ known.loop-i.i + 2 = omega in
+            let drop1 : drop (suc known.loop-i.i) known.args.src.now ≡ way.element-src-2.value ∷ drop (suc (suc known.loop-i.i)) known.args.src.now =
+                drop_at known.args.src.now (suc known.loop-i.i) (ap (get_elem? known.args.src.now) s1 ∙ way.element-src-2.is) in
+            let drop2 : drop (suc (suc known.loop-i.i)) known.args.src.now ≡ way.element-src-3.value ∷ drop (suc (suc (suc known.loop-i.i))) known.args.src.now =
+                drop_at known.args.src.now (suc (suc known.loop-i.i)) (ap (get_elem? known.args.src.now) s2 ∙ way.element-src-3.is) in
+            let s3 : suc (suc (suc known.loop-i.i)) ≡ known.if-b-eq37.i = omega only (way.i-is, way.i.is) in
+            let drop3 : drop (suc (suc (suc known.loop-i.i))) known.args.src.now ≡ drop known.if-b-eq37.i known.args.src.now =
+                ap (λ n. drop n known.args.src.now) s3 in
+            let byte_val = way.in-Some.field-0 * 16 + way.in-Some-from_hex_byte.field-0 in
+            let hi_eq : from_hex_byte way.element-src-2.value ≡ some way.in-Some.field-0 =
+                sym way.from_hex_byte-hi.ensures.value ∙ way.in-Some.is in
+            let lo_eq : from_hex_byte way.element-src-3.value ≡ some way.in-Some-from_hex_byte.field-0 =
+                sym way.from_hex_byte-lo.ensures.value ∙ way.in-Some-from_hex_byte.is in
+            let dec_step : url_decode_segment (drop known.loop-i.i known.args.src.now) ≡ some (byte_val ∷ rest) =
+                ap url_decode_segment (drop0 ∙ ap (λ t. known.element-src.value ∷ t) (drop1 ∙ ap (λ t. way.element-src-2.value ∷ t) (drop2 ∙ ap (λ t. way.element-src-3.value ∷ t) drop3)))
+                ∙ ap (λ b. url_decode_segment (b ∷ way.element-src-2.value ∷ way.element-src-3.value ∷ drop known.if-b-eq37.i known.args.src.now)) way.if-b-eq37.is
+                ∙ ap (λ r. elim r [ none ↦ none | some h ↦ elim (from_hex_byte way.element-src-3.value) [ none ↦ none | some l ↦ elim (url_decode_from none (drop known.if-b-eq37.i known.args.src.now)) [ none ↦ none | some tail ↦ some ((h * 16 + l) ∷ tail) ] ] ]) hi_eq
+                ∙ ap (λ r. elim r [ none ↦ none | some l ↦ elim (url_decode_from none (drop known.if-b-eq37.i known.args.src.now)) [ none ↦ none | some tail ↦ some ((way.in-Some.field-0 * 16 + l) ∷ tail) ] ]) lo_eq
+                ∙ ap (λ r. elim r [ none ↦ none | some tail ↦ some (byte_val ∷ tail) ]) rest_dec in
+            let take_step_dst : take known.if-b-eq37.out known.if-b-eq37.dst ≡ take known.loop-i.out known.loop-i.dst ++ [ byte_val ] =
+                ap (λ n. take n known.if-b-eq37.dst) (way.out-is ∙ way.out.is)
+                ∙ ap (take (known.loop-i.out + 1)) way.dst-is
+                ∙ take_set_end known.loop-i.dst known.loop-i.out byte_val (omega only (way.if-out-len.is, way.len-then-b-eq37-2.ensures.value)) in
+            known.loop-i.invariant.2 not_plus (byte_val ∷ rest) dec_step
+            ∙ ap some (sym (append_assoc (take known.loop-i.out known.loop-i.dst) [ byte_val ] rest) ∙ ap (λ t. t ++ rest) (sym take_step_dst))
+        )
+    | inr way ↦
+        elim way.after-if-plus.branch [
+        | inl plus_way ↦
+            ( omega only (way.i-is, plus_way.i-is, plus_way.i.is, known.loop-i-test.is, known.len.ensures.value)
+            , omega only (way.out-is, plus_way.out-is, plus_way.out.is, plus_way.if-out-len-then-b-eq43.is, plus_way.len-then-b-eq43.ensures.value, way.after-if-plus.dst-keeps_length, known.if-b-eq37.dst-keeps_length)
+            , λ not_plus _ _. absurd (grind only (not_plus, plus_way.if-plus.is))
+            )
+        | inr norm_way ↦
+            ( omega only (way.i-is, norm_way.i-is, norm_way.i.is, known.loop-i-test.is, known.len.ensures.value)
+            , omega only (way.out-is, norm_way.out-is, norm_way.out.is, norm_way.if-out-len-else-plus.is, norm_way.len-else-plus.ensures.value, way.after-if-plus.dst-keeps_length, known.if-b-eq37.dst-keeps_length)
+            , λ not_plus rest rest_dec.
+                let drop0 : drop known.loop-i.i known.args.src.now ≡ known.element-src.value ∷ drop (suc known.loop-i.i) known.args.src.now =
+                    drop_at known.args.src.now known.loop-i.i known.element-src.is in
+                let s1 : suc known.loop-i.i ≡ known.if-b-eq37.i = omega only (way.i-is, norm_way.i-is, norm_way.i.is) in
+                let drop1 : drop (suc known.loop-i.i) known.args.src.now ≡ drop known.if-b-eq37.i known.args.src.now =
+                    ap (λ n. drop n known.args.src.now) s1 in
+                let not37 : eqb known.element-src.value 37 ≡ false = grind_qf in
+                let dec_step : url_decode_segment (drop known.loop-i.i known.args.src.now) ≡ some (known.element-src.value ∷ rest) =
+                    ap url_decode_segment (drop0 ∙ ap (λ t. known.element-src.value ∷ t) drop1)
+                    ∙ ap (λ c. cond c (url_decode_from (some none) (drop known.if-b-eq37.i known.args.src.now)) (elim (url_decode_from none (drop known.if-b-eq37.i known.args.src.now)) [ none ↦ none | some tail ↦ some (known.element-src.value ∷ tail) ])) not37
+                    ∙ ap (λ r. elim r [ none ↦ none | some tail ↦ some (known.element-src.value ∷ tail) ]) rest_dec in
+                let take_step_dst : take known.if-b-eq37.out known.if-b-eq37.dst ≡ take known.loop-i.out known.loop-i.dst ++ [ known.element-src.value ] =
+                    ap (λ n. take n known.if-b-eq37.dst) (way.out-is ∙ norm_way.out-is ∙ norm_way.out.is)
+                    ∙ ap (take (known.loop-i.out + 1)) (way.dst-is ∙ norm_way.dst-is)
+                    ∙ take_set_end known.loop-i.dst known.loop-i.out known.element-src.value (omega only (norm_way.if-out-len-else-plus.is, norm_way.len-else-plus.ensures.value)) in
+                known.loop-i.invariant.2 not_plus (known.element-src.value ∷ rest) dec_step
+                ∙ ap some (sym (append_assoc (take known.loop-i.out known.loop-i.dst) [ known.element-src.value ] rest) ∙ ap (λ t. t ++ rest) (sym take_step_dst))
+            )
+        ]
+    ]
+
+pub url_decode_component_into-returns {𝓁} : url_decode_component_into-returns-goal {𝓁}
+url_decode_component_into-returns known = λ not_plus.
+    let drop_nil : drop known.loop-i.i known.args.src.now ≡ [] =
+        drop_all known.args.src.now known.loop-i.i (omega only (known.loop-i-test.is, known.len.ensures.value)) in
+    ( omega only (known.loop-i.invariant.1, ap length known.end-dst)
+    , known.loop-i.invariant.2 not_plus [] (ap url_decode_segment drop_nil)
+      ∙ ap some (append_nil (take known.loop-i.out known.loop-i.dst) ∙ sym (ap (take known.loop-i.out) known.end-dst))
+    )
 
 pub bytes_eq-returns {𝓁} : bytes_eq-returns-goal {𝓁}
 bytes_eq-returns known =

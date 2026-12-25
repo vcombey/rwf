@@ -137,7 +137,7 @@ pub fn prepare(request: Request, schema: &str, names: &[&str]) -> Option<Checked
         let mandatory = required(&spec, key);
         if input.form {
             if let Some(Value::Text(s)) = fields.remove(key) {
-                if !secret { crate::channel::current(|a| { a.fields.insert(key.to_string(), (&s).to_string()); }); }
+                if rwf_rules::should_record_field(secret) { crate::channel::current(|a| { a.fields.insert(key.to_string(), (&s).to_string()); }); }
                 if mandatory || !s.is_empty() { fields.insert(key.clone(), scalar(rule, s, true)); }
             }
         }
@@ -147,7 +147,7 @@ pub fn prepare(request: Request, schema: &str, names: &[&str]) -> Option<Checked
             else if mandatory { Err("required_field") }
             else { Ok(()) };
         if let Some(Value::Text(text)) = raw {
-            if !secret {
+            if rwf_rules::should_record_field(secret) {
                 if !input.form { crate::channel::current(|a| { a.fields.insert(key.to_string(), (text).to_string()); }); }
             }
         }

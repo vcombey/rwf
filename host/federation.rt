@@ -436,13 +436,17 @@ async fn finish<R: Supports<method::GET>>(provider: Provider, callback: RouteUrl
         a.user.clone(),
         a.csrf.clone(),
     ));
-    if headers.contains_key("hx-request") { return Err(OAuthError::BadRequest); }
+    let hx_request = headers.contains_key("hx-request");
+    if hx_request { return Err(OAuthError::BadRequest); }
     let callback_path = valid_callback_path(&callback).ok_or(OAuthError::BadRequest)?;
     let s = settings(provider).ok_or(OAuthError::BadRequest)?;
-    if !get(&headers, "host").eq_ignore_ascii_case(&s.authority) {
+    let host_matches = get(&headers, "host").eq_ignore_ascii_case(&s.authority);
+    if !host_matches {
         return Err(OAuthError::Forbidden);
     }
-    if csrf.is_empty() || user.is_empty() != s.provider.login {
+    let csrf_present = !csrf.is_empty();
+    let login_session_ok = user.is_empty() == s.provider.login;
+    if !csrf_present || !login_session_ok {
         return Err(OAuthError::Forbidden);
     }
 
@@ -456,7 +460,8 @@ async fn finish<R: Supports<method::GET>>(provider: Provider, callback: RouteUrl
     let opened = host::open_cookie(OAUTH_AAD, raw_cookie).ok_or(OAuthError::BadRequest)?;
     let saved = parse(&opened).map_err(|_| OAuthError::BadRequest)?;
     let exp = saved.get("e").and_then(|v| v.integer().ok()).ok_or(OAuthError::BadRequest)?;
-    if exp <= now_secs() {
+    let expired = exp <= now_secs();
+    if expired {
         channel::current(|a| a.response.set_cookie(&oauth_cookie("", 0)));
         return Err(OAuthError::BadRequest);
     }
@@ -466,34 +471,49 @@ async fn finish<R: Supports<method::GET>>(provider: Provider, callback: RouteUrl
     let cookie_state = text("st").ok_or(OAuthError::BadRequest)?;
     let nonce = text("n").ok_or(OAuthError::BadRequest)?.to_string();
     let verifier = text("v").ok_or(OAuthError::BadRequest)?.to_string();
-    if !crypto::equal(cookie_csrf, &csrf)
-        || text("p") != Some(s.provider.name.as_str())
-        || text("i") != Some(s.issuer.as_str())
-        || text("id") != Some(s.id.as_str())
-        || text("cb") != Some(callback_path)
-        || flag("l") != Some(s.provider.login)
-        || text("s") != Some(s.provider.scopes.as_str())
-        || flag("o") != Some(s.provider.offline)
-        || flag("oi") != Some(s.provider.oidc)
-        || !crypto::equal(cookie_state, query_state) {
+    let cookie_csrf_matches = crypto::equal(cookie_csrf, &csrf);
+    let provider_matches = text("p") == Some(s.provider.name.as_str())
+        && text("i") == Some(s.issuer.as_str())
+        && text("id") == Some(s.id.as_str())
+        && text("cb") == Some(callback_path)
+        && flag("l") == Some(s.provider.login)
+        && text("s") == Some(s.provider.scopes.as_str())
+        && flag("o") == Some(s.provider.offline)
+        && flag("oi") == Some(s.provider.oidc);
+    let state_matches = crypto::equal(cookie_state, query_state);
+    if !cookie_csrf_matches || !provider_matches || !state_matches {
         return Err(OAuthError::BadRequest);
     }
 
     // Clear the ephemeral OAuth cookie before checking errors or exchanging the code.
     channel::current(|a| a.response.set_cookie(&oauth_cookie("", 0)));
 
-    if params.contains_key("error")
+    let has_error_or_token_param = params.contains_key("error")
         || params.contains_key("access_token")
         || params.contains_key("refresh_token")
         || params.contains_key("id_token")
-        || params.contains_key("token") {
+        || params.contains_key("token");
+    if has_error_or_token_param {
         return Err(OAuthError::BadRequest);
     }
     let code = params.get("code").filter(|c| !c.is_empty()).ok_or(OAuthError::BadRequest)?;
     let meta = discover(&s.issuer, s.provider.oidc, s.provider.login).ok_or(OAuthError::BadRequest)?;
-    if let Some(cb_iss) = params.get("iss") {
-        if cb_iss != &s.issuer { return Err(OAuthError::BadRequest); }
-    } else if meta.iss_param {
+    let iss_matches = match params.get("iss") {
+        Some(cb_iss) => cb_iss == &s.issuer,
+        None => !meta.iss_param,
+    };
+    if !rwf_rules::oauth_callback_allowed(
+        hx_request,
+        host_matches,
+        csrf_present,
+        login_session_ok,
+        expired,
+        cookie_csrf_matches,
+        provider_matches,
+        state_matches,
+        has_error_or_token_param,
+        iss_matches,
+    ) {
         return Err(OAuthError::BadRequest);
     }
 

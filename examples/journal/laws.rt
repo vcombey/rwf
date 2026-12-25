@@ -4,6 +4,7 @@ use crate::components::social::{self, FavoriteAction, FollowAction};
 use crate::generated::*;
 
 ghost { from Rattle.core.specs.Text.Utf8 use AreScalars, encode_all };
+ghost { from Rattle.rwf_rules.specs use is_html_safe_byte, url_decode_segment, url_encode };
 ghost { from native.List use get_elem?, length };
 ghost { from std.Option use some };
 
@@ -59,7 +60,86 @@ pub fn empty_title_is_rejected(value: String) -> bool
     }
 }
 
-// Form submission and HTMX fragment decisions proved against rwf_rules.
+#[total]
+pub fn empty_body_is_rejected(value: String) -> bool
+    ensures { (chars : List ℕ) → AreScalars chars → value ≡ encode_all chars → length chars ≡ 0 → result ≡ false }
+{
+    match ArticleFormBody::new(value) {
+        Ok(_) => true,
+        Err(_) => false,
+    }
+}
+
+#[total]
+pub fn empty_comment_is_rejected(value: String) -> bool
+    ensures { (chars : List ℕ) → AreScalars chars → value ≡ encode_all chars → length chars ≡ 0 → result ≡ false }
+{
+    match CommentFormBody::new(value) {
+        Ok(_) => true,
+        Err(_) => false,
+    }
+}
+
+// URL segments, slug encoding round-trip / injectivity and HTML anti-XSS escaping.
+
+#[total]
+pub fn article_slug_cannot_be_a_dot_segment(value: String) -> bool
+    requires { (value ≡ [ 46 ]) ⊎ (value ≡ [ 46, 46 ]) }
+    ensures { result ≡ false }
+{
+    match ArticleSlug::new(value) {
+        Ok(_) => true,
+        Err(_) => false,
+    }
+}
+
+#[total]
+pub fn username_cannot_be_a_dot_segment(value: String) -> bool
+    requires { (value ≡ [ 46 ]) ⊎ (value ≡ [ 46, 46 ]) }
+    ensures { result ≡ false }
+{
+    match Username::new(value) {
+        Ok(_) => true,
+        Err(_) => false,
+    }
+}
+
+#[total]
+pub fn article_slug_round_trips(slug: &ArticleSlug)
+    ensures { url_decode_segment (url_encode slug.now.value) ≡ Some slug.now.value }
+{
+    rwf_rules::url_encode_round_trips(slug.as_str().as_bytes());
+}
+
+#[total]
+pub fn article_slug_encoding_is_injective(left: &ArticleSlug, right: &ArticleSlug)
+    requires { url_encode left.now.value ≡ url_encode right.now.value }
+    ensures { left.now.value ≡ right.now.value }
+{
+    rwf_rules::url_encode_is_injective(left.as_str().as_bytes(), right.as_str().as_bytes());
+}
+
+#[total]
+pub fn article_slug_encoding_has_no_delimiters(slug: &ArticleSlug)
+    ensures { (i c : ℕ) → get_elem? (url_encode slug.now.value) i ≡ some c → (c ≢ 47) × (c ≢ 63) × (c ≢ 35) }
+{
+    rwf_rules::url_encode_has_no_delimiters(slug.as_str().as_bytes());
+}
+
+#[total]
+pub fn html_escape_removes_raw_markup(src: &[u8], dst: &mut [u8]) -> Option<usize>
+    ensures {
+        elim result [
+            Some n ↦ (n ≤ length dst.new)
+                × ((j byte : ℕ) → j < n → get_elem? dst.new j ≡ some byte → is_html_safe_byte byte ≡ true)
+          | None ↦ ⊤
+        ]
+    }
+{
+    rwf_rules::html_escape_into(src, dst)
+}
+
+// Form submission, secrets, HTMX fragments, streaming and CSRF decisions.
 
 #[total]
 pub fn invalid_draft_cannot_publish(manual: bool, issues: usize, denied: usize) -> bool
@@ -80,6 +160,13 @@ pub fn preview_never_publishes(manual: bool, issues: usize, denied: usize) -> bo
         rwf_rules::form_decision(true, manual, issues, denied),
         rwf_rules::FormDecision::Submit
     )
+}
+
+#[total]
+pub fn secret_field_never_redisplayed() -> bool
+    ensures { result ≡ false }
+{
+    rwf_rules::should_record_field(true)
 }
 
 #[total]
@@ -107,13 +194,233 @@ pub fn htmx_history_restore_requests_a_page(
 }
 
 #[total]
+pub fn loading_stream_never_runs_for_htmx(
+    http11: bool,
+    is_get: bool,
+    wants_html: bool,
+    route_html: bool,
+    route_streamable: bool,
+    history_restore: bool,
+    is_validate: bool,
+) -> bool
+    ensures { result ≡ false }
+{
+    rwf_rules::can_stream_loading(
+        http11,
+        is_get,
+        wants_html,
+        route_html,
+        route_streamable,
+        true,
+        history_restore,
+        is_validate,
+    )
+}
+
+#[total]
+pub fn loading_stream_never_runs_for_json(
+    http11: bool,
+    is_get: bool,
+    route_html: bool,
+    route_streamable: bool,
+    hx_request: bool,
+    history_restore: bool,
+    is_validate: bool,
+) -> bool
+    ensures { result ≡ false }
+{
+    rwf_rules::can_stream_loading(
+        http11,
+        is_get,
+        false,
+        route_html,
+        route_streamable,
+        hx_request,
+        history_restore,
+        is_validate,
+    )
+}
+
+#[total]
 pub fn invalid_csrf_is_forbidden(login: bool) -> u32
     ensures { result ≡ 403 }
 {
     rwf_rules::csrf(false, login)
 }
 
-// Feed bounds and viewer access decisions.
+// OAuth 2.0 and OpenID Connect callback / ID-token claim guards.
+
+#[total]
+pub fn oauth_rejects_mismatched_state(
+    hx_request: bool,
+    host_matches: bool,
+    csrf_present: bool,
+    login_session_ok: bool,
+    expired: bool,
+    cookie_csrf_matches: bool,
+    provider_matches: bool,
+    has_error_or_token_param: bool,
+    iss_matches: bool,
+) -> bool
+    ensures { result ≡ false }
+{
+    rwf_rules::oauth_callback_allowed(
+        hx_request,
+        host_matches,
+        csrf_present,
+        login_session_ok,
+        expired,
+        cookie_csrf_matches,
+        provider_matches,
+        false,
+        has_error_or_token_param,
+        iss_matches,
+    )
+}
+
+#[total]
+pub fn oauth_rejects_expired_attempt(
+    hx_request: bool,
+    host_matches: bool,
+    csrf_present: bool,
+    login_session_ok: bool,
+    cookie_csrf_matches: bool,
+    provider_matches: bool,
+    state_matches: bool,
+    has_error_or_token_param: bool,
+    iss_matches: bool,
+) -> bool
+    ensures { result ≡ false }
+{
+    rwf_rules::oauth_callback_allowed(
+        hx_request,
+        host_matches,
+        csrf_present,
+        login_session_ok,
+        true,
+        cookie_csrf_matches,
+        provider_matches,
+        state_matches,
+        has_error_or_token_param,
+        iss_matches,
+    )
+}
+
+#[total]
+pub fn oauth_rejects_htmx_callback(
+    host_matches: bool,
+    csrf_present: bool,
+    login_session_ok: bool,
+    expired: bool,
+    cookie_csrf_matches: bool,
+    provider_matches: bool,
+    state_matches: bool,
+    has_error_or_token_param: bool,
+    iss_matches: bool,
+) -> bool
+    ensures { result ≡ false }
+{
+    rwf_rules::oauth_callback_allowed(
+        true,
+        host_matches,
+        csrf_present,
+        login_session_ok,
+        expired,
+        cookie_csrf_matches,
+        provider_matches,
+        state_matches,
+        has_error_or_token_param,
+        iss_matches,
+    )
+}
+
+#[total]
+pub fn oidc_rejects_expired_token(
+    iss_matches: bool,
+    aud_matches: bool,
+    azp_ok: bool,
+    exp: i64,
+    iat: i64,
+    nbf_ok: bool,
+    now: i64,
+    nonce_matches: bool,
+    at_hash_ok: bool,
+    sub_valid: bool,
+) -> bool
+    requires { exp ≤ℤ now }
+    ensures { result ≡ false }
+{
+    rwf_rules::oidc_claims_valid(
+        iss_matches,
+        aud_matches,
+        azp_ok,
+        exp,
+        iat,
+        nbf_ok,
+        now,
+        nonce_matches,
+        at_hash_ok,
+        sub_valid,
+    )
+}
+
+#[total]
+pub fn oidc_rejects_wrong_nonce(
+    iss_matches: bool,
+    aud_matches: bool,
+    azp_ok: bool,
+    exp: i64,
+    iat: i64,
+    nbf_ok: bool,
+    now: i64,
+    at_hash_ok: bool,
+    sub_valid: bool,
+) -> bool
+    ensures { result ≡ false }
+{
+    rwf_rules::oidc_claims_valid(
+        iss_matches,
+        aud_matches,
+        azp_ok,
+        exp,
+        iat,
+        nbf_ok,
+        now,
+        false,
+        at_hash_ok,
+        sub_valid,
+    )
+}
+
+#[total]
+pub fn oidc_rejects_wrong_issuer(
+    aud_matches: bool,
+    azp_ok: bool,
+    exp: i64,
+    iat: i64,
+    nbf_ok: bool,
+    now: i64,
+    nonce_matches: bool,
+    at_hash_ok: bool,
+    sub_valid: bool,
+) -> bool
+    ensures { result ≡ false }
+{
+    rwf_rules::oidc_claims_valid(
+        false,
+        aud_matches,
+        azp_ok,
+        exp,
+        iat,
+        nbf_ok,
+        now,
+        nonce_matches,
+        at_hash_ok,
+        sub_valid,
+    )
+}
+
+// Feed bounds, pagination arithmetic and viewer access decisions.
 
 #[total]
 pub fn negative_page_is_rejected(page: i32) -> bool
@@ -135,6 +442,20 @@ pub fn page_beyond_limit_is_rejected(page: i32) -> bool
         Ok(_) => true,
         Err(_) => false,
     }
+}
+
+#[total]
+pub fn page_offset_is_bounded(page: &PageNumber) -> i32
+    ensures { (pos 0 ≤ℤ result) × (result ≤ℤ pos 999990) }
+{
+    feed::page_offset(page)
+}
+
+#[total]
+pub fn pagination_count_is_positive(page: Option<&PageNumber>, more: bool) -> i32
+    ensures { pos 1 ≤ℤ result }
+{
+    feed::pagination_count(page, more)
 }
 
 #[total]

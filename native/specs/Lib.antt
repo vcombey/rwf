@@ -1,9 +1,9 @@
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
 from native.Bool use eqb, leb, ltb
 from native.List use drop, get_elem?, length, take
-from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
-from std.List use List, [], ◌∷◌
-from std.Option use some
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
 abbrev pub in_ranges : List (ℕ × ℕ) → ℕ → Bool
@@ -52,3 +52,55 @@ IsEmailShape bytes =
     × (length bytes ≤ 318)
     × ((at : ℕ) × (0 < at) × (at ≤ 64) × (at + 1 < length bytes) × (length bytes ≤ at + 254)
         × (get_elem? bytes at ≡ some 64))
+
+abbrev pub is_html_safe_byte : ℕ → Bool
+is_html_safe_byte b =
+    not (eqb b 60) && not (eqb b 62) && not (eqb b 34) && not (eqb b 39)
+
+abbrev pub is_unreserved_byte : ℕ → Bool
+is_unreserved_byte b =
+    is_alnum b || eqb b 45 || eqb b 46 || eqb b 95 || eqb b 126
+
+abbrev pub hex_upper : ℕ → ℕ
+hex_upper n = cond (ltb n 10) (48 + n) (55 + n)
+
+abbrev pub from_hex_byte : ℕ → Option ℕ
+from_hex_byte b =
+    cond (is_digit b) (some (b - 48))
+        (cond (leb 65 b && leb b 70) (some (b - 55))
+            (cond (leb 97 b && leb b 102) (some (b - 87)) none))
+
+abbrev pub url_encode_byte : ℕ → List ℕ
+url_encode_byte b =
+    cond (is_unreserved_byte b) (b ∷ []) (37 ∷ hex_upper (b / 16) ∷ hex_upper (b % 16) ∷ [])
+
+abbrev pub url_encode : List ℕ → List ℕ
+url_encode [] = []
+url_encode (b ∷ rest) = url_encode_byte b ++ url_encode rest
+
+abbrev pub url_decode_from : Option (Option ℕ) → List ℕ → Option (List ℕ)
+url_decode_from none [] = some []
+url_decode_from (some _) [] = none
+url_decode_from none (b ∷ rest) =
+    cond (eqb b 37)
+        (url_decode_from (some none) rest)
+        (elim (url_decode_from none rest) [
+        | none ↦ none
+        | some tail ↦ some (b ∷ tail)
+        ])
+url_decode_from (some none) (hi ∷ rest) =
+    elim (from_hex_byte hi) [
+    | none ↦ none
+    | some h ↦ url_decode_from (some (some h)) rest
+    ]
+url_decode_from (some (some h)) (lo ∷ rest) =
+    elim (from_hex_byte lo) [
+    | none ↦ none
+    | some l ↦ elim (url_decode_from none rest) [
+        | none ↦ none
+        | some tail ↦ some ((h * 16 + l) ∷ tail)
+        ]
+    ]
+
+abbrev pub url_decode_segment : List ℕ → Option (List ℕ)
+url_decode_segment xs = url_decode_from none xs

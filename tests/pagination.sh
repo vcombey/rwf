@@ -11,6 +11,8 @@ if [[ ${1:-} == --prepare ]]; then
         "$2/app/openapi.input.json" >"$2/wide.json"
     jq '.components.schemas.NewPassword.minLength = 6' \
         "$2/app/openapi.input.json" >"$2/short_password.json"
+    jq 'del(.components.schemas.ArticleSlug.not)' \
+        "$2/app/openapi.input.json" >"$2/dot_slug.json"
     fixtures=$root/tests/openapi
     bash "$root/tools/stage.sh" app "$2/refinements" "$fixtures/requests" "$root/starter"
     jq -f "$fixtures/refinements.jq" "$fixtures/requests.json" >"$2/refinements/openapi.input.json"
@@ -57,6 +59,13 @@ if bazel build "//$pkg/app:app" "${bazel_args[@]}" >"$tmp/log" 2>&1 || ! grep -q
     exit 1
 fi
 echo 'PASS weakening NewPassword.minLength invalidates the password law proof'
+cp "$inputs/dot_slug.json" "$tmp/app/openapi.input.json"
+generate
+if bazel build "//$pkg/app:app" "${bazel_args[@]}" >"$tmp/log" 2>&1 || ! grep -q 'article_slug_cannot_be_a_dot_segment' "$tmp/log"; then
+    tail -100 "$tmp/log" >&2
+    exit 1
+fi
+echo 'PASS dropping ArticleSlug dot-segment exclusion invalidates the slug law proof'
 
 # Formally prove all 60+ generated refinement domains and downstream #[total]
 # consumers (safe_div, total_cents, first_tag, uuid_hyphen, date_sep, etc.).

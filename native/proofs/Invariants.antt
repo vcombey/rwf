@@ -6,10 +6,14 @@ from RattleGenerated.Prelude use
     Bool, List, Some, cond, drop, eqb, false, length, pos, take, true, ℤ, ◌&&◌, ◌||◌, ◌≡◌, ◌≤ℤ◌
 from Rattle.rwf_rules.crate.given use
     byte_in_ranges-given, bytes_ends_with-given, bytes_eq-given, bytes_in_ranges-given,
-    bytes_starts_with-given, is_date_bytes-given, is_email-given, is_ipv4-given,
-    is_time_bytes-given, is_uuid-given, parse_scaled_i64-given
-from Rattle.rwf_rules.specs use in_ranges, is_digit, is_hex, matches_class
+    bytes_starts_with-given, html_escape_into-given, is_date_bytes-given, is_email-given,
+    is_ipv4-given, is_time_bytes-given, is_uuid-given, parse_scaled_i64-given,
+    url_decode_component_into-given, url_encode_segment_into-given
+from Rattle.rwf_rules.specs use
+    in_ranges, is_digit, is_hex, is_html_safe_byte, matches_class, url_decode_segment, url_encode
 from native.List use get_elem?
+from std.Option use Option, some
+from std.List use ◌++◌
 
 abbrev pub bytes_eq {𝓁} : bytes_eq-given {𝓁, _}
 bytes_eq = record {
@@ -90,4 +94,37 @@ parse_scaled_i64 = record {
   loop-r-measure = λ now. now.last_nz + 1 - now.r;
   loop-z = λ now. now.z ≤ now.shift_u;
   loop-z-measure = λ now. now.shift_u - now.z;
+}
+
+abbrev pub html_escape_into {𝓁} : html_escape_into-given {𝓁, _}
+html_escape_into = record {
+  loop-i = λ now.
+    (now.i ≤ length now.src.now)
+    × (now.out ≤ length now.dst.old)
+    × ((j byte : ℕ) → j < now.out → get_elem? now.dst.old j ≡ some byte → is_html_safe_byte byte ≡ true);
+  loop-i-measure = λ now. length now.src - now.i;
+  loop-k = λ now.
+    (now.k ≤ length now.eb.now)
+    × (now.out ≤ length now.dst.old)
+    × (now.out + (length now.eb.now - now.k) ≤ length now.dst.old)
+    × ((j byte : ℕ) → j < now.out → get_elem? now.dst.old j ≡ some byte → is_html_safe_byte byte ≡ true);
+  loop-k-measure = λ now. length now.eb - now.k;
+}
+
+abbrev pub url_encode_segment_into {𝓁} : url_encode_segment_into-given {𝓁, _}
+url_encode_segment_into = record {
+  loop-i = λ now.
+    (now.i ≤ length now.src.now)
+    × (now.out ≤ length now.dst.old)
+    × (take now.out now.dst.old ≡ url_encode (take now.i now.src.now));
+  loop-i-measure = λ now. length now.src - now.i;
+}
+
+abbrev pub url_decode_component_into {𝓁} : url_decode_component_into-given {𝓁, _}
+url_decode_component_into = record {
+  loop-i = λ now.
+    (now.i ≤ length now.src.now)
+    × (now.out ≤ length now.dst.old)
+    × (now.plus ≡ false → (rest : List ℕ) → url_decode_segment (drop now.i now.src.now) ≡ some rest → url_decode_segment now.src.now ≡ some (take now.out now.dst.old ++ rest));
+  loop-i-measure = λ now. length now.src - now.i;
 }

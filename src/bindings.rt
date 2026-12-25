@@ -100,6 +100,14 @@ macro_rules! scaled_domain_impl {
         }
         scaled_domain_impl!($name);
     };
+    ($name:ident, direct_ctor) => {
+        impl $crate::json::Decode for $name {
+            fn decode(value: &$crate::json::Value) -> $crate::json::Parse<Self> {
+                Self::new($crate::json::Decode::decode(value)?)
+            }
+        }
+        scaled_domain_impl!($name);
+    };
     ($name:ident, $spec:literal) => {
         impl $name {
             pub fn new(value: $crate::json::Decimal) -> $crate::json::Parse<Self> {
@@ -150,6 +158,14 @@ macro_rules! array_domain_impl {
                 Self::from_validated(value)
             }
         }
+        impl $crate::json::Decode for $name {
+            fn decode(value: &$crate::json::Value) -> $crate::json::Parse<Self> {
+                Self::new($crate::json::Decode::decode(value)?)
+            }
+        }
+        array_domain_impl!($name, $item);
+    };
+    ($name:ident, $item:ty, direct_ctor) => {
         impl $crate::json::Decode for $name {
             fn decode(value: &$crate::json::Value) -> $crate::json::Parse<Self> {
                 Self::new($crate::json::Decode::decode(value)?)

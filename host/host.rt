@@ -614,7 +614,16 @@ async fn run(
     a.refresh = refresh;
     let needs_session = anonymous && r.session && !mutation && r.access != "visitor";
     let mut set_cookie = String::new();
-    let a = if let Some(stream) = delivery.filter(|_| r.method=="GET" && !api && r.html && generated::can_stream(r.name)) {
+    let a = if let Some(stream) = delivery.filter(|_| rwf_rules::can_stream_loading(
+        true,
+        r.method == "GET",
+        !api,
+        r.html,
+        generated::can_stream(r.name),
+        h.contains_key("hx-request"),
+        h.contains_key("hx-history-restore-request"),
+        h.contains_key("rwf-validate"),
+    )) {
         // Acquire the session before streaming headers.
         if needs_session {
             (csrf, set_cookie) = rotate("", false);

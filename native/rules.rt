@@ -67,6 +67,247 @@ pub fn html_fragment(wants_html: bool, hx_request: bool, history_restore: bool, 
     wants_html && hx_request && !history_restore && !(boosted_get && !has_target)
 }
 
+pub fn should_record_field(secret: bool) -> bool
+    ensures secret_never_recorded { secret ≡ true → result ≡ false }
+{
+    !secret
+}
+
+pub fn can_stream_loading(
+    http11: bool,
+    is_get: bool,
+    wants_html: bool,
+    route_html: bool,
+    route_streamable: bool,
+    hx_request: bool,
+    history_restore: bool,
+    is_validate: bool,
+) -> bool
+    ensures needs_http11 { http11 ≡ false → result ≡ false }
+    ensures needs_get { is_get ≡ false → result ≡ false }
+    ensures needs_html { wants_html ≡ false → result ≡ false }
+    ensures needs_route_html { route_html ≡ false → result ≡ false }
+    ensures needs_streamable { route_streamable ≡ false → result ≡ false }
+    ensures no_htmx { hx_request ≡ true → result ≡ false }
+    ensures no_history_restore { history_restore ≡ true → result ≡ false }
+    ensures no_validate { is_validate ≡ true → result ≡ false }
+{
+    http11 && is_get && wants_html && route_html && route_streamable
+        && !hx_request && !history_restore && !is_validate
+}
+
+pub fn oauth_callback_allowed(
+    hx_request: bool,
+    host_matches: bool,
+    csrf_present: bool,
+    login_session_ok: bool,
+    expired: bool,
+    cookie_csrf_matches: bool,
+    provider_matches: bool,
+    state_matches: bool,
+    has_error_or_token_param: bool,
+    iss_matches: bool,
+) -> bool
+    ensures no_htmx { hx_request ≡ true → result ≡ false }
+    ensures needs_host { host_matches ≡ false → result ≡ false }
+    ensures needs_csrf { csrf_present ≡ false → result ≡ false }
+    ensures needs_session_state { login_session_ok ≡ false → result ≡ false }
+    ensures not_expired { expired ≡ true → result ≡ false }
+    ensures needs_cookie_csrf { cookie_csrf_matches ≡ false → result ≡ false }
+    ensures needs_provider { provider_matches ≡ false → result ≡ false }
+    ensures needs_state { state_matches ≡ false → result ≡ false }
+    ensures no_error_or_token { has_error_or_token_param ≡ true → result ≡ false }
+    ensures needs_issuer { iss_matches ≡ false → result ≡ false }
+{
+    !hx_request && host_matches && csrf_present && login_session_ok && !expired
+        && cookie_csrf_matches && provider_matches && state_matches
+        && !has_error_or_token_param && iss_matches
+}
+
+pub fn oidc_claims_valid(
+    iss_matches: bool,
+    aud_matches: bool,
+    azp_ok: bool,
+    exp: i64,
+    iat: i64,
+    nbf_ok: bool,
+    now: i64,
+    nonce_matches: bool,
+    at_hash_ok: bool,
+    sub_valid: bool,
+) -> bool
+    ensures needs_iss { iss_matches ≡ false → result ≡ false }
+    ensures needs_aud { aud_matches ≡ false → result ≡ false }
+    ensures needs_azp { azp_ok ≡ false → result ≡ false }
+    ensures not_expired { exp ≤ℤ now → result ≡ false }
+    ensures not_future_iat { ¬ (iat ≤ℤ now) → result ≡ false }
+    ensures needs_nbf { nbf_ok ≡ false → result ≡ false }
+    ensures needs_nonce { nonce_matches ≡ false → result ≡ false }
+    ensures needs_at_hash { at_hash_ok ≡ false → result ≡ false }
+    ensures needs_sub { sub_valid ≡ false → result ≡ false }
+{
+    iss_matches && aud_matches && azp_ok
+        && exp > now && iat <= now && iat >= now.saturating_sub(300)
+        && nbf_ok && nonce_matches && at_hash_ok && sub_valid
+}
+
+pub fn html_escape_entity(b: u8) -> Option<&'static str>
+    ensures escapes_amp { b ≡ 38 → elim result [ Some _ ↦ ⊤ | None ↦ ⊥ ] }
+    ensures escapes_lt { b ≡ 60 → elim result [ Some _ ↦ ⊤ | None ↦ ⊥ ] }
+    ensures escapes_gt { b ≡ 62 → elim result [ Some _ ↦ ⊤ | None ↦ ⊥ ] }
+    ensures escapes_apos { b ≡ 39 → elim result [ Some _ ↦ ⊤ | None ↦ ⊥ ] }
+    ensures escapes_quot { b ≡ 34 → elim result [ Some _ ↦ ⊤ | None ↦ ⊥ ] }
+    ensures pass_through_safe { result ≡ None → (b ≢ 38) × (specs.is_html_safe_byte b ≡ true) }
+    ensures entity_safe {
+        elim result [
+            Some e ↦ (i byte : ℕ) → i < length e.now → get_elem? e.now i ≡ some byte → specs.is_html_safe_byte byte ≡ true
+          | None ↦ ⊤
+        ]
+    }
+{
+    match b {
+        b'&' => Some("&amp;"),
+        b'<' => Some("&lt;"),
+        b'>' => Some("&gt;"),
+        b'\'' => Some("&#39;"),
+        b'"' => Some("&quot;"),
+        _ => None,
+    }
+}
+
+pub fn html_escape_into(src: &[u8], dst: &mut [u8]) -> Option<usize>
+    ensures {
+        elim result [
+            Some n ↦ (n ≤ length dst.new)
+                × ((j byte : ℕ) → j < n → get_elem? dst.new j ≡ some byte → specs.is_html_safe_byte byte ≡ true)
+          | None ↦ ⊤
+        ]
+    }
+{
+    let mut i = 0usize;
+    let mut out = 0usize;
+    while i < src.len() {
+        let b = src[i];
+        match html_escape_entity(b) {
+            Some(ent) => {
+                let eb = ent.as_bytes();
+                if dst.len() - out < eb.len() { return None; }
+                let mut k = 0usize;
+                while k < eb.len() {
+                    dst[out] = eb[k];
+                    out += 1;
+                    k += 1;
+                }
+            }
+            None => {
+                if out >= dst.len() { return None; }
+                dst[out] = b;
+                out += 1;
+            }
+        }
+        i += 1;
+    }
+    Some(out)
+}
+
+pub fn is_unreserved_url_byte(b: u8) -> bool
+    ensures { result ≡ specs.is_unreserved_byte b }
+{
+    is_alnum(b) || b == b'-' || b == b'.' || b == b'_' || b == b'~'
+}
+
+pub fn hex_upper_digit(n: u8) -> u8
+    requires { n < 16 }
+    ensures { result ≡ specs.hex_upper n }
+{
+    if n < 10 { 48 + n } else { 55 + n }
+}
+
+pub fn from_hex_byte(b: u8) -> Option<u8>
+    ensures { result ≡ specs.from_hex_byte b }
+{
+    if is_digit(b) { Some(b - 48) }
+    else if b >= 65 && b <= 70 { Some(b - 55) }
+    else if b >= 97 && b <= 102 { Some(b - 87) }
+    else { None }
+}
+
+pub fn url_encode_segment_into(src: &[u8], dst: &mut [u8]) -> Option<usize>
+    ensures {
+        elim result [
+            Some n ↦ (n ≤ length dst.new) × (take n dst.new ≡ specs.url_encode src.now)
+          | None ↦ ⊤
+        ]
+    }
+{
+    let mut i = 0usize;
+    let mut out = 0usize;
+    while i < src.len() {
+        let b = src[i];
+        if is_unreserved_url_byte(b) {
+            if out >= dst.len() { return None; }
+            dst[out] = b;
+            out += 1;
+        } else {
+            if dst.len() - out < 3 { return None; }
+            dst[out] = b'%';
+            dst[out + 1] = hex_upper_digit(b / 16);
+            dst[out + 2] = hex_upper_digit(b % 16);
+            out += 3;
+        }
+        i += 1;
+    }
+    Some(out)
+}
+
+pub fn url_decode_component_into(src: &[u8], plus: bool, dst: &mut [u8]) -> Option<usize>
+    ensures {
+        plus ≡ false → elim result [
+            Some n ↦ (n ≤ length dst.new) × (specs.url_decode_segment src.now ≡ Some (take n dst.new))
+          | None ↦ ⊤
+        ]
+    }
+{
+    let mut i = 0usize;
+    let mut out = 0usize;
+    while i < src.len() {
+        let b = src[i];
+        if b == b'%' {
+            if src.len() - i < 3 { return None; }
+            let Some(hi) = from_hex_byte(src[i + 1]) else { return None; };
+            let Some(lo) = from_hex_byte(src[i + 2]) else { return None; };
+            if out >= dst.len() { return None; }
+            dst[out] = hi * 16 + lo;
+            out += 1;
+            i += 3;
+        } else if plus && b == b'+' {
+            if out >= dst.len() { return None; }
+            dst[out] = b' ';
+            out += 1;
+            i += 1;
+        } else {
+            if out >= dst.len() { return None; }
+            dst[out] = b;
+            out += 1;
+            i += 1;
+        }
+    }
+    Some(out)
+}
+
+pub fn url_encode_round_trips(src: &[u8])
+    ensures { specs.url_decode_segment (specs.url_encode src.now) ≡ Some src.now }
+{}
+
+pub fn url_encode_is_injective(left: &[u8], right: &[u8])
+    requires { specs.url_encode left.now ≡ specs.url_encode right.now }
+    ensures { left.now ≡ right.now }
+{}
+
+pub fn url_encode_has_no_delimiters(src: &[u8])
+    ensures { (i c : ℕ) → get_elem? (specs.url_encode src.now) i ≡ some c → (c ≢ 47) × (c ≢ 63) × (c ≢ 35) }
+{}
+
 fn is_digit(b: u8) -> bool
     ensures { result ≡ specs.is_digit b }
 {

@@ -203,11 +203,11 @@ grep -Fq 'ghost minItems: { 1 ≤ length value }' generated.rt
 grep -Fq 'ghost maximum: { scaled ≤ℤ pos 99999999 }' generated.rt
 grep -Fq 'pub enum Status { Draft, Published, Archived }' generated.rt
 grep -Fq 'pub enum EmptyEnum {}' generated.rt
-grep -Fq 'domain_impl!(Version,String,direct);' generated.rt
+grep -Fq 'domain_impl!(Version,String,direct_ctor);' generated.rt
 grep -Fq 'domain_impl!(BigNfa,String,' generated.rt
-if grep -Fq 'domain_impl!(BigNfa,String,direct)' generated.rt; then echo "BigNfa should fall back to runtime NFA" >&2; exit 1; fi
-grep -Fq 'array_domain_impl!(RefInitialsList,Initials,direct);' generated.rt
-if grep -Fq 'array_domain_impl!(MinLenNames,String,direct)' generated.rt; then echo "MinLenNames must keep runtime item validation" >&2; exit 1; fi
+if grep -Fq 'domain_impl!(BigNfa,String,direct_ctor)' generated.rt; then echo "BigNfa should fall back to runtime NFA" >&2; exit 1; fi
+grep -Fq 'array_domain_impl!(RefInitialsList,Initials,direct_ctor);' generated.rt
+if grep -Fq 'array_domain_impl!(MinLenNames,String,direct_ctor)' generated.rt; then echo "MinLenNames must keep runtime item validation" >&2; exit 1; fi
 grep -Fq 'ghost not_0: { value ≢ pos 1 }' generated.rt
 if grep -Eq 'pub fn (NotAnEmail|BAD123)\b|pub enum (MailEnum|PatternEnum|LengthPatternEnum) \{[^}]*(NotAnEmail|BAD123)' generated.rt; then echo "Unsound enum constructor leaked into generated.rt" >&2; exit 1; fi
 sed '/^fn main() { host::main(); }$/d' main.rt >entry
