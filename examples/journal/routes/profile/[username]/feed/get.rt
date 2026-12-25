@@ -4,14 +4,39 @@ use crate::components::feed::{feed, Source};
 use crate::generated::*;
 use crate::components::profile::Tab;
 
+fn should_refresh(
+    id: &UserId,
+    favorites: bool,
+    articles: &[Change<db::Articles>],
+    stars: &[Change<db::ArticleFavorites>],
+    users: &[Change<db::Users>],
+) -> bool {
+    if !stars.is_empty() {
+        return true;
+    }
+    if favorites {
+        !users.is_empty() || articles.iter().any(|c| !matches!(c, Change::Insert(_)))
+    } else {
+        any_change(users, |u| u.id.same(id)) || any_change(articles, |a| a.author_id.same(id))
+    }
+}
+
 pub async fn action(ctx: Context, username: Username, page: Option<PageNumber>, favorites: Option<bool>) -> Action<ProfileFeedResponse> {
     let profile = sql!("
       SELECT id FROM users WHERE username = {username}
     ").await?;
     let fav = favorites.unwrap_or(false);
-    crate::refresh::profile(&None, &profile.id, fav, async {
-        let tab = if fav { Tab::Favorites } else { Tab::Published };
-        let posts = feed(Source::Profile(ctx.user, username, tab), page).await?;
-        Ok(ProfileFeedResponse::Status200(posts))
-    }).await
+    auto_refresh(
+        watch!(
+            (db::Articles, db::ArticleFavorites, db::Users),
+            |articles, stars, users| {
+                should_refresh(&profile.id, fav, articles, stars, users)
+            }
+        ),
+        async {
+            let tab = if fav { Tab::Favorites } else { Tab::Published };
+            let posts = feed(Source::Profile(ctx.user, username, tab), page).await?;
+            Ok(ProfileFeedResponse::Status200(posts))
+        },
+    ).await
 }

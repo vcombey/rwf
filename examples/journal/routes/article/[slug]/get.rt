@@ -42,6 +42,181 @@ async fn load_article(user: Option<UserId>, slug: ArticleSlug) -> Task<ArticleVi
     Ok(a)
 }
 
+async fn render_article<F: Format<ArticleDetails>>(
+    ctx: Context,
+    slug: ArticleSlug,
+    loaded: Option<ArticleView>,
+) -> Action<ArticleResponse<F>> {
+    let a = match loaded {
+        Some(article) => article,
+        None => load_article(ctx.user.clone(), slug.clone()).await?,
+    };
+    let comments = sql!("
+      SELECT
+        c.id,
+        c.body,
+        u.username,
+        to_char(c.created_at, 'Mon DD, YYYY') AS published,
+        coalesce(c.author_id = {ctx.user}, false) AS owner
+      FROM article_comments c
+      JOIN articles a ON a.id = c.article_id
+      JOIN users u ON u.id = c.author_id
+      WHERE a.slug = {slug}
+      ORDER BY c.id DESC
+    ").await?;
+    let body = F::respond(a.article, |post| {
+        let signed = ctx.user.is_some();
+        let edit = if a.owner {
+            html! {
+              <ui-button>
+                <a data-slot="button" hx-sync="body:replace" href={url!(/editor/{slug})}>
+                  {"Edit article"}
+                </a>
+              </ui-button>
+              <ui-button>
+                <button
+                  data-slot="button"
+                  data-variant="destructive"
+                  type="button"
+                  data-rwf-form-error="journal-form-error"
+                  hx-delete={url!(/article/{slug})}
+                >
+                  {"Delete article"}
+                </button>
+              </ui-button>
+            }
+        } else { html! {} };
+        let add = if signed {
+            html! {
+              <div id={format!("comment-slot-{}",slug.to_string())} hx-preserve="true">
+                <a
+                  href={url!(/article/{slug}/comments)}
+                  hx-get={url!(/article/{slug}/comments)}
+                  hx-trigger="load"
+                  hx-select="#comment-form"
+                  hx-swap="outerHTML ignoreTitle:true"
+                  hx-push-url="false"
+                >
+                  {"Write a comment"}
+                </a>
+              </div>
+            }
+        } else {
+            html! {
+              <p>
+                <a hx-sync="body:replace" href={url!(/login)}>Sign in</a>
+                {" or "}
+                <a hx-sync="body:replace" href={url!(/register)}>create an account</a>
+                {" to leave a comment."}
+              </p>
+            }
+        };
+        let discussion = html! {
+          for c in comments {
+            <article class="grid gap-2 py-4 wrap-anywhere">
+              <section><p class="whitespace-pre-wrap">{c.body}</p></section>
+              <footer
+                class="flex flex-wrap items-center justify-between gap-2 text-sm text-(--ui-muted-foreground)"
+              >
+                <div>
+                  <a hx-sync="body:replace" href={url!(/profile/{c.username})}>{c.username}</a>
+                  <small class="ms-2">{c.published}</small>
+                </div>
+                {if c.owner {
+                  html! {
+                    <ui-button>
+                      <button
+                        data-slot="button"
+                        data-variant="destructive"
+                        type="button"
+                        hx-push-url="false"
+                        hx-target="this"
+                        hx-swap="none"
+                        data-rwf-form-error="journal-form-error"
+                        hx-delete={url!(/article/{slug}/comments/{c.id})}
+                      >
+                        {"Delete comment"}
+                      </button>
+                    </ui-button>
+                  }
+                } else { html! {} }}
+              </footer>
+            </article>
+          }
+        };
+        Ok(html! {
+          <head>
+            <title>{post.title}</title>
+            <meta name="description" content={post.description} />
+          </head>
+          <header class="grid gap-3 wrap-anywhere">
+            <h1 class="text-3xl font-semibold">{post.title}</h1>
+            <p>{post.description}</p>
+            <div class="flex flex-wrap items-center gap-2">
+              <div>
+                <a hx-sync="body:replace" href={url!(/profile/{post.author.username})}>
+                  {post.author.username}
+                </a>
+                <small class="ms-2">{a.published}</small>
+              </div>
+              {edit}
+              <Follow
+                name={&post.author.username}
+                action={follow_action(signed, a.owner, post.author.following)}
+              />
+              <Favorite
+                slug={&slug}
+                count={post.favoritesCount}
+                action={favorite_action(signed, post.favorited)}
+              />
+            </div>
+          </header>
+          <div class="grid max-w-2xl gap-6">
+            <div
+              class="prose prose-neutral dark:prose-invert whitespace-pre-wrap wrap-anywhere"
+              hx-disable="true"
+              data-markdown="true"
+            >
+              {post.body}
+            </div>
+            <div class="flex flex-wrap gap-2 empty:hidden">
+              <Tags items={post.tagList} />
+            </div>
+            <section class="grid gap-4">
+              <h2 class="text-lg font-semibold">Comments</h2>
+              {add}
+              {discussion}
+            </section>
+          </div>
+        })
+    })?;
+    Ok(ArticleResponse::Status200(body))
+}
+
+fn should_refresh(
+    slug: &ArticleSlug,
+    id: &ArticleId,
+    author: &UserId,
+    viewer: &Option<UserId>,
+    articles: &[Change<db::Articles>],
+    comments: &[Change<db::ArticleComments>],
+    favorites: &[Change<db::ArticleFavorites>],
+    users: &[Change<db::Users>],
+    follows: &[Change<db::Follows>],
+) -> bool {
+    if !users.is_empty() {
+        return true;
+    }
+    if let Some(user) = viewer {
+        if any_change(follows, |f| f.follower.same(user) && f.followed.same(author)) {
+            return true;
+        }
+    }
+    any_change(articles, |a| a.slug.same(slug) || a.id.same(id))
+        || any_change(comments, |c| c.article_id.same(id))
+        || any_change(favorites, |f| f.article_id.same(id))
+}
+
 pub async fn action<F: Format<ArticleDetails>>(ctx: Context, slug: ArticleSlug) -> Action<ArticleResponse<F>> {
     if F::json() {
         let a = load_article(ctx.user, slug).await?;
@@ -61,152 +236,26 @@ pub async fn action<F: Format<ArticleDetails>>(ctx: Context, slug: ArticleSlug) 
         (a.id.clone(), a.author_id.clone(), Some(a))
     };
     let viewer = ctx.user.clone();
-    crate::refresh::article(&slug, &article_id, &author_id, &viewer, async {
-        let a = match loaded {
-            Some(article) => article,
-            None => load_article(ctx.user.clone(), slug.clone()).await?,
-        };
-        let comments = sql!("
-          SELECT
-            c.id,
-            c.body,
-            u.username,
-            to_char(c.created_at, 'Mon DD, YYYY') AS published,
-            coalesce(c.author_id = {ctx.user}, false) AS owner
-          FROM article_comments c
-          JOIN articles a ON a.id = c.article_id
-          JOIN users u ON u.id = c.author_id
-          WHERE a.slug = {slug}
-          ORDER BY c.id DESC
-        ").await?;
-        let body = F::respond(a.article, |post| {
-            let signed = ctx.user.is_some();
-            let edit = if a.owner {
-                html! {
-                  <ui-button>
-                    <a data-slot="button" hx-sync="body:replace" href={url!(/editor/{slug})}>
-                      {"Edit article"}
-                    </a>
-                  </ui-button>
-                  <ui-button>
-                    <button
-                      data-slot="button"
-                      data-variant="destructive"
-                      type="button"
-                      data-rwf-form-error="journal-form-error"
-                      hx-delete={url!(/article/{slug})}
-                    >
-                      {"Delete article"}
-                    </button>
-                  </ui-button>
+    let render = render_article(ctx, slug.clone(), loaded);
+    if viewer.is_some() {
+        auto_refresh(
+            watch!(
+                (db::Articles, db::ArticleComments, db::ArticleFavorites, db::Users, db::Follows),
+                |articles, comments, favorites, users, follows| {
+                    should_refresh(&slug, &article_id, &author_id, &viewer, articles, comments, favorites, users, follows)
                 }
-            } else { html! {} };
-            let add = if signed {
-                html! {
-                  <div id={format!("comment-slot-{}",slug.to_string())} hx-preserve="true">
-                    <a
-                      href={url!(/article/{slug}/comments)}
-                      hx-get={url!(/article/{slug}/comments)}
-                      hx-trigger="load"
-                      hx-select="#comment-form"
-                      hx-swap="outerHTML ignoreTitle:true"
-                      hx-push-url="false"
-                    >
-                      {"Write a comment"}
-                    </a>
-                  </div>
+            ),
+            render,
+        ).await
+    } else {
+        auto_refresh(
+            watch!(
+                (db::Articles, db::ArticleComments, db::ArticleFavorites, db::Users),
+                |articles, comments, favorites, users| {
+                    should_refresh(&slug, &article_id, &author_id, &None, articles, comments, favorites, users, &[])
                 }
-            } else {
-                html! {
-                  <p>
-                    <a hx-sync="body:replace" href={url!(/login)}>Sign in</a>
-                    {" or "}
-                    <a hx-sync="body:replace" href={url!(/register)}>create an account</a>
-                    {" to leave a comment."}
-                  </p>
-                }
-            };
-            let discussion = html! {
-              for c in comments {
-                <article class="grid gap-2 py-4 wrap-anywhere">
-                  <section><p class="whitespace-pre-wrap">{c.body}</p></section>
-                  <footer
-                    class="flex flex-wrap items-center justify-between gap-2 text-sm text-(--ui-muted-foreground)"
-                  >
-                    <div>
-                      <a hx-sync="body:replace" href={url!(/profile/{c.username})}>
-                        {c.username}
-                      </a>
-                      <small class="ms-2">{c.published}</small>
-                    </div>
-                    {if c.owner {
-                      html! {
-                        <ui-button>
-                          <button
-                            data-slot="button"
-                            data-variant="destructive"
-                            type="button"
-                            hx-push-url="false"
-                            hx-target="this"
-                            hx-swap="none"
-                            data-rwf-form-error="journal-form-error"
-                            hx-delete={url!(/article/{slug}/comments/{c.id})}
-                          >
-                            {"Delete comment"}
-                          </button>
-                        </ui-button>
-                      }
-                    } else { html! {} }}
-                  </footer>
-                </article>
-              }
-            };
-            Ok(html! {
-              <head>
-                <title>{post.title}</title>
-                <meta name="description" content={post.description} />
-              </head>
-              <header class="grid gap-3 wrap-anywhere">
-                <h1 class="text-3xl font-semibold">{post.title}</h1>
-                <p>{post.description}</p>
-                <div class="flex flex-wrap items-center gap-2">
-                  <div>
-                    <a hx-sync="body:replace" href={url!(/profile/{post.author.username})}>
-                      {post.author.username}
-                    </a>
-                    <small class="ms-2">{a.published}</small>
-                  </div>
-                  {edit}
-                  <Follow
-                    name={&post.author.username}
-                    action={follow_action(signed, a.owner, post.author.following)}
-                  />
-                  <Favorite
-                    slug={&slug}
-                    count={post.favoritesCount}
-                    action={favorite_action(signed, post.favorited)}
-                  />
-                </div>
-              </header>
-              <div class="grid max-w-2xl gap-6">
-                <div
-                  class="prose prose-neutral dark:prose-invert whitespace-pre-wrap wrap-anywhere"
-                  hx-disable="true"
-                  data-markdown="true"
-                >
-                  {post.body}
-                </div>
-                <div class="flex flex-wrap gap-2 empty:hidden">
-                  <Tags items={post.tagList} />
-                </div>
-                <section class="grid gap-4">
-                  <h2 class="text-lg font-semibold">Comments</h2>
-                  {add}
-                  {discussion}
-                </section>
-              </div>
-            })
-        })?;
-        Ok(ArticleResponse::Status200(body))
-    }).await
+            ),
+            render,
+        ).await
+    }
 }

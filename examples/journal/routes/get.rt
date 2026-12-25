@@ -1,15 +1,51 @@
 #![dialect(Rattle)]
 use crate::rwf::*;
-use crate::components::feed::{feed, home, Source};
+use crate::components::feed::{feed, home, HomeFeed, Source};
 use crate::generated::*;
 use crate::components::social::tags;
+
+fn has_tag(article: &db::Articles, topic: &str) -> bool {
+    article.tags.iter().any(|t| t.as_deref() == Some(topic))
+}
+
+fn tags_changed(articles: &[Change<db::Articles>]) -> bool {
+    articles.iter().any(|change| match change {
+        Change::Insert(a) => !a.tags.is_empty(),
+        Change::Delete(a) => !a.tags.is_empty(),
+        Change::Update { old, new } => old.tags != new.tags,
+    })
+}
+
+fn should_refresh(
+    selection: &HomeFeed,
+    tag: &Option<String>,
+    follows: &[Change<db::Follows>],
+    articles: &[Change<db::Articles>],
+    favorites: &[Change<db::ArticleFavorites>],
+    users: &[Change<db::Users>],
+) -> bool {
+    if !users.is_empty() || !favorites.is_empty() {
+        return true;
+    }
+    if let HomeFeed::Following(id) = selection {
+        if any_change(follows, |f| f.follower.same(id)) {
+            return true;
+        }
+    }
+    match tag {
+        Some(topic) if !topic.is_empty() => {
+            any_change(articles, |a| has_tag(a, topic)) || tags_changed(articles)
+        }
+        _ => !articles.is_empty(),
+    }
+}
 
 pub async fn action(ctx: Visitor, tag: Option<String>, filter: Option<FeedFilter>, page: Option<PageNumber>) -> Action<HomeResponse> {
     let signed = ctx.user.is_some();
     let selection = home(ctx.user, filter);
     let selected = selection.clone();
     let topic = tag.clone();
-    crate::refresh::home(&selected, &topic, true, async {
+    let render = async {
         let active = match &tag {
             Some(t) if !t.is_empty() => format!("#{t}"),
             _ => String::new(),
@@ -62,5 +98,26 @@ pub async fn action(ctx: Visitor, tag: Option<String>, filter: Option<FeedFilter
             </aside>
           </div>
         }))
-    }).await
+    };
+    if let HomeFeed::Following(_) = selected {
+        auto_refresh(
+            watch!(
+                (db::Follows, db::Articles, db::ArticleFavorites, db::Users),
+                |follows, articles, favorites, users| {
+                    should_refresh(&selected, &topic, follows, articles, favorites, users)
+                }
+            ),
+            render,
+        ).await
+    } else {
+        auto_refresh(
+            watch!(
+                (db::Articles, db::ArticleFavorites, db::Users),
+                |articles, favorites, users| {
+                    should_refresh(&selected, &topic, &[], articles, favorites, users)
+                }
+            ),
+            render,
+        ).await
+    }
 }

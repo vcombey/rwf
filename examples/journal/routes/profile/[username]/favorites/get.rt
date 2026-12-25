@@ -1,8 +1,53 @@
 #![dialect(Rattle)]
 use crate::rwf::*;
-use crate::components::profile::{profile, Tab};
+use crate::components::profile::{load_profile, render_profile, Tab};
 use crate::generated::*;
 
+fn should_refresh(
+    viewer: &Option<UserId>,
+    id: &UserId,
+    follows: &[Change<db::Follows>],
+    articles: &[Change<db::Articles>],
+    stars: &[Change<db::ArticleFavorites>],
+    users: &[Change<db::Users>],
+) -> bool {
+    if !stars.is_empty() || !users.is_empty() {
+        return true;
+    }
+    if let Some(user) = viewer {
+        if any_change(follows, |f| f.follower.same(user) && f.followed.same(id)) {
+            return true;
+        }
+    }
+    articles.iter().any(|c| !matches!(c, Change::Insert(_)))
+}
+
 pub async fn action(ctx: Context, username: Username, page: Option<PageNumber>) -> Action<ProfileFavoritesResponse> {
-    Ok(ProfileFavoritesResponse::Status200(profile(ctx, username, page, Tab::Favorites).await?))
+    let user = load_profile(ctx.user.clone(), username.clone()).await?;
+    let viewer = ctx.user.clone();
+    let profile_id = user.id.clone();
+    let render = async {
+        Ok(ProfileFavoritesResponse::Status200(render_profile(ctx.user, user, username, page, Tab::Favorites).await?))
+    };
+    if viewer.is_some() {
+        auto_refresh(
+            watch!(
+                (db::Follows, db::Articles, db::ArticleFavorites, db::Users),
+                |follows, articles, stars, users| {
+                    should_refresh(&viewer, &profile_id, follows, articles, stars, users)
+                }
+            ),
+            render,
+        ).await
+    } else {
+        auto_refresh(
+            watch!(
+                (db::Articles, db::ArticleFavorites, db::Users),
+                |articles, stars, users| {
+                    should_refresh(&None, &profile_id, &[], articles, stars, users)
+                }
+            ),
+            render,
+        ).await
+    }
 }

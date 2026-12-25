@@ -25,7 +25,6 @@ bash "$tests/compile.sh" offline
 while IFS=$'\t' read -r route before after diagnostic; do
     file=route_$route.rt
     if [[ $route == mcp ]]; then file=mcp.rt; fi
-    if [[ $route == refresh ]]; then file=refresh.rt; fi
     cp "$file" original
     jq -Rrsj --arg from "$before" --arg to "$after" '
       index($from) as $i | if $i == null then error("missing " + $from)

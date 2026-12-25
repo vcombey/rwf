@@ -89,7 +89,8 @@ created with `pg_ctl -D "$cluster" -m fast -w stop` after the preview is finishe
    check migrations and fixtures with `rwf db check`, then apply the schema to the disposable database
    **before** checking the app. For Auto Refresh, run `rwf install-refresh` after migrations
    and when upgrading from `refresh.json`. Use `watch!` to choose tables and supply a
-   typed predicate to `auto_refresh` as in Journal's `refresh.rt`.
+   typed predicate to `auto_refresh` directly in each route, as in Journal's
+   `routes/article/[slug]/get.rt`.
    Sessions and CSRF tokens live in stateless
    encrypted `rwf_session` cookies (ChaCha20-Poly1305) with no session table;
    `rwf dev` persists a local key in `.rwf_session_key` (or set `RWF_SESSION_KEY`).

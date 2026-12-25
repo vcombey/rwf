@@ -17,7 +17,7 @@ rwf install-refresh
 rwf dev --port 8000
 ```
 
-Open http://127.0.0.1:8000 and sign in with the public fixture `camille@example.test` and its demo password `journal-demo`. Publish an article and open it in two tabs. Posting a comment in one tab refreshes the other. PostgreSQL records committed row changes in `rwf_runtime.change_notifications`, and the [refresh predicates](refresh.rt) receive typed `Change<Row>` batches for each watched table to decide whether a view should re-render.
+Open http://127.0.0.1:8000 and sign in with the public fixture `camille@example.test` and its demo password `journal-demo`. Publish an article and open it in two tabs. Posting a comment in one tab refreshes the other. PostgreSQL records committed row changes in `rwf_runtime.change_notifications`, and each route's [refresh predicate](routes/article/[slug]/get.rt) receives typed `Change<Row>` batches for each watched table to decide whether the view should re-render.
 
 [OpenAPI](openapi.yaml) describes the HTTP surface. Explore the [article page](routes/article/[slug]/get.rt), [comment action](routes/article/[slug]/comments/post.rt) and [MCP tool selection](mcp.rt). The stylesheet in `static/` is precompiled.
 

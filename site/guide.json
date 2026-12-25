@@ -99,10 +99,10 @@
               "Watch the second tab",
               "Observer le second onglet"
             ],
-            "file": "examples/journal/refresh.rt",
+            "file": "examples/journal/routes/article/[slug]/get.rt",
             "lines": [
-              74,
-              96
+              196,
+              218
             ],
             "detail": [
               "The other tab updates automatically. Open a different article and repeat the test. Its comment list stays unchanged.",
@@ -721,17 +721,17 @@
           "Suivez un article dans plusieurs onglets avec PostgreSQL et les WebSockets."
         ],
         "section": [
-          "Write a typed refresh predicate",
-          "Écrire un prédicat de rafraîchissement typé"
+          "Write a typed refresh predicate in the route",
+          "Écrire un prédicat de rafraîchissement typé dans la route"
         ],
-        "file": "examples/journal/refresh.rt",
+        "file": "examples/journal/routes/article/[slug]/get.rt",
         "lines": [
-          74,
-          126
+          196,
+          261
         ],
         "detail": [
-          "Choose tables with <code>watch!</code>. The predicate receives one <code>&amp;[Change&lt;Row&gt;]</code> per table. For comments, <code>c.article_id.same(id)</code> checks whether the comment belongs to this article. Passing a user ID fails at compile time. Returning false skips rendering.",
-          "Choisissez les tables avec <code>watch!</code>. Le prédicat reçoit un <code>&amp;[Change&lt;Row&gt;]</code> par table. Pour les commentaires, <code>c.article_id.same(id)</code> vérifie que le commentaire appartient à cet article. Passer un identifiant utilisateur provoque une erreur de compilation. Si le prédicat renvoie faux, RWF évite le rendu."
+          "Declare watched tables with <code>watch!</code> directly inside the route. The predicate receives one <code>&amp;[Change&lt;Row&gt;]</code> per table. For comments, <code>c.article_id.same(id)</code> checks whether the comment belongs to this article. Passing a user ID fails at compile time. Returning false skips rendering.",
+          "Déclarez les tables surveillées avec <code>watch!</code> directement dans la route. Le prédicat reçoit un <code>&amp;[Change&lt;Row&gt;]</code> par table. Pour les commentaires, <code>c.article_id.same(id)</code> vérifie que le commentaire appartient à cet article. Passer un identifiant utilisateur provoque une erreur de compilation. Si le prédicat renvoie faux, RWF évite le rendu."
         ],
         "steps": [
           {
@@ -742,8 +742,8 @@
             ],
             "file": "examples/journal/routes/article/[slug]/get.rt",
             "lines": [
-              52,
-              68
+              227,
+              240
             ],
             "detail": [
               "When you open an article, Journal gets the article and author IDs from the full query. When a batch of changes arrives, Journal reads just those IDs first. If someone comments on another article, the predicate skips the full article and comments queries.",

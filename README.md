@@ -26,7 +26,7 @@ pub async fn action<F: Format<Greeting>>(_config: Config, name: String) -> Actio
 - **Typed SQL** checks statements against PostgreSQL during generation. [Search articles](examples/journal/routes/articles/query.rt) with optional filters.
 - **HTML and HTMX** share actions, typed links and validation. [Post a comment](examples/journal/routes/article/[slug]/comments/get.rt) without losing your place.
 - **Streaming route responses** send bytes progressively over HTTP/1.1. See the [route and client examples](docs/streaming.md) and the [standalone HTTP client](http-client/lib.rt).
-- **Auto Refresh** uses PostgreSQL triggers, `rwf_runtime.change_notifications` and WebSockets. [Decide which typed table changes refresh a page](examples/journal/refresh.rt) with `auto_refresh` and `watch!`.
+- **Auto Refresh** uses PostgreSQL triggers, `rwf_runtime.change_notifications` and WebSockets. [Decide which typed table changes refresh a page](examples/journal/routes/article/[slug]/get.rt) directly in each route with `auto_refresh` and `watch!`.
 - **Translations** come from [a MessageFormat 2 catalog](examples/journal/messages.mf2.json). [Login](examples/journal/routes/login/get.rt) uses the request locale for errors.
 - **Dependent types** carry OpenAPI bounds into [Journal’s pagination calculation](examples/journal/README.md#what-rattle-checks-in-the-feed). RWF generates ghost fields for integer bounds and Unicode string lengths. Pure [framework rules](native/rules.rt) use `#![total]` by default. The [Journal policies](examples/journal/specs/policy.rt) check how a supplied length or row count maps to an HTTP status. This property does not verify the database, the supplied count or the entire application.
 
