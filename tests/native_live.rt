@@ -10,7 +10,31 @@ pub async fn test() {
     publish(vec!["last".to_string()]);
     assert_eq!(since(&mut slow).unwrap(),since(&mut early).unwrap());
     assert!(since(&mut slow).unwrap().is_empty());
-    println!("PASS independent live cursors and snapshot fallback after overflow");
+    assert!(allowed_origin("localhost:8000", "http://localhost:8000", None));
+    assert!(allowed_origin("127.0.0.1:8000", "http://127.0.0.1:8000", None));
+    assert!(!allowed_origin("journal.example.test", "https://journal.example.test", None));
+    assert!(allowed_origin(
+        "journal.example.test",
+        "https://journal.example.test",
+        Some("https://journal.example.test")
+    ));
+    assert!(allowed_origin(
+        "journal.example.test",
+        "https://journal.example.test",
+        Some("https://journal.example.test/")
+    ));
+    assert!(!allowed_origin(
+        "journal.example.test",
+        "https://evil.example",
+        Some("https://journal.example.test")
+    ));
+    assert!(!allowed_origin(
+        "localhost:8000",
+        "http://localhost:8000",
+        Some("https://journal.example.test")
+    ));
+    assert!(!allowed_origin("localhost:8000", "http://localhost:8000", Some("bad-origin")));
+    println!("PASS independent live cursors, WebSocket origin checks and snapshot fallback after overflow");
     assert_eq!(
         crypto::accept("dGhlIHNhbXBsZSBub25jZQ=="),
         "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="

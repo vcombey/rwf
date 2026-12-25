@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: rwf-journal
+    runtime: image
+    plan: free
+    image:
+      url: ghcr.io/vcombey/rwf-journal:latest
+    healthCheckPath: /healthz
+    envVars:
+      - key: RWF_WORKERS
+        value: "1"
+      - key: RWF_DEMO_RESET_HOURS
+        value: "6"

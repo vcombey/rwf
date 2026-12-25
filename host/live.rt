@@ -400,13 +400,33 @@ async fn frame_body(stream:&TcpStream, first:u8) -> Option<(u8,Vec<u8>)> {
     if !stream.read_exact(&mut bytes[from..]).await.ok()? {return None;}
     receive(&mut bytes.as_slice())
 }
+fn allowed_origin(host: &str, origin: &str, configured: Option<&str>) -> bool {
+    if let Some(raw) = configured {
+        let expected = raw.trim_end_matches('/');
+        if let Some(authority) = expected
+            .strip_prefix("https://")
+            .or_else(|| expected.strip_prefix("http://"))
+        {
+            if !authority.is_empty() && !authority.contains('/') {
+                return host.eq_ignore_ascii_case(authority)
+                    && origin.eq_ignore_ascii_case(expected);
+            }
+        }
+        return false;
+    }
+    matches!(host.split(':').next(), Some("localhost" | "127.0.0.1"))
+        && origin == format!("http://{host}")
+}
+
 pub async fn socket(req: http::Request, stream: TcpStream) {
     let h = &req.h;
     let host = get(h, "host");
     let key = get(h, "sec-websocket-key");
+    let configured = std::env::var("RWF_ORIGIN")
+        .ok()
+        .filter(|s| !s.is_empty());
     if req.method != "GET"
-        || !matches!(host.split(':').next(), Some("localhost" | "127.0.0.1"))
-        || get(h, "origin") != format!("http://{host}")
+        || !allowed_origin(host, get(h, "origin"), configured.as_deref())
         || !get(h, "upgrade").eq_ignore_ascii_case("websocket")
         || !get(h, "connection")
             .split(',')

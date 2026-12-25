@@ -1,0 +1,108 @@
+name: Journal Demo Image
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'examples/journal/**'
+      - 'host/**'
+      - 'src/**'
+      - 'native/**'
+      - 'compiler/**'
+      - 'browser/**'
+      - 'tools/**'
+      - 'deploy/journal/**'
+      - 'rwf'
+      - '.github/workflows/journal-demo.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: journal-demo-image
+  cancel-in-progress: true
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Build verified Journal binary
+        run: |
+          mkdir -p build
+          chmod 777 build
+          db=$(docker run --rm -d -e POSTGRES_HOST_AUTH_METHOD=trust postgres:17-alpine -c listen_addresses=127.0.0.1)
+          trap 'docker stop "$db" >/dev/null 2>&1 || true' EXIT
+          until docker exec "$db" pg_isready -h 127.0.0.1 -U postgres; do sleep 1; done
+          docker exec -i "$db" psql -X -v ON_ERROR_STOP=1 -U postgres <examples/journal/Migrations/000_journal_schema.sql
+          docker run --rm --user 0 --platform linux/amd64 --entrypoint /bin/bash \
+            --network "container:$db" -e PGUSER=postgres -e PGDATABASE=postgres \
+            -v "$PWD:/repo:ro" -v "$PWD/build:/out" -w /opt/rattle/rattle \
+            ghcr.io/ngomes82/rattle-toolchain@sha256:501c5389f850cc1356c63205587d2d76e04bedc8c134a5a1dbdc0458b72d5972 \
+            -ec 'sha256sum -c ../binaries.sha256
+                 if [[ ! -f /usr/include/curl/curl.h || ! -f /usr/include/openssl/evp.h ]]; then
+                   apt-get update && apt-get install -y --no-install-recommends libcurl4-openssl-dev libssl-dev
+                 fi
+                 owner=$(stat -c %U /opt/rattle/rattle)
+                 export RATTLE_ROOT=$PWD
+                 su -p -s /bin/bash "$owner" -c "set -e
+                   /repo/rwf build --app /repo/examples/journal --out /out/journal-app"'
+          ls -la build/journal-app
+
+      - name: Build demo container image
+        run: |
+          docker build -f deploy/journal/Dockerfile -t ghcr.io/${{ github.repository_owner }}/rwf-journal:latest -t ghcr.io/${{ github.repository_owner }}/rwf-journal:${{ github.sha }} .
+
+      - name: Smoke-test container (HTTP + login + WebSocket Auto Refresh)
+        run: |
+          cid=$(docker run -d -p 18080:8080 -e RWF_ORIGIN=https://journal.example.test ghcr.io/${{ github.repository_owner }}/rwf-journal:latest)
+          trap 'docker logs "$cid" >&2 || true; docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
+          for _ in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:18080/healthz >/dev/null 2>&1; then break; fi
+            sleep 0.5
+          done
+          curl -fsS http://127.0.0.1:18080/healthz | grep -q ok
+          curl -fsS http://127.0.0.1:18080/ | grep -q 'The evening balcony'
+          curl -fsS http://127.0.0.1:18080/login | grep -q 'action="/login"'
+          # Verify WebSocket upgrade accepts the configured RWF_ORIGIN and rejects other origins.
+          python3 - <<'PY'
+          import socket
+          def ws(host, origin):
+              s = socket.create_connection(("127.0.0.1", 18080), timeout=5)
+              req = (
+                  f"GET /_rwf/live HTTP/1.1\r\n"
+                  f"Host: {host}\r\n"
+                  f"Origin: {origin}\r\n"
+                  f"Upgrade: websocket\r\n"
+                  f"Connection: Upgrade\r\n"
+                  f"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+                  f"Sec-WebSocket-Version: 13\r\n"
+                  f"Sec-WebSocket-Protocol: rwf3\r\n\r\n"
+              )
+              s.sendall(req.encode())
+              line = s.recv(4096).decode(errors="replace").splitlines()[0]
+              s.close()
+              return line
+          ok = ws("journal.example.test", "https://journal.example.test")
+          assert "101" in ok, f"expected 101, got {ok!r}"
+          bad = ws("journal.example.test", "https://evil.example")
+          assert "403" in bad, f"expected 403, got {bad!r}"
+          print("PASS container HTTP + WebSocket smoke test")
+          PY
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push image to GHCR
+        run: |
+          docker push ghcr.io/${{ github.repository_owner }}/rwf-journal:latest
+          docker push ghcr.io/${{ github.repository_owner }}/rwf-journal:${{ github.sha }}
