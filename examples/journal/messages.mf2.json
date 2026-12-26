@@ -37,7 +37,10 @@
       "enter_title": "Enter a title",
       "enter_description": "Enter a description",
       "enter_body": "Enter article text",
-      "enter_comment": "Write a comment of 1 to 20,000 characters"
+      "enter_comment": "Write a comment of 1 to 20,000 characters",
+      "welcome_mail_subject": "Welcome to Journal",
+      "welcome_mail_heading": ".input {$username :string}\n{{Welcome to Journal, {$username}!}}",
+      "welcome_mail_body": "Your account is ready. You can publish your first article or adjust your settings at any time."
     },
     "fr": {
       "loading_article": "Chargement de l’article…",
@@ -75,7 +78,10 @@
       "enter_title": "Saisissez un titre",
       "enter_description": "Saisissez une description",
       "enter_body": "Saisissez le texte de l’article",
-      "enter_comment": "Écrivez un commentaire de 1 à 20 000 caractères"
+      "enter_comment": "Écrivez un commentaire de 1 à 20 000 caractères",
+      "welcome_mail_subject": "Bienvenue sur Journal",
+      "welcome_mail_heading": ".input {$username :string}\n{{Bienvenue sur Journal, {$username} !}}",
+      "welcome_mail_body": "Votre compte est prêt. Vous pouvez publier votre premier article ou modifier vos paramètres à tout moment."
     }
   }
 }

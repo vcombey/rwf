@@ -1,0 +1,750 @@
+#![dialect(Rust)]
+
+// Pure Rattle HTML view processing (relative URL absolutization + automatic
+// text/plain derivation), RFC 5322/2045/2047 MIME builder, and Resend JSON
+// payload serialization.
+use crate::crypto;
+use crate::encoding::quote;
+use crate::mailer::{Address, Attachment, MailError};
+use std::fmt::Write;
+
+fn ascii_eq_ci(a: &str, b: &str) -> bool {
+    a.len() == b.len() && a.bytes().zip(b.bytes()).all(|(x, y)| x.to_ascii_lowercase() == y.to_ascii_lowercase())
+}
+
+fn ascii_starts_with_ci(s: &str, prefix: &str) -> bool {
+    s.len() >= prefix.len() && ascii_eq_ci(&s[..prefix.len()], prefix)
+}
+
+fn find_ci(haystack: &str, needle: &str) -> Option<usize> {
+    if needle.is_empty() || needle.len() > haystack.len() {
+        return None;
+    }
+    let hb = haystack.as_bytes();
+    let nb = needle.as_bytes();
+    for i in 0..=hb.len() - nb.len() {
+        if hb[i..i + nb.len()].iter().zip(nb).all(|(a, b)| a.to_ascii_lowercase() == b.to_ascii_lowercase()) {
+            return Some(i);
+        }
+    }
+    None
+}
+
+// Resolve relative href="/..." and src="/..." attributes against `origin`.
+// Fails closed with MailError::MissingOrigin if any relative path appears while
+// `origin` is None, and rejects protocol-relative or script URLs.
+pub fn absolutize_html(html: &str, origin: Option<&str>) -> Result<String, MailError> {
+    let bytes = html.as_bytes();
+    let len = bytes.len();
+    let mut out = String::with_capacity(len + 64);
+    let mut i = 0usize;
+
+    while i < len {
+        if bytes[i] != b'<' {
+            let start = i;
+            while i < len && bytes[i] != b'<' {
+                i += 1;
+            }
+            out.push_str(&html[start..i]);
+            continue;
+        }
+        // HTML comment <!-- ... -->
+        if html[i..].starts_with("<!--") {
+            let end = html[i + 4..].find("-->").map(|p| i + 4 + p + 3).unwrap_or(len);
+            out.push_str(&html[i..end]);
+            i = end;
+            continue;
+        }
+        // DOCTYPE or processing instruction
+        if i + 1 < len && (bytes[i + 1] == b'!' || bytes[i + 1] == b'?') {
+            let end = html[i..].find('>').map(|p| i + p + 1).unwrap_or(len);
+            out.push_str(&html[i..end]);
+            i = end;
+            continue;
+        }
+        // Closing tag
+        if i + 1 < len && bytes[i + 1] == b'/' {
+            let end = html[i..].find('>').map(|p| i + p + 1).unwrap_or(len);
+            out.push_str(&html[i..end]);
+            i = end;
+            continue;
+        }
+        // Opening tag: copy `<tagname`
+        let tag_start = i;
+        i += 1;
+        let name_start = i;
+        while i < len && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'-' || bytes[i] == b':') {
+            i += 1;
+        }
+        let tag_name = &html[name_start..i];
+        if tag_name.is_empty() {
+            out.push('<');
+            continue;
+        }
+        out.push_str(&html[tag_start..i]);
+
+        // Scan attributes until closing `>`
+        while i < len {
+            let ws_start = i;
+            while i < len && bytes[i].is_ascii_whitespace() {
+                i += 1;
+            }
+            out.push_str(&html[ws_start..i]);
+            if i >= len {
+                break;
+            }
+            if bytes[i] == b'>' {
+                out.push('>');
+                i += 1;
+                break;
+            }
+            if bytes[i] == b'/' && i + 1 < len && bytes[i + 1] == b'>' {
+                out.push_str("/>");
+                i += 2;
+                break;
+            }
+            let attr_start = i;
+            while i < len && !bytes[i].is_ascii_whitespace() && bytes[i] != b'=' && bytes[i] != b'>' && bytes[i] != b'/' {
+                i += 1;
+            }
+            let attr_name = &html[attr_start..i];
+            if attr_name.is_empty() {
+                out.push(bytes[i] as char);
+                i += 1;
+                continue;
+            }
+            out.push_str(attr_name);
+
+            let eq_ws = i;
+            while i < len && bytes[i].is_ascii_whitespace() {
+                i += 1;
+            }
+            if i >= len || bytes[i] != b'=' {
+                out.push_str(&html[eq_ws..i]);
+                continue;
+            }
+            out.push_str(&html[eq_ws..=i]);
+            i += 1;
+            let val_ws = i;
+            while i < len && bytes[i].is_ascii_whitespace() {
+                i += 1;
+            }
+            out.push_str(&html[val_ws..i]);
+            if i >= len {
+                break;
+            }
+
+            let is_url_attr = ascii_eq_ci(attr_name, "href") || ascii_eq_ci(attr_name, "src");
+            if bytes[i] == b'"' || bytes[i] == b'\'' {
+                let q = bytes[i];
+                let val_start = i + 1;
+                i += 1;
+                while i < len && bytes[i] != q {
+                    i += 1;
+                }
+                let raw_val = &html[val_start..i];
+                let closed = i < len && bytes[i] == q;
+                if closed {
+                    i += 1;
+                }
+                out.push(q as char);
+                if is_url_attr {
+                    out.push_str(&resolve_url_value(raw_val, origin)?);
+                } else {
+                    out.push_str(raw_val);
+                }
+                if closed {
+                    out.push(q as char);
+                }
+            } else {
+                let val_start = i;
+                while i < len && !bytes[i].is_ascii_whitespace() && bytes[i] != b'>' {
+                    i += 1;
+                }
+                let raw_val = &html[val_start..i];
+                if is_url_attr {
+                    out.push_str(&resolve_url_value(raw_val, origin)?);
+                } else {
+                    out.push_str(raw_val);
+                }
+            }
+        }
+
+        // Skip raw-text element bodies (<style> and <script>) verbatim.
+        if ascii_eq_ci(tag_name, "style") || ascii_eq_ci(tag_name, "script") {
+            let needle = if ascii_eq_ci(tag_name, "style") { "</style>" } else { "</script>" };
+            if let Some(pos) = find_ci(&html[i..], needle) {
+                let end = i + pos + needle.len();
+                out.push_str(&html[i..end]);
+                i = end;
+            } else {
+                out.push_str(&html[i..]);
+                i = len;
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn resolve_url_value(raw: &str, origin: Option<&str>) -> Result<String, MailError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(String::new());
+    }
+    if trimmed.starts_with("//") {
+        return Err(MailError::Invalid("protocol-relative URLs are not allowed in emails".to_string()));
+    }
+    if ascii_starts_with_ci(trimmed, "javascript:") || ascii_starts_with_ci(trimmed, "vbscript:") {
+        return Err(MailError::Invalid("script URLs are not allowed in emails".to_string()));
+    }
+    if trimmed.starts_with('/') {
+        let base = origin.ok_or(MailError::MissingOrigin)?;
+        return Ok(format!("{base}{trimmed}"));
+    }
+    Ok(raw.to_string())
+}
+
+fn decode_entities(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let bytes = s.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'&' {
+            if let Some(semi) = s[i..].find(';') {
+                if semi <= 12 {
+                    let ent = &s[i + 1..i + semi];
+                    let decoded = match ent {
+                        "amp" => Some("&".to_string()),
+                        "lt" => Some("<".to_string()),
+                        "gt" => Some(">".to_string()),
+                        "quot" => Some("\"".to_string()),
+                        "apos" | "#39" | "#x27" | "#X27" => Some("'".to_string()),
+                        "nbsp" => Some(" ".to_string()),
+                        "middot" | "#183" => Some("·".to_string()),
+                        _ if ent.starts_with("#x") || ent.starts_with("#X") => {
+                            u32::from_str_radix(&ent[2..], 16).ok().and_then(char::from_u32).map(|c| c.to_string())
+                        }
+                        _ if ent.starts_with('#') => {
+                            ent[1..].parse::<u32>().ok().and_then(char::from_u32).map(|c| c.to_string())
+                        }
+                        _ => None,
+                    };
+                    if let Some(ch) = decoded {
+                        out.push_str(&ch);
+                        i += semi + 1;
+                        continue;
+                    }
+                }
+            }
+        }
+        let ch = s[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+fn extract_href(tag_attrs: &str) -> Option<String> {
+    let bytes = tag_attrs.as_bytes();
+    let len = bytes.len();
+    let mut i = 0usize;
+    while i < len {
+        while i < len && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i >= len {
+            break;
+        }
+        let start = i;
+        while i < len && !bytes[i].is_ascii_whitespace() && bytes[i] != b'=' && bytes[i] != b'/' {
+            i += 1;
+        }
+        let name = &tag_attrs[start..i];
+        while i < len && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i >= len || bytes[i] != b'=' {
+            continue;
+        }
+        i += 1;
+        while i < len && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i >= len {
+            break;
+        }
+        let val = if bytes[i] == b'"' || bytes[i] == b'\'' {
+            let q = bytes[i];
+            i += 1;
+            let vs = i;
+            while i < len && bytes[i] != q {
+                i += 1;
+            }
+            let slice = &tag_attrs[vs..i];
+            if i < len {
+                i += 1;
+            }
+            slice
+        } else {
+            let vs = i;
+            while i < len && !bytes[i].is_ascii_whitespace() {
+                i += 1;
+            }
+            &tag_attrs[vs..i]
+        };
+        if ascii_eq_ci(name, "href") {
+            return Some(decode_entities(val.trim()));
+        }
+    }
+    None
+}
+
+// Automatically derive a readable text/plain fallback from rendered HTML
+// (modeled after IHP's plain-text derivation, preserving link URLs).
+pub fn html_to_plain_text(html: &str) -> String {
+    let bytes = html.as_bytes();
+    let len = bytes.len();
+    let mut out = String::new();
+    let mut i = 0usize;
+    let mut skip_depth: usize = 0;
+    let mut active_href: Option<String> = None;
+    let mut link_label = String::new();
+
+    while i < len {
+        if bytes[i] == b'<' {
+            if html[i..].starts_with("<!--") {
+                i = html[i + 4..].find("-->").map(|p| i + 4 + p + 3).unwrap_or(len);
+                continue;
+            }
+            let end = html[i..].find('>').map(|p| i + p).unwrap_or(len);
+            let inside = &html[i + 1..end].trim();
+            i = if end < len { end + 1 } else { len };
+
+            let closing = inside.starts_with('/');
+            let rest = if closing { inside[1..].trim() } else { *inside };
+            let name_end = rest
+                .find(|c: char| c.is_ascii_whitespace() || c == '/')
+                .unwrap_or(rest.len());
+            let tag = &rest[..name_end];
+            let attrs = &rest[name_end..];
+
+            if ascii_eq_ci(tag, "head") || ascii_eq_ci(tag, "style") || ascii_eq_ci(tag, "script") {
+                if closing {
+                    skip_depth = skip_depth.saturating_sub(1);
+                } else if !inside.ends_with('/') {
+                    skip_depth += 1;
+                }
+                continue;
+            }
+            if skip_depth > 0 {
+                continue;
+            }
+
+            if ascii_eq_ci(tag, "a") {
+                if !closing {
+                    active_href = extract_href(attrs).filter(|h| !h.is_empty() && !h.starts_with('#'));
+                    link_label.clear();
+                } else if let Some(href) = active_href.take() {
+                    let label = collapse_spaces(&link_label);
+                    if label.is_empty() || label == href {
+                        out.push_str(&href);
+                    } else {
+                        out.push_str(&label);
+                        out.push_str(" (");
+                        out.push_str(&href);
+                        out.push(')');
+                    }
+                    link_label.clear();
+                }
+                continue;
+            }
+
+            if ascii_eq_ci(tag, "br") || ascii_eq_ci(tag, "hr") {
+                push_target(&mut out, &mut link_label, active_href.is_some(), "\n");
+            } else if !closing && ascii_eq_ci(tag, "li") {
+                if active_href.is_none() {
+                    if !out.is_empty() && !out.ends_with('\n') {
+                        out.push('\n');
+                    }
+                    out.push_str("- ");
+                }
+            } else if closing
+                && (ascii_eq_ci(tag, "p")
+                    || ascii_eq_ci(tag, "div")
+                    || ascii_eq_ci(tag, "section")
+                    || ascii_eq_ci(tag, "article")
+                    || ascii_eq_ci(tag, "header")
+                    || ascii_eq_ci(tag, "footer")
+                    || ascii_eq_ci(tag, "main")
+                    || ascii_eq_ci(tag, "h1")
+                    || ascii_eq_ci(tag, "h2")
+                    || ascii_eq_ci(tag, "h3")
+                    || ascii_eq_ci(tag, "h4")
+                    || ascii_eq_ci(tag, "h5")
+                    || ascii_eq_ci(tag, "h6")
+                    || ascii_eq_ci(tag, "li")
+                    || ascii_eq_ci(tag, "tr")
+                    || ascii_eq_ci(tag, "blockquote"))
+            {
+                let nl = if ascii_eq_ci(tag, "li") || ascii_eq_ci(tag, "tr") { "\n" } else { "\n\n" };
+                push_target(&mut out, &mut link_label, active_href.is_some(), nl);
+            }
+        } else {
+            let start = i;
+            while i < len && bytes[i] != b'<' {
+                i += 1;
+            }
+            if skip_depth == 0 {
+                let text = decode_entities(&html[start..i]);
+                push_target(&mut out, &mut link_label, active_href.is_some(), &text);
+            }
+        }
+    }
+
+    if let Some(href) = active_href.take() {
+        let label = collapse_spaces(&link_label);
+        if label.is_empty() || label == href {
+            out.push_str(&href);
+        } else {
+            out.push_str(&label);
+            out.push_str(" (");
+            out.push_str(&href);
+            out.push(')');
+        }
+    }
+
+    normalize_plain_text(&out)
+}
+
+fn push_target(out: &mut String, link_label: &mut String, in_link: bool, text: &str) {
+    if in_link {
+        link_label.push_str(text);
+    } else {
+        out.push_str(text);
+    }
+}
+
+fn collapse_spaces(s: &str) -> String {
+    let mut out = String::new();
+    let mut prev_ws = false;
+    for ch in s.chars() {
+        if ch.is_whitespace() {
+            if !out.is_empty() && !prev_ws {
+                out.push(' ');
+            }
+            prev_ws = true;
+        } else {
+            out.push(ch);
+            prev_ws = false;
+        }
+    }
+    out.trim().to_string()
+}
+
+fn normalize_plain_text(raw: &str) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    for line in raw.split('\n') {
+        let cleaned = collapse_spaces(line);
+        if cleaned.is_empty() {
+            if !lines.is_empty() && !lines.last().unwrap().is_empty() {
+                lines.push(String::new());
+            }
+        } else {
+            lines.push(cleaned);
+        }
+    }
+    while lines.last().map(|s| s.is_empty()).unwrap_or(false) {
+        lines.pop();
+    }
+    lines.join("\n")
+}
+
+// RFC 5322 UTC Date header from Unix timestamp (pure calendar math).
+pub fn format_rfc5322_date(unix_secs: i64) -> String {
+    let secs = if unix_secs < 0 { 0 } else { unix_secs };
+    let days = secs / 86400;
+    let rem = secs % 86400;
+    let hour = rem / 3600;
+    let minute = (rem % 3600) / 60;
+    let second = rem % 60;
+
+    // Howard Hinnant civil-from-days algorithm (1970-01-01 = day 0, Thursday).
+    let dow = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"][(days % 7) as usize];
+    let z = days + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = (z - era * 146097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = (yoe as i64) + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if m <= 2 { y + 1 } else { y };
+    let month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][(m - 1) as usize];
+    format!("{dow}, {d:02} {month} {year:04} {hour:02}:{minute:02}:{second:02} +0000")
+}
+
+// RFC 2047 UTF-8 Base64 encoded-word for non-ASCII header values.
+pub fn encode_rfc2047(text: &str) -> String {
+    let plain_ascii = text.bytes().all(|b| (32..=126).contains(&b)) && !text.contains("=?");
+    if plain_ascii {
+        return text.to_string();
+    }
+    let mut out = String::new();
+    let mut start = 0usize;
+    let bytes = text.as_bytes();
+    while start < bytes.len() {
+        let mut end = (start + 45).min(bytes.len());
+        while end > start && !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        if !out.is_empty() {
+            out.push_str("\r\n ");
+        }
+        out.push_str("=?UTF-8?B?");
+        out.push_str(&crypto::base64(&bytes[start..end]));
+        out.push_str("?=");
+        start = end;
+    }
+    out
+}
+
+pub fn format_address(addr: &Address) -> String {
+    match addr.name() {
+        None => addr.email().to_string(),
+        Some(name) => {
+            let safe_unquoted = !name.is_empty()
+                && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b' ' || b == b'-' || b == b'_')
+                && !name.contains("=?");
+            if safe_unquoted {
+                format!("{name} <{}>", addr.email())
+            } else if name.bytes().all(|b| (32..=126).contains(&b)) && !name.contains("=?") {
+                let escaped = name.replace('\\', "\\\\").replace('"', "\\\"");
+                format!("\"{escaped}\" <{}>", addr.email())
+            } else {
+                format!("{} <{}>", encode_rfc2047(name), addr.email())
+            }
+        }
+    }
+}
+
+pub fn format_address_list(addrs: &[Address]) -> String {
+    let mut out = String::new();
+    for (idx, addr) in addrs.iter().enumerate() {
+        if idx > 0 {
+            out.push_str(", ");
+        }
+        out.push_str(&format_address(addr));
+    }
+    out
+}
+
+// RFC 2045 Quoted-Printable encoding: keeps UTF-8 emails human-readable in .eml
+// files, enforces <= 76 char lines with CRLF, and escapes leading `.` as `=2E`.
+pub fn quoted_printable(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 32);
+    let mut col = 0usize;
+    let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
+    let lines: Vec<&str> = normalized.split('\n').collect();
+    for (li, line) in lines.iter().enumerate() {
+        let bytes = line.as_bytes();
+        for (bi, &b) in bytes.iter().enumerate() {
+            let is_last = bi + 1 == bytes.len();
+            let must_encode = b == b'='
+                || b < 32
+                || b > 126
+                || (is_last && (b == b' ' || b == b'\t'))
+                || (col == 0 && b == b'.');
+            if must_encode {
+                if col + 3 > 75 {
+                    out.push_str("=\r\n");
+                    col = 0;
+                }
+                let _ = write!(&mut out, "={b:02X}");
+                col += 3;
+            } else {
+                if col + 1 > 75 {
+                    out.push_str("=\r\n");
+                    col = 0;
+                }
+                out.push(b as char);
+                col += 1;
+            }
+        }
+        if li + 1 < lines.len() {
+            out.push_str("\r\n");
+            col = 0;
+        }
+    }
+    out
+}
+
+pub fn base64_lines(bytes: &[u8]) -> String {
+    let raw = crypto::base64(bytes);
+    let mut out = String::with_capacity(raw.len() + (raw.len() / 76) * 2 + 2);
+    let mut pos = 0usize;
+    while pos < raw.len() {
+        let end = (pos + 76).min(raw.len());
+        out.push_str(&raw[pos..end]);
+        out.push_str("\r\n");
+        pos = end;
+    }
+    out
+}
+
+pub struct MimeInput<'a> {
+    pub message_id: &'a str,
+    pub unix_secs: i64,
+    pub from: &'a Address,
+    pub to: &'a [Address],
+    pub cc: &'a [Address],
+    pub reply_to: Option<&'a Address>,
+    pub subject: &'a str,
+    pub text: &'a str,
+    pub html: Option<&'a str>,
+    pub headers: &'a [(String, String)],
+    pub attachments: &'a [Attachment],
+}
+
+// Build an RFC 5322 + MIME message with CRLF endings.
+// Bcc recipients are intentionally excluded from MimeInput and never emitted.
+pub fn build_mime(input: &MimeInput<'_>) -> String {
+    let mut out = String::with_capacity(1024 + input.text.len() + input.html.map(|h| h.len()).unwrap_or(0));
+    let _ = write!(&mut out, "From: {}\r\n", format_address(input.from));
+    let _ = write!(&mut out, "To: {}\r\n", format_address_list(input.to));
+    if !input.cc.is_empty() && rwf_rules::mail_mime_header_visible(false) {
+        let _ = write!(&mut out, "Cc: {}\r\n", format_address_list(input.cc));
+    }
+    if let Some(reply_to) = input.reply_to {
+        let _ = write!(&mut out, "Reply-To: {}\r\n", format_address(reply_to));
+    }
+    let _ = write!(&mut out, "Subject: {}\r\n", encode_rfc2047(input.subject));
+    let _ = write!(&mut out, "Date: {}\r\n", format_rfc5322_date(input.unix_secs));
+    let _ = write!(&mut out, "Message-ID: {}\r\n", input.message_id);
+    out.push_str("MIME-Version: 1.0\r\n");
+    for (name, value) in input.headers {
+        let _ = write!(&mut out, "{name}: {}\r\n", encode_rfc2047(value));
+    }
+
+    let alt_boundary = format!("rwf-alt-{}", crypto::token(12));
+    let mix_boundary = format!("rwf-mix-{}", crypto::token(12));
+
+    if input.attachments.is_empty() {
+        write_body_part(&mut out, input.text, input.html, &alt_boundary);
+    } else {
+        let _ = write!(&mut out, "Content-Type: multipart/mixed; boundary=\"{mix_boundary}\"\r\n\r\n");
+        let _ = write!(&mut out, "--{mix_boundary}\r\n");
+        write_body_part(&mut out, input.text, input.html, &alt_boundary);
+        if !out.ends_with("\r\n") {
+            out.push_str("\r\n");
+        }
+        for att in input.attachments {
+            let fname = encode_rfc2047(att.name());
+            let _ = write!(&mut out, "--{mix_boundary}\r\n");
+            let _ = write!(&mut out, "Content-Type: {}; name=\"{fname}\"\r\n", att.content_type());
+            let _ = write!(&mut out, "Content-Disposition: attachment; filename=\"{fname}\"\r\n");
+            out.push_str("Content-Transfer-Encoding: base64\r\n\r\n");
+            out.push_str(&base64_lines(att.content()));
+        }
+        let _ = write!(&mut out, "--{mix_boundary}--\r\n");
+    }
+    out
+}
+
+fn write_body_part(out: &mut String, text: &str, html: Option<&str>, alt_boundary: &str) {
+    match html {
+        None => {
+            out.push_str("Content-Type: text/plain; charset=utf-8\r\n");
+            out.push_str("Content-Transfer-Encoding: quoted-printable\r\n\r\n");
+            out.push_str(&quoted_printable(text));
+            out.push_str("\r\n");
+        }
+        Some(html_body) => {
+            let _ = write!(out, "Content-Type: multipart/alternative; boundary=\"{alt_boundary}\"\r\n\r\n");
+            let _ = write!(out, "--{alt_boundary}\r\n");
+            out.push_str("Content-Type: text/plain; charset=utf-8\r\n");
+            out.push_str("Content-Transfer-Encoding: quoted-printable\r\n\r\n");
+            out.push_str(&quoted_printable(text));
+            out.push_str("\r\n");
+            let _ = write!(out, "--{alt_boundary}\r\n");
+            out.push_str("Content-Type: text/html; charset=utf-8\r\n");
+            out.push_str("Content-Transfer-Encoding: quoted-printable\r\n\r\n");
+            out.push_str(&quoted_printable(html_body));
+            out.push_str("\r\n");
+            let _ = write!(out, "--{alt_boundary}--\r\n");
+        }
+    }
+}
+
+fn json_addr_array(addrs: &[Address]) -> String {
+    let mut out = String::from("[");
+    for (idx, addr) in addrs.iter().enumerate() {
+        if idx > 0 {
+            out.push(',');
+        }
+        out.push_str(&quote(&format_address(addr)));
+    }
+    out.push(']');
+    out
+}
+
+// Build Resend POST /emails JSON payload.
+pub fn build_resend_json(
+    from: &Address,
+    to: &[Address],
+    cc: &[Address],
+    bcc: &[Address],
+    reply_to: Option<&Address>,
+    subject: &str,
+    text: &str,
+    html: Option<&str>,
+    headers: &[(String, String)],
+    attachments: &[Attachment],
+) -> String {
+    let mut out = String::with_capacity(512 + text.len() + html.map(|h| h.len()).unwrap_or(0));
+    out.push('{');
+    let _ = write!(&mut out, "\"from\":{}", quote(&format_address(from)));
+    let _ = write!(&mut out, ",\"to\":{}", json_addr_array(to));
+    if !cc.is_empty() {
+        let _ = write!(&mut out, ",\"cc\":{}", json_addr_array(cc));
+    }
+    if !bcc.is_empty() {
+        let _ = write!(&mut out, ",\"bcc\":{}", json_addr_array(bcc));
+    }
+    if let Some(rt) = reply_to {
+        let _ = write!(&mut out, ",\"reply_to\":{}", quote(&format_address(rt)));
+    }
+    let _ = write!(&mut out, ",\"subject\":{}", quote(subject));
+    let _ = write!(&mut out, ",\"text\":{}", quote(text));
+    if let Some(html_body) = html {
+        let _ = write!(&mut out, ",\"html\":{}", quote(html_body));
+    }
+    if !headers.is_empty() {
+        out.push_str(",\"headers\":{");
+        for (idx, (k, v)) in headers.iter().enumerate() {
+            if idx > 0 {
+                out.push(',');
+            }
+            let _ = write!(&mut out, "{}:{}", quote(k), quote(v));
+        }
+        out.push('}');
+    }
+    if !attachments.is_empty() {
+        out.push_str(",\"attachments\":[");
+        for (idx, att) in attachments.iter().enumerate() {
+            if idx > 0 {
+                out.push(',');
+            }
+            let _ = write!(
+                &mut out,
+                "{{\"filename\":{},\"content\":{},\"content_type\":{}}}",
+                quote(att.name()),
+                quote(&crypto::base64(att.content())),
+                quote(att.content_type())
+            );
+        }
+        out.push(']');
+    }
+    out.push('}');
+    out
+}

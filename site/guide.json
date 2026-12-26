@@ -670,6 +670,78 @@
             "Définissez <code>RWF_ORIGIN</code>, <code>RWF_OAUTH_GOOGLE_ID</code> et <code>RWF_OAUTH_GOOGLE_SECRET</code> (ou <code>MICROSOFT</code> avec <code>RWF_OAUTH_MICROSOFT_TENANT</code>) pour activer les boutons dans Journal. Lancez <code>bash tests/oauth.sh</code> et <code>bash tests/oidc.sh</code> pour la vérification hors réseau."
           ]
         ]
+      },
+      {
+        "slug": "mail",
+        "title": [
+          "Transactional Mail",
+          "E-mails transactionnels"
+        ],
+        "intro": [
+          "Write emails as ordinary RWF views with html! and url!, and deliver them over SMTP, Resend or local dev sinks.",
+          "Rédigez vos e-mails comme des vues RWF ordinaires avec html! et url!, et envoyez-les via SMTP, Resend ou des sinks locaux."
+        ],
+        "section": [
+          "Build an email with html! and url!",
+          "Construire un e-mail avec html! et url!"
+        ],
+        "file": "examples/journal/mail/welcome.rt",
+        "detail": [
+          "Define each email as a pure Rattle function returning <code>Mail</code>. Relative paths produced by <code>url!</code> or relative <code>src</code> attributes are resolved automatically against <code>RWF_ORIGIN</code> (failing closed with <code>MailError::MissingOrigin</code> if unset), and RWF derives a <code>text/plain</code> fallback preserving link URLs whenever <code>.text(...)</code> is omitted.",
+          "Définissez chaque e-mail comme une fonction Rattle pure retournant <code>Mail</code>. Les chemins relatifs produits par <code>url!</code> ou les attributs <code>src</code> relatifs sont résolus automatiquement avec <code>RWF_ORIGIN</code> (échec <code>MailError::MissingOrigin</code> s’il manque), et RWF dérive automatiquement une variante <code>text/plain</code> préservant les URLs des liens si <code>.text(...)</code> est omis."
+        ],
+        "steps": [
+          {
+            "id": "mail-layout",
+            "title": [
+              "Share a layout component",
+              "Partager un composant de mise en page"
+            ],
+            "file": "examples/journal/mail/layout.rt",
+            "detail": [
+              "Email layouts are ordinary RWF view components (such as <code>&lt;MailLayout&gt;</code>) with no hidden compiler magic. <code>Mail</code> supports multiple <code>to</code> recipients, <code>cc</code>, <code>bcc</code> (excluded from MIME headers), <code>reply_to</code>, custom headers and base64 attachments.",
+              "Les habillages d’e-mails sont de simples composants de vue RWF (comme <code>&lt;MailLayout&gt;</code>), sans magie compilateur cachée. <code>Mail</code> prend en charge plusieurs destinataires <code>to</code>, <code>cc</code>, <code>bcc</code> (exclus des en-têtes MIME), <code>reply_to</code>, les en-têtes personnalisés et les pièces jointes base64."
+            ]
+          },
+          {
+            "id": "send-welcome",
+            "title": [
+              "Send explicitly from an action",
+              "Envoyer explicitement depuis une action"
+            ],
+            "file": "examples/journal/routes/register/post.rt",
+            "lines": [
+              18,
+              30
+            ],
+            "detail": [
+              "<code>mail::configured()</code> fails closed when <code>RWF_MAIL_TRANSPORT</code> is absent. <code>mail::send</code> returns <code>Result&lt;Sent, MailError&gt;</code> and runs network transports on a bounded worker pool off the Coil reactor so HTTP requests and live WebSockets never stall.",
+              "<code>mail::configured()</code> reste fermé par défaut lorsque <code>RWF_MAIL_TRANSPORT</code> est absent. <code>mail::send</code> retourne <code>Result&lt;Sent, MailError&gt;</code> et exécute les transports réseau sur un pool borné hors du réacteur Coil afin de ne jamais bloquer HTTP ni les WebSockets live."
+            ]
+          },
+          {
+            "id": "mail-config",
+            "title": [
+              "Configure SMTP, Resend or a local sink",
+              "Configurer SMTP, Resend ou un sink local"
+            ],
+            "sample": "# Local preview (.eml + .html files)\nexport RWF_MAIL_TRANSPORT=file\nexport RWF_MAIL_FROM=\"Journal <noreply@example.test>\"\nexport RWF_ORIGIN=http://127.0.0.1:8000\n\n# SMTP (SMTPS, mandatory STARTTLS, or loopback Mailpit)\nexport RWF_MAIL_TRANSPORT=smtp\nexport RWF_MAIL_SMTP_URL=smtp+starttls://smtp.example.com:587\nexport RWF_MAIL_SMTP_USERNAME=apikey\nexport RWF_MAIL_SMTP_PASSWORD=secret\n\n# Resend HTTPS API\nexport RWF_MAIL_TRANSPORT=resend\nexport RWF_MAIL_RESEND_KEY=re_123",
+            "detail": [
+              "Set <code>RWF_MAIL_TRANSPORT</code> to <code>smtp</code>, <code>resend</code>, <code>file</code>, <code>memory</code> or <code>log</code>. Plaintext <code>smtp://</code> is accepted only on <code>127.0.0.1</code> and <code>localhost</code> (for tools such as Mailpit); remote relays require <code>smtps://</code> or <code>smtp+starttls://</code> with TLS 1.2+ and certificate verification.",
+              "Définissez <code>RWF_MAIL_TRANSPORT</code> sur <code>smtp</code>, <code>resend</code>, <code>file</code>, <code>memory</code> ou <code>log</code>. Le mode <code>smtp://</code> en clair n’est accepté que sur <code>127.0.0.1</code> et <code>localhost</code> (ex. Mailpit) ; tout relais distant exige <code>smtps://</code> ou <code>smtp+starttls://</code> avec TLS 1.2+ et vérification de certificat."
+            ]
+          }
+        ],
+        "tips": [
+          [
+            "Only applications calling <code>mail::*</code> link <code>libcurl</code> (OpenSSL). Plaintext <code>smtp://</code> is restricted to <code>127.0.0.1</code> and <code>localhost</code> (e.g. Mailpit); use <code>smtps://</code>, <code>smtp+starttls://</code>, <code>resend</code>, or <code>RWF_MAIL_TRANSPORT=file</code> (writes <code>.eml</code> + <code>.html</code>).",
+            "Seules les applications appelant <code>mail::*</code> lient <code>libcurl</code> (OpenSSL). Le mode <code>smtp://</code> en clair est limité à <code>127.0.0.1</code> et <code>localhost</code> (ex. Mailpit) ; utilisez <code>smtps://</code>, <code>smtp+starttls://</code>, <code>resend</code> ou <code>RWF_MAIL_TRANSPORT=file</code> (écrit <code>.eml</code> + <code>.html</code>)."
+          ],
+          [
+            "Run <code>bash tests/mail.sh</code> to verify MIME encoding, Bcc isolation, URL absolutization, SMTP/STARTTLS/SMTPS, Resend HTTPS and non-blocking Coil concurrency offline.",
+            "Lancez <code>bash tests/mail.sh</code> pour vérifier hors réseau l’encodage MIME, l’isolation Bcc, l’absolutisation d’URLs, SMTP/STARTTLS/SMTPS, Resend HTTPS et la concurrence non bloquante sur Coil."
+          ]
+        ]
       }
     ],
     "id": "common-features"
@@ -1025,8 +1097,8 @@
               31
             ],
             "detail": [
-              "Generated constructors expose their OpenAPI constraints as postconditions, and <code>native/rules.rt</code> proves HTML anti-XSS escaping, RFC 3986 URL segment round-trip and injectivity, secret field non-disclosure, form submission, HTMX fragment, loading stream, CSRF and OAuth/OIDC claim rules. <code>laws.rt</code> checks 35 application laws against those contracts. Weakening <code>NewPassword.minLength</code> or removing <code>ArticleSlug.not</code> in <code>openapi.yaml</code> breaks the proof in <code>tests/pagination.sh</code>.",
-              "Les constructeurs générés exposent leurs contraintes OpenAPI en postconditions, et <code>native/rules.rt</code> prouve l’échappement HTML anti-XSS, l’aller-retour et l’injectivité des segments d’URL RFC 3986, la non-divulgation des champs secrets, la soumission de formulaires, les fragments HTMX, le streaming de chargement, le CSRF et les gardes OAuth/OIDC. <code>laws.rt</code> vérifie 35 lois applicatives sur ces contrats. Affaiblir <code>NewPassword.minLength</code> ou retirer <code>ArticleSlug.not</code> dans <code>openapi.yaml</code> fait échouer la preuve dans <code>tests/pagination.sh</code>."
+              "Generated constructors expose their OpenAPI constraints as postconditions, and <code>native/rules.rt</code> proves HTML anti-XSS escaping, RFC 3986 URL segment round-trip and injectivity, secret field non-disclosure, form submission, HTMX fragment, loading stream, CSRF, OAuth/OIDC claim rules and mail header/TLS guards. <code>laws.rt</code> checks 41 application laws against those contracts. Weakening <code>NewPassword.minLength</code> or removing <code>ArticleSlug.not</code> in <code>openapi.yaml</code> breaks the proof in <code>tests/pagination.sh</code>.",
+              "Les constructeurs générés exposent leurs contraintes OpenAPI en postconditions, et <code>native/rules.rt</code> prouve l’échappement HTML anti-XSS, l’aller-retour et l’injectivité des segments d’URL RFC 3986, la non-divulgation des champs secrets, la soumission de formulaires, les fragments HTMX, le streaming de chargement, le CSRF, les gardes OAuth/OIDC et les gardes e-mail (en-têtes/TLS). <code>laws.rt</code> vérifie 41 lois applicatives sur ces contrats. Affaiblir <code>NewPassword.minLength</code> ou retirer <code>ArticleSlug.not</code> dans <code>openapi.yaml</code> fait échouer la preuve dans <code>tests/pagination.sh</code>."
             ]
           },
           {

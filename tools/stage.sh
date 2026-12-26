@@ -112,21 +112,43 @@ load("@rattle//bazel:rules.bzl", "rattle_library")
 rattle_library(name = "coil", visibility = ["//visibility:public"], deps = ["@rattle//library/std"])
 BUILD
 
-# Only an application using the oauth:: helpers needs native dependencies.
+# Only applications using oauth:: or mail:: need native C dependencies.
 if [[ $1 == app ]]; then
+    cc_deps=()
+    axioms=()
+    cc_rules=()
     if jq -e 'any(.[]; test("\\boauth::"))' "$out/source.json" >/dev/null; then
         cp "$root/native/oauth_crypto.c" "$root/native/oauth_native.rt" "$out/"
         printf '%s\n' 'pub mod federation;' 'mod oidc;' 'mod oauth_native;' >>"$out/modules.txt"
         printf '\npub use crate::federation as oauth;\npub use crate::federation::{Provider, Identity, Access, OAuthError};\n' >>"$out/rwf.rt"
-        {
-            echo 'load("@rules_cc//cc:cc_library.bzl", "cc_library")'
-            sed '/^rattle_binary(name = "app"/a\
-              cc_deps = [":oauth_crypto"], foreign_stack = 524288, axioms = ["app::oauth_native::*"],
-' "$out/BUILD.bazel"
-            echo 'cc_library(name = "oauth_crypto", srcs = ["oauth_crypto.c"], linkopts = ["-lcurl", "-lcrypto", "-pthread"])'
-        } >"$out/BUILD.oauth"
-        mv "$out/BUILD.oauth" "$out/BUILD.bazel"
+        cc_deps+=(":oauth_crypto")
+        axioms+=("app::oauth_native::*")
+        cc_rules+=('cc_library(name = "oauth_crypto", srcs = ["oauth_crypto.c"], linkopts = ["-lcurl", "-lcrypto", "-pthread"])')
     else
         rm -f "$out/federation.rt" "$out/oidc.rt"
+    fi
+    if jq -e 'any(.[]; test("\\bmail::"))' "$out/source.json" >/dev/null; then
+        cp "$root/native/mail_native.c" "$root/native/mail_native.rt" "$out/"
+        printf '%s\n' 'pub mod mailer;' 'mod mail_mime;' 'mod mail_native;' >>"$out/modules.txt"
+        printf '\npub use crate::mailer as mail;\npub use crate::mailer::{Address, Attachment, Mail, MailError, RenderedMail, Sent};\n' >>"$out/rwf.rt"
+        cc_deps+=(":mail_native")
+        axioms+=("app::mail_native::*")
+        cc_rules+=('cc_library(name = "mail_native", srcs = ["mail_native.c"], linkopts = ["-lcurl", "-pthread"])')
+    else
+        rm -f "$out/mailer.rt" "$out/mail_mime.rt"
+    fi
+    if (( ${#cc_deps[@]} > 0 )); then
+        cc_deps_str=$(printf '"%s", ' "${cc_deps[@]}")
+        cc_deps_str=${cc_deps_str%, }
+        axioms_str=$(printf '"%s", ' "${axioms[@]}")
+        axioms_str=${axioms_str%, }
+        {
+            echo 'load("@rules_cc//cc:cc_library.bzl", "cc_library")'
+            sed "/^rattle_binary(name = \"app\"/a\\
+              cc_deps = [${cc_deps_str}], foreign_stack = 524288, axioms = [${axioms_str}],
+" "$out/BUILD.bazel"
+            printf '%s\n' "${cc_rules[@]}"
+        } >"$out/BUILD.native"
+        mv "$out/BUILD.native" "$out/BUILD.bazel"
     fi
 fi

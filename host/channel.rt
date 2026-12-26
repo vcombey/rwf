@@ -109,6 +109,9 @@ pub fn run<F: Future>(runtime: coil::Runtime, limit: usize, future: F) -> F::Out
 pub fn handle() -> coil::Handle {
     slots().pool.borrow().as_ref().unwrap().handle.clone()
 }
+pub fn try_handle() -> Option<coil::Handle> {
+    slots().pool.borrow().as_ref().map(|p| p.handle.clone())
+}
 pub struct Lease {
     pub client: postgres::Database,
     _slot: coil::Permit,

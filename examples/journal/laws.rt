@@ -420,6 +420,51 @@ pub fn oidc_rejects_wrong_issuer(
     )
 }
 
+// Mail transport, header and boundary guards.
+
+#[total]
+pub fn mail_rejects_plaintext_smtp_off_loopback() -> bool
+    ensures { result ≡ false }
+{
+    rwf_rules::mail_smtp_tls_allowed(false, false)
+}
+
+#[total]
+pub fn mail_rejects_http_origin_off_loopback() -> bool
+    ensures { result ≡ false }
+{
+    rwf_rules::mail_origin_allowed(false, false)
+}
+
+#[total]
+pub fn mail_excludes_bcc_from_mime_headers() -> bool
+    ensures { result ≡ false }
+{
+    rwf_rules::mail_mime_header_visible(true)
+}
+
+#[total]
+pub fn mail_rejects_reserved_custom_headers(syntax_ok: bool, value_safe: bool) -> bool
+    ensures { result ≡ false }
+{
+    rwf_rules::mail_custom_header_allowed(syntax_ok, true, value_safe)
+}
+
+#[total]
+pub fn mail_rejects_crlf_custom_headers(syntax_ok: bool, is_reserved: bool) -> bool
+    ensures { result ≡ false }
+{
+    rwf_rules::mail_custom_header_allowed(syntax_ok, is_reserved, false)
+}
+
+#[total]
+pub fn mail_rejects_oversized_messages(recipients: usize, attachments: usize, total_bytes: usize) -> bool
+    requires { 10485760 < total_bytes }
+    ensures { result ≡ false }
+{
+    rwf_rules::mail_limits_ok(recipients, attachments, total_bytes)
+}
+
 // Feed bounds, pagination arithmetic and viewer access decisions.
 
 #[total]

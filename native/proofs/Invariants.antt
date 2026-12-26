@@ -7,12 +7,14 @@ from RattleGenerated.Prelude use
 from Rattle.rwf_rules.crate.given use
     byte_in_ranges-given, bytes_ends_with-given, bytes_eq-given, bytes_in_ranges-given,
     bytes_starts_with-given, html_escape_into-given, is_date_bytes-given, is_email-given,
-    is_ipv4-given, is_time_bytes-given, is_uuid-given, parse_scaled_i64-given,
+    is_ipv4-given, is_time_bytes-given, is_uuid-given, mail_header_name_syntax_ok-given,
+    mail_header_value_safe-given, parse_scaled_i64-given,
     url_decode_component_into-given, url_encode_segment_into-given
 from Rattle.rwf_rules.specs use
     in_ranges, is_digit, is_hex, is_html_safe_byte, matches_class, url_decode_segment, url_encode
 from native.List use get_elem?
 from std.Option use Option, some
+from std.Logic use ◌≢◌
 from std.List use ◌++◌
 
 abbrev pub bytes_eq {𝓁} : bytes_eq-given {𝓁, _}
@@ -127,4 +129,20 @@ url_decode_component_into = record {
     × (now.out ≤ length now.dst.old)
     × (now.plus ≡ false → (rest : List ℕ) → url_decode_segment (drop now.i now.src.now) ≡ some rest → url_decode_segment now.src.now ≡ some (take now.out now.dst.old ++ rest));
   loop-i-measure = λ now. length now.src - now.i;
+}
+
+abbrev pub mail_header_value_safe {𝓁} : mail_header_value_safe-given {𝓁, _}
+mail_header_value_safe = record {
+  loop-i = λ now.
+    (now.i ≤ length now.b.now)
+    × ((j byte : ℕ) → j < now.i → get_elem? now.b.now j ≡ some byte → (byte ≢ 0) × (byte ≢ 10) × (byte ≢ 13));
+  loop-i-measure = λ now. length now.b - now.i;
+}
+
+abbrev pub mail_header_name_syntax_ok {𝓁} : mail_header_name_syntax_ok-given {𝓁, _}
+mail_header_name_syntax_ok = record {
+  loop-i = λ now.
+    (now.i ≤ length now.b.now)
+    × ((j byte : ℕ) → j < now.i → get_elem? now.b.now j ≡ some byte → (33 ≤ byte) × (byte ≤ 126) × (byte ≢ 58));
+  loop-i-measure = λ now. length now.b - now.i;
 }

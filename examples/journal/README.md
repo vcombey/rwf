@@ -21,9 +21,11 @@ Open http://127.0.0.1:8000 and sign in with the public fixture `camille@example.
 
 [OpenAPI](openapi.yaml) describes the HTTP surface. Explore the [article page](routes/article/[slug]/get.rt), [comment action](routes/article/[slug]/comments/post.rt) and [MCP tool selection](mcp.rt). The stylesheet in `static/` is precompiled.
 
-## Optional provider login
+## Optional provider login and transactional mail
 
 Sessions use stateless encrypted cookies (`rwf_session`, ChaCha20-Poly1305) without a session table. Journal declares its own OAuth routes in [openapi.yaml](openapi.yaml) (`/auth/google`, `/auth/microsoft` and their callbacks) using the `oauth::*` helpers, and only signs in identities explicitly linked in `journal_logins`. Applications calling `oauth::*` link `libcurl` (OpenSSL) and OpenSSL 3 (`libcrypto`). No provider is configured by default. See the [OAuth setup](../../docs/oauth.md) for configuration and offline tests.
+
+Registration sends a translated welcome email built with [mail/welcome.rt](mail/welcome.rt) and [mail/layout.rt](mail/layout.rt) when `mail::configured()` is true (`RWF_MAIL_TRANSPORT` set to `smtp`, `resend`, `file`, `memory`, or `log`, plus `RWF_MAIL_FROM` and `RWF_ORIGIN`). See the [mail guide](../../docs/mail.md) and `bash tests/mail.sh`.
 
 ## What Rattle checks in the feed
 
@@ -40,13 +42,13 @@ fn page_offset(page: &PageNumber) -> i32 {
 
 The same mechanism carries the minimum of 1 from `CommentId` to the database type `ArticleCommentId`. Named integer domains support representable integer limits, including strict bounds. For strings, the generator proves `minLength` and `maxLength` in Unicode scalar values. For example, `ArticleFormTitle` accepts 1 through 200 characters, even when each takes several UTF-8 bytes. Patterns and email formats still use runtime validation.
 
-[Journal laws](laws.rt) prove 35 application laws (input rejection, dot-segment exclusion, URL round-trip and injectivity, HTML anti-XSS escaping, secret non-disclosure, form submission, HTMX fragments, loading stream eligibility, CSRF, OAuth/OIDC callback and token claims, pagination bounds and viewer access) directly against the generated OpenAPI constructors and [RWF decisions](../../native/rules.rt). [Journal policies](specs/policy.rt) and [RWF decisions](../../native/rules.rt) use `#![total]` by default. In modules that also query PostgreSQL or render HTML, `#[total]` marks individual decisions such as [choosing a follow action](components/social.rt). The [feed](components/feed.rt) requires a user ID to select the following feed. A guest requesting that filter sees the global feed.
+[Journal laws](laws.rt) prove 41 application laws (input rejection, dot-segment exclusion, URL round-trip and injectivity, HTML anti-XSS escaping, secret non-disclosure, form submission, HTMX fragments, loading stream eligibility, CSRF, OAuth/OIDC callback and token claims, mail header/TLS/Bcc/size guards, pagination bounds and viewer access) directly against the generated OpenAPI constructors and [RWF decisions](../../native/rules.rt). [Journal policies](specs/policy.rt) and [RWF decisions](../../native/rules.rt) use `#![total]` by default. In modules that also query PostgreSQL or render HTML, `#[total]` marks individual decisions such as [choosing a follow action](components/social.rt). The [feed](components/feed.rt) requires a user ID to select the following feed. A guest requesting that filter sees the global feed.
 
 ## Tests
 
 Run from the repository root. These tests write to the database. Use fresh disposable databases for independent runs.
 
-- `bash tests/pagination.sh --prepare "$tmp"` followed by `bash tests/pagination.sh "$tmp"` verifies Journal (including all 35 laws in [laws.rt](laws.rt)). It then requires four changes to fail verification: allowing 201 characters in the title constructor violates the generated invariant, raising the page maximum to 214,748,365 breaks the offset proof, lowering `NewPassword.minLength` to 6 breaks `password_requires_eight_characters`, and dropping `ArticleSlug.not` breaks `article_slug_cannot_be_a_dot_segment`. Use an empty temporary directory with an absolute path, a prepared Rattle workspace and a local database with the Journal schema.
+- `bash tests/pagination.sh --prepare "$tmp"` followed by `bash tests/pagination.sh "$tmp"` verifies Journal (including all 41 laws in [laws.rt](laws.rt)). It then requires four changes to fail verification: allowing 201 characters in the title constructor violates the generated invariant, raising the page maximum to 214,748,365 breaks the offset proof, lowering `NewPassword.minLength` to 6 breaks `password_requires_eight_characters`, and dropping `ArticleSlug.not` breaks `article_slug_cannot_be_a_dot_segment`. Use an empty temporary directory with an absolute path, a prepared Rattle workspace and a local database with the Journal schema.
 - `bash tests/policies.sh` verifies the [two decision functions](specs/policy.rt) against their [specification](specs/Lib.antt) and rejects a change to each law. See the [proofs](proofs/Lib.antt). This check needs the Rattle workspace only.
 - `bash tests/native.sh` checks generation, HTTP responses, notifications, JSON and the starter offline. Its fast test binaries skip proofs and never serve requests.
 - `./rwf generate --app examples/journal --out ../modules` followed by `bash tests/negative.sh ../modules` exercises invalid programs and URL encoding.

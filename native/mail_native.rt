@@ -1,0 +1,19 @@
+// Each slice becomes a pointer and a length. No pointer escapes the call.
+unsafe extern "C" {
+    pub safe fn rwf_mail_smtp(
+        url: &[u8],
+        use_tls: i32,
+        username: &[u8],
+        password: &[u8],
+        mail_from: &[u8],
+        rcpts: &[u8],
+        mime: &[u8],
+        out: &mut [u8],
+    ) -> i32;
+    pub safe fn rwf_mail_resend(
+        url: &[u8],
+        api_key: &[u8],
+        body: &[u8],
+        out: &mut [u8],
+    ) -> i32;
+}

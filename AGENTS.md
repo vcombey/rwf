@@ -19,9 +19,9 @@ Update the bilingual guide whenever you add a feature, change developer-facing b
 
 - Format check: `./rwf fmt --check examples/journal starter`
 - Fast host checks: `bash tests/cli.sh`, `bash tests/db.sh`, `bash tests/formatting.sh`
-- Runtime & contract checks (inside a Linux x86-64 Rattle environment): `bash tests/native.sh`, `bash tests/oauth.sh`, `bash tests/oidc.sh`, `bash tests/openapi.sh`
+- Runtime & contract checks (inside a Linux x86-64 Rattle environment): `bash tests/native.sh`, `bash tests/oauth.sh`, `bash tests/oidc.sh`, `bash tests/mail.sh`, `bash tests/openapi.sh`
 - Keep `examples/journal` routes, components, and models on `#![dialect(Rattle)]`, and keep host/compiler modules on `#![dialect(Rust)]`.
-- Keep native C dependencies (`libcurl`, `libcrypto`) conditional on `oauth::` usage in [tools/stage.sh](tools/stage.sh) so apps without OAuth stay pure Rattle.
+- Keep native C dependencies (`libcurl`, `libcrypto`) conditional on `oauth::` and `mail::` usage in [tools/stage.sh](tools/stage.sh) so apps without OAuth or mail stay pure Rattle.
 
 <!-- posthog:setup:start -->
 ## PostHog

@@ -1,0 +1,23 @@
+#![dialect(Rattle)]
+use crate::rwf::*;
+
+pub fn mail_layout(title: &str, children: Html) -> Html {
+    html! {
+      <html>
+        <head>
+          <meta charset="utf-8" />
+          <title>{title}</title>
+        </head>
+        <body style="font-family: system-ui, sans-serif; color: #111; line-height: 1.5;">
+          <main style="max-width: 600px; margin: 0 auto; padding: 24px;">
+            <header
+              style="border-bottom: 1px solid #e5e7eb; padding-bottom: 12px; margin-bottom: 20px;"
+            >
+              <strong>{"Journal"}</strong>
+            </header>
+            {children}
+          </main>
+        </body>
+      </html>
+    }
+}

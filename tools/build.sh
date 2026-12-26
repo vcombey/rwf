@@ -71,6 +71,7 @@ fi
 if [[ $mode == generate ]]; then
     mkdir "$dest"
     if [[ -f $pkg/oauth_crypto.c ]]; then cp "$pkg/oauth_crypto.c" "$dest/"; fi
+    if [[ -f $pkg/mail_native.c ]]; then cp "$pkg/mail_native.c" "$dest/"; fi
     cp -R "$pkg/coil_dep" "$pkg/rwf_host" "$dest/"
     cp "$pkg"/{BUILD.bazel,sources.json,openapi.json} "$dest/"
     (cd "$pkg" && find . \( -name "*.rt" -o -name "*.antt" \) -type f -print0 | tar -cf - --null -T -) | tar -xf - -C "$dest"
@@ -86,7 +87,7 @@ if [[ $mode != check ]]; then
     mkdir "$dest"
     cp "$workspace/bazel-bin/${pkg##*/}/app" "$dest/app"
     chmod 755 "$dest/app"
-    if [[ -f $pkg/oauth_crypto.c ]]; then
+    if [[ -f $pkg/oauth_crypto.c || -f $pkg/mail_native.c ]]; then
         cp "$workspace/bazel-bin/${pkg##*/}/app.verdict.axioms" "$dest/"
     fi
     cp "$pkg/coil_dep/LICENSE" "$dest/COIL-LICENSE"

@@ -40,9 +40,9 @@ unproved build.
   the writable **rattle** subdirectory containing `MODULE.bazel` and
   `build/rattle`. Put the Bazel version in `.bazelversion` on PATH as `bazel`.
 - Install jq, curl, tar, OpenSSL and either Haskell yaml's yaml2json or
-  Mike Farah's yq v4. Applications using `oauth::*` helpers also need
-  `libcurl` (OpenSSL backend) and OpenSSL 3 development headers
-  (`libcurl4-openssl-dev`, `libssl-dev`). Formatting also uses Chrome or
+  Mike Farah's yq v4. Applications using `oauth::*` or `mail::*` helpers also
+  need `libcurl` (OpenSSL backend), and `oauth::*` needs OpenSSL 3 development
+  headers (`libcurl4-openssl-dev`, `libssl-dev`). Formatting also uses Chrome or
   Chromium (set `CHROMIUM` to the executable if needed). Formatting can run on
   the host.
 - The starter needs no database. For SQL or database schema references, set up PostgreSQL. Use a new
@@ -99,7 +99,11 @@ created with `pg_ctl -D "$cluster" -m fast -w stop` after the preview is finishe
    Submit the real form in a browser or keep the cookie and hidden field
    together in HTTP tests. For optional OAuth / OpenID Connect, declare your
    own start and callback routes in `openapi.yaml` and call `oauth::begin`,
-   `oauth::login`, `oauth::delegate`, and `oauth::renew`.
+   `oauth::login`, `oauth::delegate`, and `oauth::renew`. For transactional
+   emails, write pure Rattle functions in `mail/*.rt` returning `Mail` with
+   `html!` and `url!`, configure `RWF_MAIL_TRANSPORT` (`smtp`, `resend`,
+   `file`, `memory`, `log`), `RWF_MAIL_FROM` and `RWF_ORIGIN`, and call
+   `mail::send(mail).await`.
 5. Format, check, then serve on loopback. Fix the first diagnostic at its
    source. The first Bazel build can take several minutes.
 

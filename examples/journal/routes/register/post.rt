@@ -16,7 +16,17 @@ pub async fn action(ctx: Context, input: Registration) -> Action<RegisterRespons
       RETURNING id
     ").await.optional();
     match account {
-        Ok(Some(row)) => Ok(RegisterResponse::Status303(Redirect::SignIn(row.id,url!(/)))),
+        Ok(Some(row)) => {
+            if mail::configured() {
+                if let Ok(to) = mail::Address::named(input.username.as_str(), input.email.as_str()) {
+                    let welcome = crate::mail::welcome::welcome(input.username.as_str(), to, &ctx.locale);
+                    if let Err(err) = mail::send(welcome).await {
+                        eprintln!("welcome mail failed: {err:?}");
+                    }
+                }
+            }
+            Ok(RegisterResponse::Status303(Redirect::SignIn(row.id,url!(/))))
+        }
         Ok(None) | Err(Failure::Database) => {
             let issue = account::conflict(&input.username, &input.email, &None).await?;
             let denial = match issue {

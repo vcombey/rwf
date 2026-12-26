@@ -9,7 +9,7 @@ args=(build --unproved "$@" --crate-name "$name" --output "$PWD/$name" --library
 first=${#args[@]}
 for dep in core os,core access,core,os heap,core,access,os global,core alloc,core,global std,core,access,alloc,global,heap,os; do
     lib=${dep%%,*}
-    if [[ -n ${LIBRARY:-} && ! -f oauth_crypto.c ]]; then
+    if [[ -n ${LIBRARY:-} && ! -f oauth_crypto.c && ! -f mail_native.c ]]; then
         file=$LIBRARY/$lib.rti
         if [[ ! -f $file ]]; then file=$LIBRARY/$lib/$lib.rti; fi
     else
@@ -27,7 +27,7 @@ if [[ -f policy.rt ]]; then
     deps+=,policy
 fi
 args+=("$name=$main,$deps")
-if [[ -f oauth_crypto.c ]]; then
+if [[ -f oauth_crypto.c || -f mail_native.c ]]; then
     exec bash "$(dirname "$0")/foreign.sh" "$tool" "$name" "${args[@]:first}"
 fi
 exec "$tool" "${args[@]}"

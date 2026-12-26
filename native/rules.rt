@@ -151,6 +151,80 @@ pub fn oidc_claims_valid(
         && nbf_ok && nonce_matches && at_hash_ok && sub_valid
 }
 
+pub fn mail_smtp_tls_allowed(use_tls: bool, is_loopback: bool) -> bool
+    ensures non_loopback_needs_tls { is_loopback ≡ false → use_tls ≡ false → result ≡ false }
+{
+    use_tls || is_loopback
+}
+
+pub fn mail_origin_allowed(is_https: bool, is_loopback: bool) -> bool
+    ensures non_loopback_needs_https { is_loopback ≡ false → is_https ≡ false → result ≡ false }
+{
+    is_https || is_loopback
+}
+
+pub fn mail_limits_ok(recipients: usize, attachments: usize, total_bytes: usize) -> bool
+    ensures needs_recipient { recipients ≡ 0 → result ≡ false }
+    ensures caps_recipients { 50 < recipients → result ≡ false }
+    ensures caps_attachments { 10 < attachments → result ≡ false }
+    ensures caps_bytes { 10485760 < total_bytes → result ≡ false }
+{
+    recipients >= 1 && recipients <= 50 && attachments <= 10 && total_bytes <= 10485760
+}
+
+pub fn mail_mime_header_visible(is_bcc: bool) -> bool
+    ensures bcc_never_in_headers { is_bcc ≡ true → result ≡ false }
+{
+    !is_bcc
+}
+
+pub fn mail_custom_header_allowed(syntax_ok: bool, is_reserved: bool, value_safe: bool) -> bool
+    ensures needs_syntax { syntax_ok ≡ false → result ≡ false }
+    ensures not_reserved { is_reserved ≡ true → result ≡ false }
+    ensures needs_safe_value { value_safe ≡ false → result ≡ false }
+{
+    syntax_ok && !is_reserved && value_safe
+}
+
+pub fn mail_header_value_safe(s: &str) -> bool
+    ensures {
+        result ≡ true →
+            (length s.now ≤ 998)
+            × ((i byte : ℕ) → i < length s.now → get_elem? s.now i ≡ some byte →
+                (byte ≢ 0) × (byte ≢ 10) × (byte ≢ 13))
+    }
+{
+    let b = s.as_bytes();
+    if b.len() > 998 { return false; }
+    let mut i = 0usize;
+    while i < b.len() {
+        let ch = b[i];
+        if ch == 0 || ch == 10 || ch == 13 { return false; }
+        i += 1;
+    }
+    true
+}
+
+pub fn mail_header_name_syntax_ok(s: &str) -> bool
+    ensures {
+        result ≡ true →
+            (1 ≤ length s.now)
+            × (length s.now ≤ 128)
+            × ((i byte : ℕ) → i < length s.now → get_elem? s.now i ≡ some byte →
+                (33 ≤ byte) × (byte ≤ 126) × (byte ≢ 58))
+    }
+{
+    let b = s.as_bytes();
+    if b.is_empty() || b.len() > 128 { return false; }
+    let mut i = 0usize;
+    while i < b.len() {
+        let ch = b[i];
+        if ch < 33 || ch > 126 || ch == b':' { return false; }
+        i += 1;
+    }
+    true
+}
+
 pub fn html_escape_entity(b: u8) -> Option<&'static str>
     ensures escapes_amp { b ≡ 38 → elim result [ Some _ ↦ ⊤ | None ↦ ⊥ ] }
     ensures escapes_lt { b ≡ 60 → elim result [ Some _ ↦ ⊤ | None ↦ ⊥ ] }

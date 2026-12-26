@@ -23,7 +23,16 @@ for spec in "$@"; do
     objects+=("$tmp/$crate.rto")
 done
 "$tool" imports "${common[@]}" --crate-name "$name" --output "$tmp/imports.o" "${objects[@]}"
-cc -std=c11 -Wall -Wextra -Werror "$tmp/imports.o" oauth_crypto.c -lcurl -lcrypto -pthread -o "$tmp/image"
+c_srcs=()
+c_libs=(-lcurl -pthread)
+if [[ -f oauth_crypto.c ]]; then
+    c_srcs+=(oauth_crypto.c)
+    c_libs+=(-lcrypto)
+fi
+if [[ -f mail_native.c ]]; then
+    c_srcs+=(mail_native.c)
+fi
+cc -std=c11 -Wall -Wextra -Werror "$tmp/imports.o" "${c_srcs[@]}" "${c_libs[@]}" -o "$tmp/image"
 "$tool" link --unproved "${common[@]}" --crate-name "$name" --output "$PWD/$name" \
     --foreign-stack 524288 --image "$tmp/image" "${objects[@]}"
 chmod +x "$PWD/$name"

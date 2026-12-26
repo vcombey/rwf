@@ -1,0 +1,19 @@
+#![dialect(Rattle)]
+use crate::rwf::*;
+use crate::generated::*;
+use crate::mail::layout::mail_layout;
+
+pub fn welcome(username: &str, to: Address, locale: &str) -> Mail {
+    let subject = msg_welcome_mail_subject(locale);
+    Mail::new(to, &subject).html(html! {
+      <MailLayout title={&subject}>
+        <h1>{msg_welcome_mail_heading(locale, username)}</h1>
+        <p>{msg_welcome_mail_body(locale)}</p>
+        <p>
+          <a href={url!(/editor)}>{msg_write_article(locale)}</a>
+          {" · "}
+          <a href={url!(/settings)}>{msg_settings(locale)}</a>
+        </p>
+      </MailLayout>
+    })
+}

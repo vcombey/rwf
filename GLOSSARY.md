@@ -73,3 +73,11 @@ _Avoid_: **Route loading view**, **Auto Refresh**
 **Route URL**:
 A destination built from a declared route and its parameters. A link and a form can share the same destination while requesting different operations.
 _Avoid_: Operation
+
+**Transactional mail**:
+An application email built as a `Mail` value from `html!` and `url!` views and sent asynchronously via `mail::send` over SMTP, Resend or a local sink.
+_Avoid_: Background job, newsletter
+
+**Mail sink**:
+A local non-network delivery backend (`file`, `memory` or `log`) selected via `RWF_MAIL_TRANSPORT` for development previews and offline tests.
+_Avoid_: Mock server

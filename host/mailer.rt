@@ -1,0 +1,797 @@
+#![dialect(Rust)]
+
+// Transactional mail client inspired by IHP's ihp-mail, adapted to RWF:
+// pure Mail builder + RWF html!/url! views, proved security rules in rwf_rules,
+// environment-driven fail-closed config, conditional libcurl transport off the
+// Coil reactor, and explicit dev/test sinks (file, memory, log).
+use crate::{channel, crypto, mail_mime, mail_native};
+use crate::json::{Value, parse};
+use crate::rwf::Html;
+use std::collections::VecDeque;
+use std::fs;
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+const MAX_ATTACHMENT_BYTES: usize = 10_485_760;
+const MAX_WORKERS: usize = 4;
+const MAX_QUEUED: usize = 64;
+const MAX_MEMORY_OUTBOX: usize = 128;
+const DEFAULT_RESEND_ENDPOINT: &str = "https://api.resend.com/emails";
+
+#[derive(Clone, Debug)]
+pub enum MailError {
+    Unconfigured,
+    MissingOrigin,
+    Invalid(String),
+    Rejected(u16, String),
+    Transport(String),
+    Overloaded,
+}
+
+impl core::cmp::PartialEq for MailError {
+    #[total]
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Unconfigured, Self::Unconfigured)
+            | (Self::MissingOrigin, Self::MissingOrigin)
+            | (Self::Overloaded, Self::Overloaded) => true,
+            (Self::Invalid(a), Self::Invalid(b))
+            | (Self::Transport(a), Self::Transport(b)) => a == b,
+            (Self::Rejected(c1, m1), Self::Rejected(c2, m2)) => c1 == c2 && m1 == m2,
+            _ => false,
+        }
+    }
+}
+impl core::cmp::Eq for MailError {}
+
+#[derive(Clone, Debug)]
+pub struct Sent {
+    pub message_id: String,
+}
+impl core::cmp::PartialEq for Sent {
+    #[total]
+    fn eq(&self, other: &Self) -> bool { self.message_id == other.message_id }
+}
+impl core::cmp::Eq for Sent {}
+
+#[derive(Clone, Debug)]
+pub struct Address {
+    name: Option<String>,
+    email: String,
+}
+impl core::cmp::PartialEq for Address {
+    #[total]
+    fn eq(&self, other: &Self) -> bool { self.name == other.name && self.email == other.email }
+}
+impl core::cmp::Eq for Address {}
+
+impl Address {
+    pub fn new(email: &str) -> Result<Self, MailError> {
+        if !rwf_rules::mail_header_value_safe(email) {
+            return Err(MailError::Invalid("email contains forbidden control characters".to_string()));
+        }
+        let trimmed = email.trim();
+        if !rwf_rules::is_email(trimmed) {
+            return Err(MailError::Invalid(format!("invalid email address: {trimmed}")));
+        }
+        Ok(Self { name: None, email: trimmed.to_string() })
+    }
+
+    pub fn named(name: &str, email: &str) -> Result<Self, MailError> {
+        if !rwf_rules::mail_header_value_safe(name) {
+            return Err(MailError::Invalid("display name contains forbidden control characters".to_string()));
+        }
+        let base = Self::new(email)?;
+        let clean = name.trim();
+        if clean.is_empty() {
+            return Ok(base);
+        }
+        if clean.len() > 200 || clean.contains('<') || clean.contains('>') {
+            return Err(MailError::Invalid("invalid display name".to_string()));
+        }
+        Ok(Self { name: Some(clean.to_string()), email: base.email })
+    }
+
+    pub fn parse(raw: &str) -> Result<Self, MailError> {
+        if !rwf_rules::mail_header_value_safe(raw) {
+            return Err(MailError::Invalid("address contains forbidden control characters".to_string()));
+        }
+        let trimmed = raw.trim();
+        if trimmed.ends_with('>') {
+            if let Some(open) = trimmed.rfind('<') {
+                let mut name = trimmed[..open].trim();
+                let email = trimmed[open + 1..trimmed.len() - 1].trim();
+                if name.len() >= 2 && name.starts_with('"') && name.ends_with('"') {
+                    name = &name[1..name.len() - 1];
+                }
+                return Self::named(name, email);
+            }
+        }
+        Self::new(trimmed)
+    }
+
+    pub fn email(&self) -> &str { &self.email }
+    pub fn name(&self) -> Option<&str> { self.name.as_deref() }
+}
+
+#[derive(Clone, Debug)]
+pub struct Attachment {
+    name: String,
+    content_type: String,
+    content: Vec<u8>,
+}
+impl core::cmp::PartialEq for Attachment {
+    #[total]
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name && self.content_type == other.content_type && self.content == other.content
+    }
+}
+impl core::cmp::Eq for Attachment {}
+
+fn valid_media_token(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 64
+        && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"!#$&^_.+-".contains(&b))
+}
+
+impl Attachment {
+    pub fn new(name: &str, content_type: &str, content: Vec<u8>) -> Result<Self, MailError> {
+        if !rwf_rules::mail_header_value_safe(name)
+            || !rwf_rules::mail_header_value_safe(content_type)
+        {
+            return Err(MailError::Invalid("attachment metadata contains control characters".to_string()));
+        }
+        let clean_name = name.trim();
+        if clean_name.is_empty()
+            || clean_name.len() > 255
+            || clean_name.contains(['/', '\\', '"', ';', '<', '>'])
+        {
+            return Err(MailError::Invalid("invalid attachment filename".to_string()));
+        }
+        let ct = content_type.trim();
+        let Some((major, minor)) = ct.split_once('/') else {
+            return Err(MailError::Invalid("invalid attachment content type".to_string()));
+        };
+        if !valid_media_token(major) || !valid_media_token(minor) {
+            return Err(MailError::Invalid("invalid attachment content type".to_string()));
+        }
+        if content.len() > MAX_ATTACHMENT_BYTES {
+            return Err(MailError::Invalid("attachment exceeds 10 MiB limit".to_string()));
+        }
+        Ok(Self {
+            name: clean_name.to_string(),
+            content_type: ct.to_string(),
+            content,
+        })
+    }
+
+    pub fn name(&self) -> &str { &self.name }
+    pub fn content_type(&self) -> &str { &self.content_type }
+    pub fn content(&self) -> &[u8] { &self.content }
+}
+
+pub struct Mail {
+    from: Option<Address>,
+    to: Vec<Address>,
+    cc: Vec<Address>,
+    bcc: Vec<Address>,
+    reply_to: Option<Address>,
+    subject: String,
+    html: Option<String>,
+    text: Option<String>,
+    headers: Vec<(String, String)>,
+    attachments: Vec<Attachment>,
+}
+
+impl Mail {
+    pub fn new(to: Address, subject: impl Into<String>) -> Self {
+        Self {
+            from: None,
+            to: vec![to],
+            cc: Vec::new(),
+            bcc: Vec::new(),
+            reply_to: None,
+            subject: subject.into(),
+            html: None,
+            text: None,
+            headers: Vec::new(),
+            attachments: Vec::new(),
+        }
+    }
+
+    pub fn from(mut self, sender: Address) -> Self {
+        self.from = Some(sender);
+        self
+    }
+
+    pub fn to(mut self, recipient: Address) -> Self {
+        self.to.push(recipient);
+        self
+    }
+
+    pub fn cc(mut self, recipient: Address) -> Self {
+        self.cc.push(recipient);
+        self
+    }
+
+    pub fn bcc(mut self, recipient: Address) -> Self {
+        self.bcc.push(recipient);
+        self
+    }
+
+    pub fn reply_to(mut self, address: Address) -> Self {
+        self.reply_to = Some(address);
+        self
+    }
+
+    pub fn html(mut self, body: Html) -> Self {
+        self.html = Some(body.into_string());
+        self
+    }
+
+    pub fn text(mut self, body: impl Into<String>) -> Self {
+        self.text = Some(body.into());
+        self
+    }
+
+    pub fn header(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
+        self.headers.push((name.into(), value.into()));
+        self
+    }
+
+    pub fn attach(mut self, attachment: Attachment) -> Self {
+        self.attachments.push(attachment);
+        self
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct RenderedMail {
+    message_id: String,
+    from: Address,
+    to: Vec<Address>,
+    cc: Vec<Address>,
+    bcc: Vec<Address>,
+    reply_to: Option<Address>,
+    subject: String,
+    html: Option<String>,
+    text: String,
+    headers: Vec<(String, String)>,
+    attachments: Vec<Attachment>,
+    mime: String,
+    resend_json: String,
+}
+
+impl RenderedMail {
+    pub fn message_id(&self) -> &str { &self.message_id }
+    pub fn from(&self) -> &Address { &self.from }
+    pub fn to(&self) -> &[Address] { &self.to }
+    pub fn cc(&self) -> &[Address] { &self.cc }
+    pub fn bcc(&self) -> &[Address] { &self.bcc }
+    pub fn reply_to(&self) -> Option<&Address> { self.reply_to.as_ref() }
+    pub fn subject(&self) -> &str { &self.subject }
+    pub fn html(&self) -> Option<&str> { self.html.as_deref() }
+    pub fn text(&self) -> &str { &self.text }
+    pub fn headers(&self) -> &[(String, String)] { &self.headers }
+    pub fn attachments(&self) -> &[Attachment] { &self.attachments }
+    pub fn mime(&self) -> &str { &self.mime }
+    pub fn resend_json(&self) -> &str { &self.resend_json }
+
+    fn all_recipients(&self) -> String {
+        let mut out = String::new();
+        for addr in self.to.iter().chain(self.cc.iter()).chain(self.bcc.iter()) {
+            if !out.is_empty() {
+                out.push('\n');
+            }
+            out.push_str(addr.email());
+        }
+        out
+    }
+}
+
+fn env_nonempty(key: &str) -> Option<String> {
+    std::env::var(key).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
+}
+
+fn is_reserved_header(name: &str) -> bool {
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        "from"
+            | "to"
+            | "cc"
+            | "bcc"
+            | "subject"
+            | "date"
+            | "message-id"
+            | "mime-version"
+            | "content-type"
+            | "content-transfer-encoding"
+            | "reply-to"
+            | "return-path"
+            | "received"
+            | "sender"
+            | "resent-from"
+            | "resent-to"
+            | "resent-cc"
+            | "resent-bcc"
+    )
+}
+
+fn valid_host_port(authority: &str) -> Option<(&str, Option<u16>)> {
+    if authority.is_empty()
+        || authority.len() > 255
+        || !authority.bytes().all(|b| b.is_ascii_graphic())
+        || authority.contains(['/', '?', '#', '@', '\\', '[', ']'])
+    {
+        return None;
+    }
+    let (host, port) = match authority.rsplit_once(':') {
+        Some((h, p)) => {
+            if p.is_empty() || p.starts_with('0') || !p.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            let num = p.parse::<u16>().ok()?;
+            if num == 0 {
+                return None;
+            }
+            (h, Some(num))
+        }
+        None => (authority, None),
+    };
+    if host.is_empty()
+        || host.starts_with(['.', '-'])
+        || host.ends_with(['.', '-'])
+        || host.contains("..")
+        || !host.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+    {
+        return None;
+    }
+    Some((host, port))
+}
+
+fn is_loopback_host(host: &str) -> bool {
+    host == "127.0.0.1" || host.eq_ignore_ascii_case("localhost")
+}
+
+fn resolve_origin() -> Result<Option<String>, MailError> {
+    let raw = match env_nonempty("RWF_ORIGIN").or_else(|| env_nonempty("RWF_OAUTH_ORIGIN")) {
+        Some(v) => v,
+        None => return Ok(None),
+    };
+    if !rwf_rules::mail_header_value_safe(&raw) || raw.ends_with('/') {
+        return Err(MailError::Invalid("invalid RWF_ORIGIN".to_string()));
+    }
+    let (is_https, authority) = if let Some(rest) = raw.strip_prefix("https://") {
+        (true, rest)
+    } else if let Some(rest) = raw.strip_prefix("http://") {
+        (false, rest)
+    } else {
+        return Err(MailError::Invalid("RWF_ORIGIN must start with https:// or loopback http://".to_string()));
+    };
+    let Some((host, _)) = valid_host_port(authority) else {
+        return Err(MailError::Invalid("invalid RWF_ORIGIN authority".to_string()));
+    };
+    if !rwf_rules::mail_origin_allowed(is_https, is_loopback_host(host)) {
+        return Err(MailError::Invalid("non-loopback RWF_ORIGIN must use https://".to_string()));
+    }
+    Ok(Some(raw))
+}
+
+fn default_from() -> Result<Option<Address>, MailError> {
+    match env_nonempty("RWF_MAIL_FROM") {
+        Some(raw) => Address::parse(&raw).map(Some),
+        None => Ok(None),
+    }
+}
+
+#[derive(Clone)]
+struct SmtpConfig {
+    curl_url: String,
+    use_tls: bool,
+    username: String,
+    password: String,
+}
+
+#[derive(Clone)]
+struct ResendConfig {
+    endpoint: String,
+    api_key: String,
+}
+
+#[derive(Clone)]
+enum TransportConfig {
+    Smtp(SmtpConfig),
+    Resend(ResendConfig),
+    File(String),
+    Memory,
+    Log,
+}
+
+fn parse_smtp_config() -> Result<SmtpConfig, MailError> {
+    let raw = env_nonempty("RWF_MAIL_SMTP_URL").ok_or(MailError::Unconfigured)?;
+    if !rwf_rules::mail_header_value_safe(&raw) {
+        return Err(MailError::Invalid("invalid RWF_MAIL_SMTP_URL".to_string()));
+    }
+    let (scheme_prefix, use_tls, default_port, rest) = if let Some(r) = raw.strip_prefix("smtps://") {
+        ("smtps://", true, 465u16, r)
+    } else if let Some(r) = raw.strip_prefix("smtp+starttls://") {
+        ("smtp://", true, 587u16, r)
+    } else if let Some(r) = raw.strip_prefix("smtp://") {
+        ("smtp://", false, 587u16, r)
+    } else {
+        return Err(MailError::Invalid(
+            "RWF_MAIL_SMTP_URL must use smtps://, smtp+starttls://, or loopback smtp://".to_string(),
+        ));
+    };
+    let Some((host, port)) = valid_host_port(rest) else {
+        return Err(MailError::Invalid("invalid RWF_MAIL_SMTP_URL host or port".to_string()));
+    };
+    if !rwf_rules::mail_smtp_tls_allowed(use_tls, is_loopback_host(host)) {
+        return Err(MailError::Invalid(
+            "plaintext smtp:// is allowed only on 127.0.0.1 or localhost; use smtps:// or smtp+starttls://".to_string(),
+        ));
+    }
+    let port = port.unwrap_or(default_port);
+    let username = env_nonempty("RWF_MAIL_SMTP_USERNAME").unwrap_or_default();
+    let password = env_nonempty("RWF_MAIL_SMTP_PASSWORD").unwrap_or_default();
+    if !rwf_rules::mail_header_value_safe(&username) || !rwf_rules::mail_header_value_safe(&password) {
+        return Err(MailError::Invalid("invalid SMTP credentials".to_string()));
+    }
+    Ok(SmtpConfig {
+        curl_url: format!("{scheme_prefix}{host}:{port}"),
+        use_tls,
+        username,
+        password,
+    })
+}
+
+fn parse_resend_config() -> Result<ResendConfig, MailError> {
+    let api_key = env_nonempty("RWF_MAIL_RESEND_KEY").ok_or(MailError::Unconfigured)?;
+    if !rwf_rules::mail_header_value_safe(&api_key) {
+        return Err(MailError::Invalid("invalid RWF_MAIL_RESEND_KEY".to_string()));
+    }
+    let endpoint = env_nonempty("RWF_MAIL_RESEND_ENDPOINT")
+        .unwrap_or_else(|| DEFAULT_RESEND_ENDPOINT.to_string());
+    if !rwf_rules::mail_header_value_safe(&endpoint) || !endpoint.starts_with("https://") {
+        return Err(MailError::Invalid("RWF_MAIL_RESEND_ENDPOINT must use https://".to_string()));
+    }
+    Ok(ResendConfig { endpoint, api_key })
+}
+
+fn load_transport() -> Result<TransportConfig, MailError> {
+    let kind = env_nonempty("RWF_MAIL_TRANSPORT").ok_or(MailError::Unconfigured)?;
+    match kind.to_ascii_lowercase().as_str() {
+        "smtp" => Ok(TransportConfig::Smtp(parse_smtp_config()?)),
+        "resend" => Ok(TransportConfig::Resend(parse_resend_config()?)),
+        "file" => Ok(TransportConfig::File(
+            env_nonempty("RWF_MAIL_DIR").unwrap_or_else(|| ".rwf_mail".to_string()),
+        )),
+        "memory" => Ok(TransportConfig::Memory),
+        "log" => Ok(TransportConfig::Log),
+        other => Err(MailError::Invalid(format!("unknown RWF_MAIL_TRANSPORT: {other}"))),
+    }
+}
+
+pub fn configured() -> bool {
+    load_transport().is_ok()
+}
+
+fn now_secs() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+pub fn build(mail: &Mail) -> Result<RenderedMail, MailError> {
+    let from = match &mail.from {
+        Some(addr) => addr.clone(),
+        None => default_from()?.ok_or(MailError::Unconfigured)?,
+    };
+
+    if mail.subject.is_empty() || !rwf_rules::mail_header_value_safe(&mail.subject) {
+        return Err(MailError::Invalid("invalid or empty subject".to_string()));
+    }
+
+    for (name, value) in &mail.headers {
+        let syntax_ok = rwf_rules::mail_header_name_syntax_ok(name);
+        let reserved = is_reserved_header(name);
+        let value_safe = rwf_rules::mail_header_value_safe(value);
+        if !rwf_rules::mail_custom_header_allowed(syntax_ok, reserved, value_safe) {
+            return Err(MailError::Invalid(format!("invalid or reserved header: {name}")));
+        }
+    }
+
+    let origin = resolve_origin()?;
+    let rendered_html = match &mail.html {
+        Some(raw) => Some(mail_mime::absolutize_html(raw, origin.as_deref())?),
+        None => None,
+    };
+    let rendered_text = match (&mail.text, &rendered_html) {
+        (Some(explicit), _) => explicit.clone(),
+        (None, Some(html)) => mail_mime::html_to_plain_text(html),
+        (None, None) => return Err(MailError::Invalid("email must have html or text content".to_string())),
+    };
+
+    let recipients = mail.to.len() + mail.cc.len() + mail.bcc.len();
+    let mut total_bytes = rendered_text.len() + rendered_html.as_ref().map(|h| h.len()).unwrap_or(0);
+    for att in &mail.attachments {
+        total_bytes = total_bytes.saturating_add(att.content().len());
+    }
+    if !rwf_rules::mail_limits_ok(recipients, mail.attachments.len(), total_bytes) {
+        return Err(MailError::Invalid("email exceeds recipient, attachment, or 10 MiB size limits".to_string()));
+    }
+
+    let domain = from.email().split_once('@').map(|(_, d)| d).unwrap_or("localhost");
+    let unix_secs = now_secs();
+    let message_id = format!("<{}.{unix_secs}@{domain}>", crypto::token(12));
+
+    let mime_input = mail_mime::MimeInput {
+        message_id: &message_id,
+        unix_secs,
+        from: &from,
+        to: &mail.to,
+        cc: &mail.cc,
+        reply_to: mail.reply_to.as_ref(),
+        subject: &mail.subject,
+        text: &rendered_text,
+        html: rendered_html.as_deref(),
+        headers: &mail.headers,
+        attachments: &mail.attachments,
+    };
+    let mime = mail_mime::build_mime(&mime_input);
+    let resend_json = mail_mime::build_resend_json(
+        &from,
+        &mail.to,
+        &mail.cc,
+        &mail.bcc,
+        mail.reply_to.as_ref(),
+        &mail.subject,
+        &rendered_text,
+        rendered_html.as_deref(),
+        &mail.headers,
+        &mail.attachments,
+    );
+
+    Ok(RenderedMail {
+        message_id,
+        from,
+        to: mail.to.clone(),
+        cc: mail.cc.clone(),
+        bcc: mail.bcc.clone(),
+        reply_to: mail.reply_to.clone(),
+        subject: mail.subject.clone(),
+        html: rendered_html,
+        text: rendered_text,
+        headers: mail.headers.clone(),
+        attachments: mail.attachments.clone(),
+        mime,
+        resend_json,
+    })
+}
+
+fn read_out_text(buf: &[u8]) -> String {
+    if buf.len() < 4 {
+        return String::new();
+    }
+    let len = u32::from_le_bytes([buf[0], buf[1], buf[2], buf[3]]) as usize;
+    let end = (4 + len).min(buf.len());
+    String::from_utf8_lossy(&buf[4..end]).to_string()
+}
+
+fn execute_smtp(cfg: &SmtpConfig, msg: &RenderedMail) -> Result<Sent, MailError> {
+    let rcpts = msg.all_recipients();
+    let mut out = vec![0u8; 4096];
+    let code = mail_native::rwf_mail_smtp(
+        cfg.curl_url.as_bytes(),
+        if cfg.use_tls { 1 } else { 0 },
+        cfg.username.as_bytes(),
+        cfg.password.as_bytes(),
+        msg.from().email().as_bytes(),
+        rcpts.as_bytes(),
+        msg.mime().as_bytes(),
+        &mut out,
+    );
+    if code == 0 {
+        Ok(Sent { message_id: msg.message_id().to_string() })
+    } else if code >= 400 && code <= 599 {
+        Err(MailError::Rejected(code as u16, read_out_text(&out)))
+    } else {
+        Err(MailError::Transport(read_out_text(&out)))
+    }
+}
+
+fn execute_resend(cfg: &ResendConfig, msg: &RenderedMail) -> Result<Sent, MailError> {
+    let mut out = vec![0u8; 65540];
+    let status = mail_native::rwf_mail_resend(
+        cfg.endpoint.as_bytes(),
+        cfg.api_key.as_bytes(),
+        msg.resend_json().as_bytes(),
+        &mut out,
+    );
+    let body = read_out_text(&out);
+    if status >= 200 && status <= 299 {
+        let id = parse(&body)
+            .ok()
+            .and_then(|v| v.get("id").and_then(|x| x.text().ok()).map(|s| s.to_string()))
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| msg.message_id().to_string());
+        Ok(Sent { message_id: id })
+    } else if status >= 400 && status <= 599 {
+        let detail = parse(&body)
+            .ok()
+            .and_then(|v| v.get("message").and_then(|x| x.text().ok()).map(|s| s.to_string()))
+            .unwrap_or(body);
+        Err(MailError::Rejected(status as u16, detail))
+    } else {
+        Err(MailError::Transport(body))
+    }
+}
+
+fn execute_file(dir: &str, msg: &RenderedMail) -> Result<Sent, MailError> {
+    fs::create_dir_all(dir).map_err(|e| MailError::Transport(format!("create mail dir {dir}: {e}")))?;
+    let stamp = now_secs();
+    let tag = crypto::token(6);
+    let stem = format!("{dir}/{stamp}-{tag}");
+    let eml_path = format!("{stem}.eml");
+    fs::write(&eml_path, msg.mime().as_bytes())
+        .map_err(|e| MailError::Transport(format!("write {eml_path}: {e}")))?;
+    let preview = if let Some(html) = msg.html() {
+        let html_path = format!("{stem}.html");
+        fs::write(&html_path, html.as_bytes())
+            .map_err(|e| MailError::Transport(format!("write {html_path}: {e}")))?;
+        html_path
+    } else {
+        eml_path.clone()
+    };
+    eprintln!(
+        "{{\"event_name\":\"mail.captured\",\"transport\":\"file\",\"to\":\"{}\",\"preview\":\"{preview}\"}}",
+        msg.to()[0].email()
+    );
+    Ok(Sent { message_id: msg.message_id().to_string() })
+}
+
+// In-memory outbox for RWF_MAIL_TRANSPORT=memory tests.
+static MEMORY_OUTBOX: Mutex<Vec<RenderedMail>> = Mutex::new(Vec::new());
+
+pub mod test_outbox {
+    use super::{MEMORY_OUTBOX, RenderedMail};
+
+    pub fn take() -> Vec<RenderedMail> {
+        let mut guard = MEMORY_OUTBOX.lock().unwrap();
+        std::mem::take(&mut *guard)
+    }
+
+    pub fn len() -> usize {
+        MEMORY_OUTBOX.lock().unwrap().len()
+    }
+
+    pub fn clear() {
+        MEMORY_OUTBOX.lock().unwrap().clear();
+    }
+}
+
+fn execute_memory(msg: RenderedMail) -> Result<Sent, MailError> {
+    let id = msg.message_id().to_string();
+    let mut guard = MEMORY_OUTBOX.lock().unwrap();
+    if guard.len() >= MAX_MEMORY_OUTBOX {
+        guard.remove(0);
+    }
+    guard.push(msg);
+    Ok(Sent { message_id: id })
+}
+
+fn execute_log(msg: &RenderedMail) -> Result<Sent, MailError> {
+    eprintln!(
+        "{{\"event_name\":\"mail.logged\",\"transport\":\"log\",\"message_id\":\"{}\",\"to_count\":{},\"cc_count\":{},\"bcc_count\":{},\"attachments\":{}}}",
+        msg.message_id(),
+        msg.to().len(),
+        msg.cc().len(),
+        msg.bcc().len(),
+        msg.attachments().len()
+    );
+    Ok(Sent { message_id: msg.message_id().to_string() })
+}
+
+// Bounded off-reactor worker pool so blocking libcurl SMTP/Resend handshakes
+// never stall Coil's HTTP / live WebSocket event loops.
+struct Job {
+    transport: TransportConfig,
+    rendered: RenderedMail,
+    slot: Arc<(Mutex<Option<Result<Sent, MailError>>>, Condvar)>,
+}
+
+struct PoolState {
+    workers: usize,
+    queue: VecDeque<Job>,
+}
+
+struct WorkerPool {
+    state: Mutex<PoolState>,
+    wake: Condvar,
+}
+
+static POOL: OnceLock<Arc<WorkerPool>> = OnceLock::new();
+
+fn pool() -> &'static Arc<WorkerPool> {
+    POOL.get_or_init(|| {
+        Arc::new(WorkerPool {
+            state: Mutex::new(PoolState {
+                workers: 0,
+                queue: VecDeque::new(),
+            }),
+            wake: Condvar::new(),
+        })
+    })
+}
+
+fn worker_loop(shared: Arc<WorkerPool>) {
+    loop {
+        let job = {
+            let mut guard = shared.state.lock().unwrap();
+            while guard.queue.is_empty() {
+                guard = shared.wake.wait(guard).unwrap();
+            }
+            guard.queue.pop_front().unwrap()
+        };
+        let result = match &job.transport {
+            TransportConfig::Smtp(cfg) => execute_smtp(cfg, &job.rendered),
+            TransportConfig::Resend(cfg) => execute_resend(cfg, &job.rendered),
+            _ => Err(MailError::Unconfigured),
+        };
+        let mut out = job.slot.0.lock().unwrap();
+        *out = Some(result);
+        job.slot.1.notify_one();
+    }
+}
+
+fn submit_network(
+    transport: TransportConfig,
+    rendered: RenderedMail,
+) -> Result<Arc<(Mutex<Option<Result<Sent, MailError>>>, Condvar)>, MailError> {
+    let shared = pool();
+    let slot = Arc::new((Mutex::new(None), Condvar::new()));
+    let mut guard = shared.state.lock().unwrap();
+    if guard.queue.len() >= MAX_QUEUED {
+        return Err(MailError::Overloaded);
+    }
+    guard.queue.push_back(Job {
+        transport,
+        rendered,
+        slot: slot.clone(),
+    });
+    if guard.workers < MAX_WORKERS {
+        guard.workers += 1;
+        let clone = shared.clone();
+        let _ = std::thread::spawn(move || worker_loop(clone));
+    }
+    shared.wake.notify_one();
+    Ok(slot)
+}
+
+pub async fn send(mail: Mail) -> Result<Sent, MailError> {
+    let transport = load_transport()?;
+    let rendered = build(&mail)?;
+    match transport {
+        TransportConfig::File(dir) => execute_file(&dir, &rendered),
+        TransportConfig::Memory => execute_memory(rendered),
+        TransportConfig::Log => execute_log(&rendered),
+        net @ (TransportConfig::Smtp(_) | TransportConfig::Resend(_)) => {
+            let slot = submit_network(net, rendered)?;
+            if let Some(handle) = channel::try_handle() {
+                loop {
+                    if let Some(result) = slot.0.lock().unwrap().take() {
+                        return result;
+                    }
+                    handle.sleep(Duration::from_millis(5)).await;
+                }
+            } else {
+                let mut guard = slot.0.lock().unwrap();
+                while guard.is_none() {
+                    guard = slot.1.wait(guard).unwrap();
+                }
+                guard.take().unwrap()
+            }
+        }
+    }
+}
