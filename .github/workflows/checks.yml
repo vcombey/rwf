@@ -68,7 +68,7 @@ jobs:
           FROM ghcr.io/ngomes82/rattle-toolchain@sha256:501c5389f850cc1356c63205587d2d76e04bedc8c134a5a1dbdc0458b72d5972
           USER root
           RUN apt-get update && apt-get install -y --no-install-recommends \
-              gcc jq libc6-dev libcurl4-openssl-dev libssl-dev openssl postgresql-client python3
+              gcc jq libc6-dev libcurl4-openssl-dev libssl-dev openssl postgresql-client python3 python3-yaml
           DOCKER
           export RWF_ASSET_CACHE="$RUNNER_TEMP/assets"
           bash tools/coil.sh "$RUNNER_TEMP/coil"
