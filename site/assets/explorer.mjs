@@ -30,6 +30,7 @@ function callerButton(name, uses, menu) {
       menu.append(entry)
     }
     if (!menu.showPopover) menu.hidden = false
+    window.posthog?.capture('source_references_opened', { symbol: name, reference_count: uses.length })
     const rect = button.getBoundingClientRect()
     const below = innerHeight - rect.bottom
     const above = below < 220 && rect.top > below
@@ -229,7 +230,16 @@ function explore(files) {
     pre.scrollTop = row ? row.offsetTop - pre.clientHeight * .25 : 0
   }
 
-  search.oninput = filter
+  let searchTimer
+  search.oninput = () => {
+    filter()
+    clearTimeout(searchTimer)
+    const length = search.value.trim().length
+    if (!length) return
+    const count = tree.querySelectorAll('.source-results a').length
+    // Send sizes only, never the text a visitor typed.
+    searchTimer = setTimeout(() => window.posthog?.capture('source_searched', { query_length: length, results_count: count }), 1000)
+  }
   search.onkeydown = event => {
     if (event.key === 'Enter') tree.querySelector('a')?.click()
     if (event.key === 'Escape') {
@@ -242,16 +252,24 @@ function explore(files) {
     if (link && link.getAttribute('href').startsWith('#') && link.hash === location.hash) navigate()
   }
   document.querySelector('.source-toggle').onclick = () => { location.hash = 'files' }
-  window.addEventListener('hashchange', navigate)
+  window.addEventListener('hashchange', () => {
+    navigate()
+    if (document.body.classList.contains('view-file')) {
+      window.posthog?.capture('source_file_opened', { file_path: path, has_line: /:\d+$/.test(location.hash) })
+    }
+  })
   navigate()
 }
 
 try {
   const response = await fetch(new URL('./source.json', import.meta.url))
   if (!response.ok) throw new Error('Journal source unavailable')
-  explore(await response.json())
+  const files = await response.json()
+  explore(files)
+  window.posthog?.captureLog({ level: 'info', body: 'journal source loaded', attributes: { file_count: Object.keys(files).length } })
 } catch (error) {
   console.error(error)
+  window.posthog?.captureLog({ level: 'error', body: 'journal source load failed', attributes: { error_name: error.name } })
   const tree = document.querySelector('.source-tree')
   tree.setAttribute('aria-busy', 'false')
   tree.textContent = fr ? 'Chargement impossible.' : 'Could not load Journal.'

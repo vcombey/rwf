@@ -12,12 +12,15 @@ function mountAgentDialog(signal, fr) {
   open.addEventListener('click', () => {
     status.textContent = ''
     dialog.showModal()
+    window.posthog?.capture('agent_prompt_dialog_opened')
   }, {signal})
   dialog.querySelector('#copy-prompt').addEventListener('click', async () => {
     try {
       await navigator.clipboard.writeText(prompt.value)
       status.textContent = fr ? 'Prompt copié !' : 'Prompt copied!'
-    } catch {
+      window.posthog?.capture('agent_prompt_copied')
+    } catch (error) {
+      window.posthog?.captureLog({ level: 'warn', body: 'agent prompt clipboard write failed', attributes: { error_name: error.name } })
       prompt.focus()
       prompt.select()
       status.textContent = fr ? 'Copiez le texte sélectionné.' : 'Copy the selected text manually.'
@@ -137,6 +140,7 @@ export function mountLanding(signal) {
         example.hidden = example.dataset.searchImplementation !== picker.value
       }
       setSplit(split === 0 ? defaultSplit : split)
+      window.posthog?.capture('code_comparison_selected', { implementation: picker.value })
     })
 
     divider.addEventListener('pointerdown', event => {
@@ -394,6 +398,7 @@ export function mountLanding(signal) {
         event.preventDefault()
         event.stopPropagation()
         state.pinned = state.pinned === key ? null : key
+        if (state.pinned) window.posthog?.capture('type_link_traced', { link_key: key, section_id: demo.closest('section')?.id })
         for (const other of tokens) other.setAttribute('aria-pressed', String(other.dataset.linkKey === state.pinned))
         renderLinks(demo)
       }

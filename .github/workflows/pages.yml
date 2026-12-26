@@ -26,6 +26,8 @@ jobs:
       - name: Build and check both languages
         env:
           PAGES_BASE_PATH: ${{ steps.pages.outputs.base_path }}
+          POSTHOG_PROJECT_TOKEN: ${{ vars.POSTHOG_PROJECT_TOKEN }}
+          POSTHOG_HOST: ${{ vars.POSTHOG_HOST }}
         run: |
           bash site/build.sh
           bash site/check.sh

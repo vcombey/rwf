@@ -1,6 +1,22 @@
 import { highlightExamples } from './guide-syntax.mjs';
 import { mountLanding } from './landing.mjs';
 
+// Only the length and result count are sent, never the text a visitor typed.
+let searchSubmitted = false;
+let lastSearch = '';
+function trackSearch(term, resultsCount) {
+  if (!term || term === lastSearch) return;
+  lastSearch = term;
+  window.posthog?.capture('guide_searched', {
+    query_length: term.length,
+    results_count: resultsCount,
+    surface: document.querySelector('.site-header') ? 'landing' : 'guide',
+  });
+}
+document.addEventListener('submit', event => {
+  if (event.target.querySelector('input[name="q"]')) searchSubmitted = true;
+}, true);
+
 function initializeStaticSearch(root, signal) {
   const query = new URLSearchParams(location.search).get('q') ?? '';
 
@@ -23,11 +39,23 @@ function initializeStaticSearch(root, signal) {
       }
       empty.hidden = matches !== 0;
       if (count) count.textContent = matches + (document.documentElement.lang === 'fr' ? ' chapitre' : ' chapter') + (matches === 1 ? '' : 's');
+      return matches;
     }
 
     if (search) search.value = query;
-    filter(query);
-    search?.addEventListener('input', () => filter(search.value), {signal});
+    const initialMatches = filter(query);
+    if (searchSubmitted) {
+      searchSubmitted = false;
+      trackSearch(query.trim().toLowerCase(), initialMatches);
+    }
+    let typingTimer;
+    signal.addEventListener('abort', () => clearTimeout(typingTimer), {once: true});
+    search?.addEventListener('input', event => {
+      const matches = filter(search.value);
+      clearTimeout(typingTimer);
+      const term = search.value.trim().toLowerCase();
+      if (event.isTrusted) typingTimer = setTimeout(() => trackSearch(term, matches), 1000);
+    }, {signal});
   }
 }
 

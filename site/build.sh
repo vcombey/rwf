@@ -2,6 +2,7 @@
 # Export static documents and index the very same sources used by the demos.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+if [[ -f .env ]]; then set -a; source .env; set +a; fi
 base=${PAGES_BASE_PATH-/rwf}
 out=${1:-dist}
 [[ $base =~ ^(/[a-zA-Z0-9_-]+)*$ ]] || exit 1
@@ -11,6 +12,9 @@ cp -R site/assets "$out/"
 cp site/agent.md "$out/"
 touch "$out/.nojekyll"
 cp browser/rwf-{htmx,layout,loading}.mjs "$out/assets/"
+# Browser analytics settings come from the environment; empty values leave PostHog off.
+jq -rn --arg token "${POSTHOG_PROJECT_TOKEN-}" --arg host "${POSTHOG_HOST-}" \
+    '@json "export const token = \($token)\nexport const host = \($host)"' >"$out/assets/posthog-config.mjs"
 # Use the same pinned browser distributions as the application.
 (
     lock=$PWD/tools/archives.json
