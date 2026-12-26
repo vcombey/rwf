@@ -4,7 +4,9 @@ tests=$(cd "$(dirname "$0")" && pwd -P)
 dir=$(mktemp -d "${TMPDIR:-/tmp}/rwf-negative-XXXXXXXX")
 trap 'rm -r "$dir"' EXIT
 (cd "$1" && find . -name "*.rt" -type f -print0 | tar -cf - --null -T -) | tar -xf - -C "$dir"
-if [[ -f $1/oauth_crypto.c ]]; then cp "$1/oauth_crypto.c" "$dir/"; fi
+for source in oauth_crypto.c mail_native.c; do
+    if [[ -f $1/$source ]]; then cp "$1/$source" "$dir/"; fi
+done
 cp -R "$1/coil_dep" "$dir/"
 cd "$dir"
 cp main.rt original

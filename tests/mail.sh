@@ -25,7 +25,7 @@ trap cleanup EXIT
 bash "$root/tools/stage.sh" app "$tmp/stage_starter" "$starter" "$starter"
 [[ ! -f $tmp/stage_starter/mail_native.c && ! -f $tmp/stage_starter/oauth_crypto.c ]]
 [[ ! -f $tmp/stage_starter/mailer.rt && ! -f $tmp/stage_starter/mail_mime.rt ]]
-! grep -Fq 'cc_deps' "$tmp/stage_starter/BUILD.bazel"
+[[ $(<"$tmp/stage_starter/BUILD.bazel") != *cc_deps* ]]
 
 bash "$root/tools/stage.sh" app "$tmp/stage_journal" "$journal" "$journal"
 [[ -f $tmp/stage_journal/oauth_crypto.c && -f $tmp/stage_journal/mail_native.c ]]
@@ -375,7 +375,8 @@ echo "PASS unit, MIME, URL absolutization, auto text/plain, Bcc exclusion, memor
     [[ $(ls "$tmp/file_outbox"/*.eml | wc -l) == 1 ]]
     [[ $(ls "$tmp/file_outbox"/*.html | wc -l) == 1 ]]
     grep -Fq 'https://journal.example.test/ping' "$tmp/file_outbox"/*.html
-    ! grep -Fq 'secret-bcc@example.test' "$tmp/file_outbox"/*.eml
+    mime=$(cat "$tmp/file_outbox"/*.eml)
+    [[ $mime != *secret-bcc@example.test* ]]
 )
 (
     export RWF_MAIL_TRANSPORT=log
@@ -408,9 +409,10 @@ echo "PASS fail-closed, origin guard, file sink (.eml + .html), log sink"
     [[ $(jq -r .mode <<<"$last") == "plain" ]]
     [[ $(jq -r .mail_from <<<"$last") == "noreply@example.test" ]]
     [[ $(jq -r '.rcpt_to | join(",")' <<<"$last") == "ada@example.test,cc@example.test,secret-bcc@example.test" ]]
-    jq -r .mime <<<"$last" | grep -Fq 'X-App-Tag: welcome-v1'
-    jq -r .mime <<<"$last" | grep -Fq '=2ELigne'
-    ! jq -r .mime <<<"$last" | grep -Fq 'secret-bcc@example.test'
+    mime=$(jq -er .mime <<<"$last")
+    [[ $mime == *'X-App-Tag: welcome-v1'* ]]
+    [[ $mime == *'=2ELigne'* ]]
+    [[ $mime != *secret-bcc@example.test* ]]
 )
 (
     # STARTTLS without trusted CA must fail closed with Transport error.

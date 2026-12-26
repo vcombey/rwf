@@ -35,7 +35,7 @@ bash "$root/tools/stage.sh" generator "$tmp/generator"
 generator=$tmp/generator/generator
 
 # Helper: execute one HTTP/1.1 request against a binary via --request.
-req_status= req_location= req_session= req_oauth= req_secure= req_oauth_cleared= req_body= req_headers=
+req_status= req_location= req_session= req_oauth= req_oauth_cleared= req_body= req_headers=
 http_req() {
     local bin=$1 method=$2 path=$3 cookie=${4:-} body=${5:-}
     shift $(( $# < 5 ? $# : 5 ))
@@ -63,8 +63,18 @@ http_req() {
     req_location=$(sed -n 's/^Location: //p' "$tmp/resp.headers")
     req_session=$(sed -n 's/^Set-Cookie: \(rwf_session=[^;]*\).*/\1/p' "$tmp/resp.headers" | tail -1)
     req_oauth=$(sed -n 's/^Set-Cookie: \(rwf_oauth=[^;]*\).*/\1/p' "$tmp/resp.headers" | tail -1)
-    if grep -q '^Set-Cookie: rwf_session=.*; Secure' "$tmp/resp.headers"; then req_secure=1; else req_secure=0; fi
     if grep -q '^Set-Cookie: rwf_oauth=; .*Max-Age=0' "$tmp/resp.headers"; then req_oauth_cleared=1; else req_oauth_cleared=0; fi
+}
+
+check_https_session() {
+    local attrs required
+    attrs=$(sed -n 's/^Set-Cookie: rwf_session=[^;]*; //p' "$tmp/resp.headers")
+    for required in HttpOnly SameSite=Lax Max-Age=2592000 Secure; do
+        [[ "; $attrs;" == *"; $required;"* ]] || {
+            echo "Missing HTTPS session cookie attribute $required" >&2
+            exit 1
+        }
+    done
 }
 
 csrf_from_body() {
@@ -92,11 +102,11 @@ bash "$root/tools/stage.sh" app "$tmp/journal_app" "$journal" "$journal"
 jbin=$tmp/journal_app/journal
 
 (
-    unset RWF_OAUTH_ORIGIN RWF_GOOGLE_ID RWF_GOOGLE_SECRET RWF_MICROSOFT_ID RWF_MICROSOFT_SECRET RWF_MICROSOFT_TENANT
+    unset RWF_ORIGIN RWF_OAUTH_ORIGIN RWF_GOOGLE_ID RWF_GOOGLE_SECRET RWF_MICROSOFT_ID RWF_MICROSOFT_SECRET RWF_MICROSOFT_TENANT
     http_req "$jbin" GET /login
     [[ $req_status == 200 && -n $req_session ]]
-    ! grep -Fq 'action="/auth/google"' "$tmp/resp.body"
-    ! grep -Fq 'action="/auth/microsoft"' "$tmp/resp.body"
+    [[ $req_body != *'action="/auth/google"'* ]]
+    [[ $req_body != *'action="/auth/microsoft"'* ]]
     csrf=$(csrf_from_body)
     anon=$req_session
     # Tampered AEAD session cookie must be rejected on CSRF-protected POST.
@@ -108,14 +118,17 @@ jbin=$tmp/journal_app/journal
     # Valid session cookie, but Google provider unconfigured -> 400.
     http_req "$jbin" POST /auth/google "$anon" "_csrf=$csrf"
     [[ $req_status == 400 ]]
+    RWF_ORIGIN=$origin http_req "$jbin" GET /login
+    check_https_session
 )
 (
     export RWF_OAUTH_ORIGIN=$origin RWF_GOOGLE_ID=journal RWF_GOOGLE_SECRET=fixture-secret
     export RWF_MICROSOFT_ID=journal RWF_MICROSOFT_SECRET=fixture-secret RWF_MICROSOFT_TENANT=common
     http_req "$jbin" GET /login
     [[ $req_status == 200 ]]
+    check_https_session
     grep -Fq 'action="/auth/google"' "$tmp/resp.body"
-    ! grep -Fq 'action="/auth/microsoft"' "$tmp/resp.body"
+    [[ $req_body != *'action="/auth/microsoft"'* ]]
     csrf=$(csrf_from_body)
     anon=$req_session
     http_req "$jbin" POST /auth/google "$anon" '_csrf=bad'
@@ -321,7 +334,8 @@ http_req "$tbin" GET "/auth/local/callback?code=one-use&state=$state&%63ode=extr
 
 # Valid callback signs in Camille, rotates rwf_session (+ Secure), and clears rwf_oauth (Max-Age=0).
 http_req "$tbin" GET "/auth/local/callback?code=one-use&state=$state" "$anon; $oauth_cookie"
-[[ $req_status == 303 && $req_location == / && $req_secure == 1 && $req_oauth_cleared == 1 ]]
+[[ $req_status == 303 && $req_location == / && $req_oauth_cleared == 1 ]]
+check_https_session
 [[ -n $req_session && $req_session != "$anon" ]]
 [[ $(token_calls) == $((calls_before + 1)) ]]
 signed_cookie=$req_session

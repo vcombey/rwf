@@ -55,6 +55,60 @@ jobs:
                  bash /repo/tests/views.sh --run /work/views /work/gen/generator
                  bash /repo/tests/streaming.sh --run /work/streaming /work/gen/generator
                  bash /repo/tests/htmx.sh --run /work/htmx /work/gen/generator'
+  security-regressions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Prepare the toolchain and checksum-verified Coil sources
+        run: |
+          docker build -t rwf-security-tests - <<'DOCKER'
+          FROM ghcr.io/ngomes82/rattle-toolchain@sha256:501c5389f850cc1356c63205587d2d76e04bedc8c134a5a1dbdc0458b72d5972
+          USER root
+          RUN apt-get update && apt-get install -y --no-install-recommends \
+              gcc jq libc6-dev libcurl4-openssl-dev libssl-dev openssl postgresql-client python3
+          DOCKER
+          export RWF_ASSET_CACHE="$RUNNER_TEMP/assets"
+          bash tools/coil.sh "$RUNNER_TEMP/coil"
+      - name: Check RWF security contracts without a database or network
+        run: |
+          docker run --rm --network none --platform linux/amd64 --entrypoint /bin/bash \
+            --user "$(id -u):$(id -g)" -v "$PWD:/repo:ro" -v "$(command -v yq):/usr/local/bin/yq:ro" \
+            -v "$RUNNER_TEMP/assets:/assets:ro" -e RWF_ASSET_CACHE=/assets \
+            -w /opt/rattle/rattle rwf-security-tests \
+            -ec 'sha256sum -c ../binaries.sha256
+                 export RATTLE_ROOT=$PWD
+                 bash /repo/tests/framework_security.sh
+                 bash /repo/tests/oidc.sh'
+      - name: Test HTTP, OAuth and mail on isolated loopback
+        run: |
+          export RWF_ASSET_CACHE="$RUNNER_TEMP/assets"
+          yq -o=json '.' examples/journal/openapi.yaml >"$RUNNER_TEMP/openapi.json"
+          bash tools/assets.sh "$RUNNER_TEMP/static" examples/journal
+          db=$(docker run --rm -d --network none -e POSTGRES_HOST_AUTH_METHOD=trust \
+            postgres:17-alpine -c listen_addresses=127.0.0.1)
+          trap 'docker stop "$db" >/dev/null' EXIT
+          for attempt in {1..30}; do
+            docker exec "$db" pg_isready -h 127.0.0.1 -U postgres && break
+            if (( attempt == 30 )); then docker logs "$db"; exit 1; fi
+            sleep 1
+          done
+          docker run --rm --network "container:$db" --platform linux/amd64 --entrypoint /bin/bash \
+            --user "$(id -u):$(id -g)" -v "$PWD:/repo:ro" -v "$(command -v yq):/usr/local/bin/yq:ro" \
+            -v "$RUNNER_TEMP/assets:/assets" -e RWF_ASSET_CACHE=/assets \
+            -e PGHOST=127.0.0.1 -e PGUSER=postgres -w /opt/rattle/rattle rwf-security-tests \
+            -ec 'sha256sum -c ../binaries.sha256
+                 export RATTLE_ROOT=$PWD
+                 bash /repo/tests/mail.sh
+                 for suite in oauth native; do
+                   createdb "$suite"
+                   export PGDATABASE=$suite
+                   psql -X -v ON_ERROR_STOP=1 -1 -f /repo/examples/journal/Migrations/000_journal_schema.sql \
+                     -f /repo/examples/journal/Fixtures.sql -f /repo/src/refresh.sql
+                   bash "/repo/tests/$suite.sh"
+                 done'
   journal-policies:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
