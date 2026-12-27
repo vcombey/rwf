@@ -5,11 +5,17 @@ use crate::components::editor::editor;
 
 pub async fn action(user: SignedIn, slug: ArticleSlug, form: UpdateArticleView) -> Action<EditArticleResponse> {
     let a = sql!("
-      SELECT title, description, body, array_remove(tags, NULL::text) AS tags
+      SELECT
+        title,
+        description,
+        body,
+        array_remove(tags, NULL::text) AS tags,
+        journal_version(title, description, body, tags) AS version
       FROM articles
       WHERE slug = {slug} AND author_id = {user.id}
     ").await?;
     Ok(EditArticleResponse::Status200(html! {
+      <span hidden="hidden" data-rwf-version={a.version}></span>
       <Editor
         action={url!(/editor/{slug})}
         heading="Edit article"

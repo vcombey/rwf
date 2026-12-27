@@ -26,4 +26,5 @@ pg_ctl -D "$tmp/data" -l "$tmp/pg.log" -o "-k $tmp -c listen_addresses='' -c uni
 args=()
 for path in "${files[@]}"; do args+=(-f "$path"); done
 psql -X -v ON_ERROR_STOP=1 -1 "${args[@]}" >/dev/null
+if [[ -f $app/offline.rt ]]; then node "$(dirname "$0")/offline/catalog.mjs" "$app"; fi
 echo "Checked ${#files[@]} SQL files in a disposable PostgreSQL cluster."

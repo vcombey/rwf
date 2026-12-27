@@ -6,13 +6,19 @@ A publishing app built with RWF. [Follow the tutorial](https://vcombey.github.io
 
 ## Run locally
 
+Journal opts into experimental offline routes. Install Node.js 20+, psql and stable Rust with
+`rustup target add wasm32-unknown-unknown`. The migration needs a role that can create
+`rwf_sync` or an administrator who has provisioned it and granted membership. Use the
+table owner for the ordinary Journal server. Review [the download scope](offline.rt)
+before using data on a shared device. Run on localhost or HTTPS for Service Workers.
+
 Follow the [toolchain instructions](https://github.com/vcombey/rwf#start-a-project). Use a separate empty test database with the PostgreSQL environment variables set. Put the RWF checkout on your PATH and open a shell in this directory. The same commands work in an extracted Journal archive.
 
 ```sh
 export PGHOST=127.0.0.1 PGPORT=5432 PGUSER=journal PGDATABASE=journal
 rwf db check
 psql -X -v ON_ERROR_STOP=1 -1 \
-  -f Migrations/000_journal_schema.sql -f Fixtures.sql
+  -f Migrations/000_journal_schema.sql -f Migrations/001_offline.sql -f Fixtures.sql
 rwf install-refresh
 rwf dev --port 8000
 ```
@@ -56,5 +62,23 @@ Run from the repository root. These tests write to the database. Use fresh dispo
 - From a verified Journal build directory with a dedicated, idle fixture database, export `PGDATABASE` and run `bash ../rwf/tests/load.sh "$PWD/app"` then `bash ../rwf/tests/async.sh "$PWD/app"`. The first test briefly locks the articles table. The second opens 70 WebSockets and checks that they share one PostgreSQL listener.
 - With a verified server running on a fresh fixture database, run `bash tests/native_browser.sh http://127.0.0.1:8000` in a second terminal.
 - Run `bash tests/loading.sh http://127.0.0.1:8000` with the same disposable database environment and no other clients. It holds a PostgreSQL table lock to observe slow requests in Chromium, then rolls back.
+
+### Offline browser integration
+
+Run `bash tests/offline.sh` to check invalid projections and role privileges. For the
+browser test, start a verified Journal server with a disposable fixture database.
+In a second terminal at the repository root, use the same PostgreSQL settings.
+These commands insert 60 extra articles once and create fresh users on each run.
+
+```sh
+psql -X -v ON_ERROR_STOP=1 -f tests/offline-window.sql
+tmp=$(mktemp -d)
+npm install --prefix "$tmp" --ignore-scripts playwright
+"$tmp/node_modules/.bin/playwright" install chromium --only-shell
+cp tests/offline-browser.mjs "$tmp/"
+RWF_WINDOW_FIXTURES=1 node "$tmp/offline-browser.mjs" http://127.0.0.1:8000
+RWF_WINDOW_FIXTURES=1 RWF_NO_SHARED_WORKER=1 node "$tmp/offline-browser.mjs" http://127.0.0.1:8000
+rm -r "$tmp"
+```
 
 The launcher uses Bazel targets with `proved = True`. The scope of those checks depends on the upstream Rattle libraries and compiler settings. No production security guarantee is implied.

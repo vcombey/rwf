@@ -137,6 +137,13 @@ fn main() {
     }
     code.push_str("_=>None } }\n");
     messages::emit(&load("messages.input.json"), &mut code);
+    if let Ok(raw) = fs::read_to_string("offline.routes.json") {
+        let selection = parse(&raw).expect("invalid offline routes");
+        let mut browser = code.clone();
+        let urls = routes::target(&contract,&routes,&source,&files,&mut browser,Some(&selection));
+        write("browser.generated",&browser);
+        write("browser.urls",&urls);
+    }
     let paths = cache.routes(&contract, database, &routes, &source, &files, &mut code);
     write("generated.rt", &code);
     let modules = declarations(&names, "");

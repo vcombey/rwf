@@ -1,0 +1,100 @@
+#![dialect(Rust)]
+use crate::channel::{self, Incoming, reply};
+use crate::host::{self, Map, Response, get};
+use crate::offline_plan::{SCHEMA, GUARD, QUERY, ROUTES};
+use crate::rwf::{Failure, Task, quote};
+use crate::{crypto, postgres};
+
+// Never return the notification payload. It can contain private columns.
+// The marker and all authorized reads share a repeatable-read snapshot.
+async fn snapshot(db: &mut postgres::Database, user: &str, body: &str, delta: bool) -> postgres::Result<String> {
+    db.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY", &[]).await?;
+    let marker = db.query("SELECT pg_postmaster_start_time()::text,coalesce(max(id),0)::text,coalesce(min(id),0)::text FROM rwf_runtime.change_notifications",&[]).await?;
+    let epoch = marker[0][0].as_deref().unwrap_or("");
+    let cursor = marker[0][1].as_deref().unwrap_or("0");
+    let floor = marker[0][2].as_deref().unwrap_or("0");
+    let input = crate::json::parse(body)?;
+    if delta {
+        let since = input.get("cursor").and_then(|v|v.text().ok()).and_then(|s|s.parse::<i64>().ok()).unwrap_or(-1);
+        if input.get("epoch").and_then(|v|v.text().ok())!=Some(epoch)
+            || since < floor.parse::<i64>().unwrap_or(0).saturating_sub(1) || since > cursor.parse::<i64>().unwrap_or(0) {
+            db.query("ROLLBACK",&[]).await?;
+            return Ok("{\"resync_required\":true}".to_string());
+        }
+    }
+    db.query("SET LOCAL ROLE rwf_sync",&[]).await?;
+    db.query("SET LOCAL search_path=pg_catalog,public",&[]).await?;
+    db.query("SELECT set_config('rwf.user_id',$1,true)", &[Some(user.to_string())]).await?;
+    let guard = db.query(GUARD,&[]).await?;
+    if guard[0][0].as_deref()!=Some("t") { return Err("unsafe sync configuration"); }
+    let rows = db.query(QUERY,&[Some(body.to_string())]).await?;
+    db.query("COMMIT",&[]).await?;
+    let data = rows[0][0].as_deref().ok_or("missing snapshot")?;
+    Ok(format!("{{\"schema\":\"{SCHEMA}\",\"epoch\":{},\"cursor\":\"{cursor}\",\"changes\":{data}}}",quote(epoch)))
+}
+
+pub async fn endpoint(method:&str,path:&str,h:&Map,body:&str,locale:&str) -> Response {
+    let (csrf,user) = host::session(host::cookie(h,"rwf_session")).unwrap_or_default();
+    let mut res = if method=="GET" && path=="/_rwf/offline/viewer" {
+        Response::text(200,"application/json",format!(
+            "{{\"user\":{},\"locale\":{},\"csrf\":{},\"schema\":\"{SCHEMA}\"}}",quote(&user),quote(locale),quote(&csrf)))
+    } else if method=="POST" && matches!(path,"/_rwf/sync/snapshot"|"/_rwf/sync/delta") {
+        if get(h,"x-rwf-sync")!=SCHEMA || get(h,"x-rwf-viewer")!=user || !crypto::equal(get(h,"x-csrf-token"),&csrf) {
+            return Response::new(403);
+        }
+        let Ok(mut lease) = channel::lease().await else { return Response::new(503); };
+        let result = snapshot(&mut lease.client,&user,body,path.ends_with("/delta")).await;
+        lease.release().await;
+        match result {
+            Ok(data) => Response::text(200,"application/json",data),
+            Err(why) => { eprintln!("offline snapshot: {why}"); Response::new(503) }
+        }
+    } else { Response::new(404) };
+    res.header("Cache-Control","private, no-store");
+    res.header("X-Content-Type-Options","nosniff");
+    res
+}
+
+pub async fn dispatch(input: Incoming) {
+    if !ROUTES.contains(&input.name.as_str()) || input.selection.is_some() || !input.headers.contains_key("idempotency-key") {
+        crate::generated::dispatch(input).await;
+        return;
+    }
+    let key = get(&input.headers,"idempotency-key").to_ascii_lowercase();
+    let user = input.user.clone().unwrap_or_default();
+    if !rwf_rules::is_uuid(&key) || !input.check || input.json || (!input.body.is_empty() && !input.form) {
+        return reply(400,"bad",String::new());
+    }
+    if user.is_empty() || input.login || input.csrf_status("")!=200 || get(&input.headers,"x-rwf-viewer")!=user {
+        return reply(403,"csrf",String::new());
+    }
+    let route = format!("{} {}?{}",input.name,input.path,input.query);
+    let version = get(&input.headers,"x-rwf-version");
+    let hash = crypto::digest(&format!("{}:{version}:{}",version.len(),input.body));
+    let result = channel::transaction(replay(input,user,key,route,hash)).await;
+    if let Err(Failure::Database) = result { reply(500,"error",String::new()); }
+}
+
+async fn replay(input:Incoming,user:String,key:String,route:String,hash:String) -> Task<()> {
+    // Lock even absent keys. A concurrent retry waits for the first commit
+    // and observes it in the next READ COMMITTED statement.
+    let mut params = vec![Some(user),Some(key.clone())];
+    channel::raw("SELECT pg_advisory_xact_lock(hashtextextended($1::text || ':' || $2::text,0))",&params).await?;
+    let rows = channel::raw("SELECT route,body_hash,status,kind,body FROM rwf_runtime.idempotency_keys WHERE scope_user=$1 AND key=$2",&params).await?;
+    if let Some(row) = rows.first() {
+        if row[0].as_ref()!=Some(&route) || row[1].as_ref()!=Some(&hash) {
+            reply(409,"error",String::new());
+        } else {
+            reply(row[2].as_deref().unwrap_or("").parse().unwrap_or(500),row[3].as_deref().unwrap_or(""),row[4].clone().unwrap_or_default());
+        }
+        return Ok(());
+    }
+    channel::current(|a| { a.headers.insert("rwf-verified-key".to_string(),key); });
+    crate::generated::dispatch(input).await;
+    let (code,kind,body) = channel::current(|a|(a.response.status,a.kind.clone(),a.response.body.clone()));
+    if !(200..400).contains(&code) || kind=="checked" || kind=="csrf" { return Err(Failure::Unchanged); }
+    params.extend([Some(route),Some(hash),Some(code.to_string()),Some(kind),Some(body)]);
+    channel::raw("INSERT INTO rwf_runtime.idempotency_keys(scope_user,key,route,body_hash,status,kind,body) VALUES($1,$2,$3,$4,$5,$6,$7)",&params).await?;
+    channel::raw("DELETE FROM rwf_runtime.idempotency_keys WHERE created_at < now() - interval '30 days'",&[]).await?;
+    Ok(())
+}

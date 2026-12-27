@@ -34,7 +34,7 @@ case $1 in
             }
             find . -type d ! -name . \( -name '.*' -o -name build -o -name generated -o -name Gen -o -name vendor -o -name node_modules -o -name dist -o -name static -o -name tests -o -name proofs -o -name specs \) -prune -o -type f -name '*.rt' -print0 |
             pack
-        ) | jq -sc 'add // {}' > "$out/source.json"
+        ) | jq -sc '(add // {}) | del(.["offline.rt"])' > "$out/source.json"
         if command -v yaml2json >/dev/null; then
             yaml2json <"$contract/openapi.yaml" >"$out/openapi.input.json"
         elif command -v yq >/dev/null; then
@@ -151,4 +151,16 @@ if [[ $1 == app ]]; then
         } >"$out/BUILD.native"
         mv "$out/BUILD.native" "$out/BUILD.bazel"
     fi
+fi
+
+if [[ $1 == app && -f $3/offline.rt ]]; then
+    # Bound the size of the application theorem. The driver receives its own
+    # proof, with the same dependencies as the host.
+    sed -i 's/^mod postgres;$/use rwf_postgres as postgres;/' "$out/modules.txt"
+    sed -i 's/pub(crate) async fn checked_inner/pub async fn checked_inner/' "$out/postgres.rt"
+    sed -i '/ deps = /s/deps = \[/deps = [":rwf_postgres", /' "$out/BUILD.bazel"
+    cat >> "$out/BUILD.bazel" <<'BUILD'
+rattle_library(name = "rwf_postgres", root = "postgres.rt", srcs = ["postgres.rt"], specs = [], proofs = [],
+    deps = ["//" + package_name() + "/rwf_host:rwf_rules", "//" + package_name() + "/coil_dep:coil", "@rattle//library/std"])
+BUILD
 fi

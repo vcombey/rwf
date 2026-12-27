@@ -40,7 +40,8 @@ impl Incoming {
     }
     pub async fn run(mut self) -> Action {
         let refresh = self.refresh.take();
-        let headers = self.headers.clone();
+        let mut headers = self.headers.clone();
+        headers.remove("rwf-verified-key");
         let query = self.query.clone();
         let user = self.user.clone().unwrap_or_default();
         let csrf = self.csrf.clone();
@@ -52,7 +53,7 @@ impl Incoming {
                 a.user = user;
                 a.csrf = csrf;
             });
-            generated::dispatch(self).await;
+            crate::offline::dispatch(self).await;
         }).await.1
     }
     pub fn csrf_status(&self, supplied: &str) -> u32 {
@@ -223,4 +224,20 @@ pub fn header(key: &str, value:&str) -> bool {
     if value.bytes().any(|b| b<32 || b==127) { return false; }
     current(|a| a.response.header(key,value));
     true
+}
+
+pub fn is_offline() -> bool { false }
+pub fn request_identity() -> (String,String) {
+    current(|a| (a.user.clone(), a.headers.get("rwf-verified-key").cloned().unwrap_or_else(|| crypto::token(16))))
+}
+
+pub(crate) async fn raw(sql:&str,params:&[postgres::Cell]) -> Task<postgres::Rows> {
+    let mut db = connection().await?;
+    let result = db.client.query(sql,params).await;
+    current(|a| { a.db = Some(db); });
+    result.map_err(|_|Failure::Database)
+}
+
+pub fn expected_version() -> Option<String> {
+    current(|a| a.headers.get("x-rwf-version").filter(|s| !s.is_empty()).cloned())
 }

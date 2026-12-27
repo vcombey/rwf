@@ -63,7 +63,7 @@
           "Load the demo data",
           "Charger les données de démonstration"
         ],
-        "sample": "cd examples/journal\nexport PGHOST=127.0.0.1 PGUSER=journal PGDATABASE=journal\nrwf db check\npsql -X -v ON_ERROR_STOP=1 -1 \\\n  -f Migrations/000_journal_schema.sql \\\n  -f Fixtures.sql\nrwf install-refresh\nrwf dev --port 8000",
+        "sample": "cd examples/journal\nexport PGHOST=127.0.0.1 PGUSER=journal PGDATABASE=journal\nrwf db check\npsql -X -v ON_ERROR_STOP=1 -1 \\\n  -f Migrations/000_journal_schema.sql -f Migrations/001_offline.sql \\\n  -f Fixtures.sql\nrwf install-refresh\nrwf dev --port 8000",
         "detail": [
           "Try the <a data-journal-demo=\"\" data-journal-demo-eu=\"https://rwf-journal-eu.onrender.com/\" data-journal-demo-us=\"https://rwf-journal-us.onrender.com/\" href=\"https://rwf-journal-eu.onrender.com/\" target=\"_blank\" rel=\"noopener\">hosted Journal demo</a> directly, or start at the repository root after installation with a fresh database and open <code>http://127.0.0.1:8000</code>. Sign in with the public fixture <code>camille@example.test</code> and its demonstration password <code>journal-demo</code>.",
           "Essayez directement la <a data-journal-demo=\"\" data-journal-demo-eu=\"https://rwf-journal-eu.onrender.com/\" data-journal-demo-us=\"https://rwf-journal-us.onrender.com/\" href=\"https://rwf-journal-eu.onrender.com/\" target=\"_blank\" rel=\"noopener\">démo hébergée de Journal</a>, ou lancez-la en local depuis la racine du dépôt après installation sur une base vierge et ouvrez <code>http://127.0.0.1:8000</code>. Connectez-vous avec le compte public <code>camille@example.test</code> et son mot de passe de démonstration <code>journal-demo</code>."
@@ -174,7 +174,7 @@
           "Create Journal tables",
           "Créer les tables de Journal"
         ],
-        "sample": "cd examples/journal\npsql -X -v ON_ERROR_STOP=1 -1 -f Migrations/000_journal_schema.sql\nrwf install-refresh",
+        "sample": "cd examples/journal\npsql -X -v ON_ERROR_STOP=1 -1 -f Migrations/000_journal_schema.sql -f Migrations/001_offline.sql\nrwf install-refresh",
         "detail": [
           "The migration creates users, external login links, articles, comments and relationships on an empty database; sessions live in encrypted cookies rather than a database table. The second command installs notification triggers.",
           "La migration crée les comptes, les liaisons d’identité externe, les articles, les commentaires et les relations sur une base vide ; les sessions résident dans des cookies chiffrés plutôt que dans une table. La seconde commande installe les déclencheurs de notification."
@@ -862,6 +862,82 @@
             "A 204 contains no new list. Check the live connection if a saved comment is missing.",
             "Un 204 ne contient aucune liste. Vérifiez la connexion temps réel si le commentaire enregistré manque."
           ]
+        ]
+      },
+      {
+        "slug": "offline",
+        "title": [
+          "Offline routes",
+          "Routes hors ligne"
+        ],
+        "intro": [
+          "Journal can open and edit articles after the network drops. The first visit still needs the server.",
+          "Journal peut ouvrir et modifier des articles après une coupure. La première visite nécessite une connexion."
+        ],
+        "section": [
+          "Choose what reaches the browser",
+          "Choisir les données téléchargées"
+        ],
+        "file": "examples/journal/offline.rt",
+        "lines": [
+          23,
+          38
+        ],
+        "detail": [
+          "Add <code>offline.rt</code> at the project root. List the operations in <code>routes()</code>. Each <code>sync_table!</code> lists the only columns that may leave PostgreSQL. With <code>eager = all</code>, PostgreSQL sends every row visible to the restricted role. Journal uses this for your follows. The public feed needs a limit, so <code>recent_articles</code> selects 50 keys. Your own articles are also included.",
+          "Ajoutez <code>offline.rt</code> à la racine du projet. Listez les opérations dans <code>routes()</code>. Chaque <code>sync_table!</code> énumère les seules colonnes que PostgreSQL peut transmettre. Avec <code>eager = all</code>, PostgreSQL envoie toutes les lignes visibles par le rôle restreint. Journal utilise cette option pour vos abonnements. Pour borner le fil public, <code>recent_articles</code> sélectionne 50 clés. Vos articles sont aussi inclus."
+        ],
+        "tips": [
+          [
+            "An absent article may be outside the downloaded window. Reopen it online to subscribe.",
+            "Un article absent peut se trouver hors de la fenêtre téléchargée. Rouvrez-le en ligne pour le synchroniser."
+          ]
+        ],
+        "steps": [
+          {
+            "id": "permissions",
+            "title": [
+              "Check the grants",
+              "Vérifier les droits"
+            ],
+            "file": "examples/journal/Migrations/001_offline.sql",
+            "lines": [
+              8,
+              27
+            ],
+            "detail": [
+              "Create a NOLOGIN role named <code>rwf_sync</code>, enable RLS and grant SELECT on the projected columns only. Run <code>rwf db check</code> before migrating. The browser never receives the session cookie through sync. Anyone with access to the browser profile can inspect stored data.",
+              "Créez un rôle NOLOGIN nommé <code>rwf_sync</code>, activez RLS et accordez SELECT sur les seules colonnes projetées. Lancez <code>rwf db check</code> avant la migration. La synchronisation ne transmet jamais le cookie de session. Toute personne ayant accès au profil du navigateur peut consulter les données stockées."
+            ]
+          },
+          {
+            "id": "pins",
+            "title": [
+              "Keep visited pages",
+              "Conserver les pages visitées"
+            ],
+            "file": "examples/journal/offline.rt",
+            "lines": [
+              39,
+              66
+            ],
+            "detail": [
+              "<code>sync_budget!(pins = 20)</code> keeps the last 20 distinct slugs and the last 20 distinct usernames. Each visited profile adds up to 30 articles. Related slices load comments and favorites. <code>follow_fk!</code> includes the parent. Use <code>covered_fk!</code> only when another slice already supplies that parent.",
+              "<code>sync_budget!(pins = 20)</code> conserve les 20 derniers slugs distincts et les 20 derniers noms d’utilisateur distincts. Chaque profil visité ajoute jusqu’à 30 articles. Les tranches liées chargent les commentaires et favoris. <code>follow_fk!</code> inclut le parent. Réservez <code>covered_fk!</code> aux parents déjà fournis par une autre tranche."
+            ]
+          },
+          {
+            "id": "replay",
+            "title": [
+              "Test a disconnection",
+              "Tester une coupure"
+            ],
+            "file": "examples/journal/routes/articles/post.rt",
+            "detail": [
+              "Use Node.js 20+, psql and a recent stable Rust with <code>rustup target add wasm32-unknown-unknown</code>. Run <code>rwf install-refresh</code> after migrations. Sign in, open the editor on localhost or HTTPS and wait for <code>rwf:offline-ready</code>. Disconnect, publish and reconnect. The server validates the queued request again with the original idempotency key.",
+              "Utilisez Node.js 20+, psql et Rust stable récent avec <code>rustup target add wasm32-unknown-unknown</code>. Lancez <code>rwf install-refresh</code> après les migrations. Connectez-vous, ouvrez l’éditeur sur localhost ou HTTPS et attendez <code>rwf:offline-ready</code>. Coupez le réseau, publiez et reconnectez-vous. Le serveur valide de nouveau la requête avec la clé d’idempotence initiale."
+            ]
+          }
         ]
       },
       {

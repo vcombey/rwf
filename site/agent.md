@@ -28,6 +28,13 @@ Use `--app examples/journal` to work on Journal from the framework root.
 
 ## Prepare the runtime
 
+For projects with `offline.rt` (including Journal), install Node.js 20+, psql and recent
+stable Rust with `rustup target add wasm32-unknown-unknown`. Apply every migration in
+order including Journal’s `001_offline.sql`. Check role provisioning with the database
+administrator and run `rwf install-refresh` before serving. Use HTTPS or localhost.
+Keep authentication and private fields out of browser projections. The starter
+has no offline prerequisites.
+
 Use a dedicated Linux x86-64 environment with AVX2. On another architecture
 look for an existing compatible Linux VM or container. Check the architecture,
 compiler and available resources before attempting a large toolchain build.

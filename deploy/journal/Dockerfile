@@ -16,8 +16,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && chown -R postgres:postgres /var/lib/rwf-pgdata
 
 COPY build/journal-app/ /opt/rwf/app/
-COPY examples/journal/Migrations/000_journal_schema.sql /opt/rwf/sql/000_journal_schema.sql
+COPY examples/journal/Migrations/ /opt/rwf/sql/
 COPY examples/journal/Fixtures.sql /opt/rwf/sql/Fixtures.sql
+COPY src/offline.sql /opt/rwf/sql/offline.sql
 COPY src/refresh.sql /opt/rwf/sql/refresh.sql
 COPY deploy/journal/nginx.conf.template /opt/rwf/nginx.conf.template
 COPY deploy/journal/entrypoint.sh /opt/rwf/entrypoint.sh

@@ -210,3 +210,16 @@ Use a fresh output directory for each build. Pass `--app DIR` to choose an appli
 - Build the bilingual site with `bash site/build.sh`, then run `bash site/check.sh`. The default path is `/rwf/`. Set `PAGES_BASE_PATH=''` for a root deployment. The site reads examples directly from the source tree.
 
 [MIT license](LICENSE) · [Space Grotesk](site/assets/space-grotesk.OFL.txt) · [Instrument Serif](site/assets/instrument-serif.OFL.txt)
+
+## Offline routes (experimental)
+
+[Journal](examples/journal/README.md) opts in through [offline.rt](examples/journal/offline.rt).
+A **Browser replica** stores projected PostgreSQL rows in PGlite. A **Sync scope** lists
+columns and **Sync slices** select keys under the restricted PostgreSQL role. During
+**Offline fallback**, the same HTML actions run as Wasm and a **Mutation outbox**
+queues signed-in writes for HTTP replay. See the [implementation status and limits](docs/local-first.md).
+
+For opted-in builds install Node.js 20+, psql and recent stable Rust with
+`rustup target add wasm32-unknown-unknown`. Apply all migrations, run
+`rwf install-refresh` and use HTTPS or localhost. Applications without
+`offline.rt` need none of the additional browser tools.

@@ -8,6 +8,7 @@ pub async fn validate(_user: SignedIn, _slug: ArticleSlug, input: UpdateArticleI
 }
 
 pub async fn action(user: SignedIn, slug: ArticleSlug, input: ArticleForm) -> Action<UpdateArticleResponse> {
+    let expected = expected_version();
     let updated = sql!("
       UPDATE articles
       SET
@@ -16,11 +17,15 @@ pub async fn action(user: SignedIn, slug: ArticleSlug, input: ArticleForm) -> Ac
         body = {input.body},
         tags = journal_tags(coalesce({input.tags}, '')),
         updated_at = now()
-      WHERE slug = {slug} AND author_id = {user.id}
+      WHERE
+        slug = {slug}
+        AND author_id = {user.id}
+        AND ({expected}::text IS NULL OR journal_version(title, description, body, tags) = {expected})
       RETURNING slug
     ").await.optional()?;
     match policy::update(if updated.is_some() { 1 } else { 0 }) {
         303 => Ok(UpdateArticleResponse::Status303(Redirect::To(url!(/article/{slug}).page()))),
+        404 if expected.is_some() => Ok(UpdateArticleResponse::Status409),
         404 => Err(Failure::Missing),
         _ => Err(Failure::Database),
     }
