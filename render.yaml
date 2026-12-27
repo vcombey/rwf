@@ -1,7 +1,21 @@
 services:
   - type: web
-    name: rwf-journal
+    name: rwf-journal-eu
     runtime: image
+    region: frankfurt
+    plan: free
+    image:
+      url: ghcr.io/vcombey/rwf-journal:latest
+    healthCheckPath: /healthz
+    envVars:
+      - key: RWF_WORKERS
+        value: "1"
+      - key: RWF_DEMO_RESET_HOURS
+        value: "6"
+  - type: web
+    name: rwf-journal-us
+    runtime: image
+    region: virginia
     plan: free
     image:
       url: ghcr.io/vcombey/rwf-journal:latest

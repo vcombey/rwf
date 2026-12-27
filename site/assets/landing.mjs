@@ -44,9 +44,6 @@ export function mountLanding(signal) {
 
   const fr = document.documentElement.lang === 'fr'
   mountAgentDialog(signal, fr)
-  document.getElementById('journal-demo-link')?.addEventListener('click', () => {
-    window.posthog?.capture('journal_demo_opened', { locale: fr ? 'fr' : 'en' })
-  }, {signal})
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
   const demos = document.querySelectorAll('[data-feature-animation]')
   const visible = new Set()

@@ -1,6 +1,26 @@
 import { highlightExamples } from './guide-syntax.mjs';
 import { mountLanding } from './landing.mjs';
 
+function closestDemoRegion() {
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+  if (/^(America|US|Canada|Mexico|Brazil|Chile)\/|^(Pacific\/Honolulu|Atlantic\/Bermuda)$/.test(tz)) return 'us';
+  if (/^(Europe|Africa|Asia|Australia|Indian)\//.test(tz)) return 'eu';
+  return new Date().getTimezoneOffset() > 120 ? 'us' : 'eu';
+}
+
+function mountDemoLinks(root, signal) {
+  const region = closestDemoRegion();
+  const locale = document.documentElement.lang === 'fr' ? 'fr' : 'en';
+  for (const link of root.querySelectorAll('a[data-journal-demo]')) {
+    const target = region === 'us' ? link.dataset.journalDemoUs : link.dataset.journalDemoEu;
+    if (target) link.href = target;
+    link.dataset.journalDemoRegion = region;
+    link.addEventListener('click', () => {
+      window.posthog?.capture('journal_demo_opened', { locale, region });
+    }, {signal});
+  }
+}
+
 // Only the length and result count are sent, never the text a visitor typed.
 let searchSubmitted = false;
 let lastSearch = '';
@@ -125,6 +145,7 @@ function mountGuide(signal) {
     searchController?.abort();
     searchController = new AbortController();
     initializeStaticSearch(guidePage, searchController.signal);
+    mountDemoLinks(guidePage, searchController.signal);
   }
 
   updateGuidePage();
@@ -139,6 +160,7 @@ function mountPage() {
   current = new AbortController();
   if (document.querySelector('.site-header')) {
     initializeStaticSearch(document, current.signal);
+    mountDemoLinks(document, current.signal);
     mountLanding(current.signal);
   } else {
     mountGuide(current.signal);
