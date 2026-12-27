@@ -929,6 +929,9 @@ code { font: inherit; }
 .journal-inner { display: grid; grid-template-columns: 1fr minmax(0, .9fr); gap: clamp(2rem, 7vw, 7rem); align-items: center; }
 .journal h2 { font-size: clamp(2.8rem, 5.4vw, 5.4rem); margin-bottom: 1.25rem; }
 .journal p { max-width: 29rem; line-height: 1.6; color: var(--muted); }
+.journal .actions { margin-top: 1.5rem; }
+.journal-demo-note { margin: 1rem 0 0; font-size: .875rem; }
+.journal-demo-note code { padding: .12rem .35rem; border: 1px solid var(--line); border-radius: .22rem; background: #140e12; color: var(--ink); font-size: .84em; }
 .journal a:not(.button) { color: var(--light); text-decoration: underline; text-underline-offset: .2em; }
 .journal-comparison { min-width: 0; padding: .9rem 1.05rem; border: 1px solid var(--line); border-radius: .45rem; background: #140e12; font-size: .9rem; }
 .journal-comparison table { width: 100%; border-collapse: collapse; }

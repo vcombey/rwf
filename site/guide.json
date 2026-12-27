@@ -65,8 +65,8 @@
         ],
         "sample": "cd examples/journal\nexport PGHOST=127.0.0.1 PGUSER=journal PGDATABASE=journal\nrwf db check\npsql -X -v ON_ERROR_STOP=1 -1 \\\n  -f Migrations/000_journal_schema.sql \\\n  -f Fixtures.sql\nrwf install-refresh\nrwf dev --port 8000",
         "detail": [
-          "Start at the repository root after installation with a fresh database. Open <code>http://127.0.0.1:8000</code>. Sign in with the public fixture <code>camille@example.test</code> and its demonstration password <code>journal-demo</code>.",
-          "Depuis la racine du dépôt, après installation, utilisez une base vierge. Ouvrez <code>http://127.0.0.1:8000</code>. Connectez-vous avec le compte public <code>camille@example.test</code> et son mot de passe de démonstration <code>journal-demo</code>."
+          "Try the <a href=\"https://rwf-journal.onrender.com/\">hosted Journal demo</a> directly, or start at the repository root after installation with a fresh database and open <code>http://127.0.0.1:8000</code>. Sign in with the public fixture <code>camille@example.test</code> and its demonstration password <code>journal-demo</code>.",
+          "Essayez directement la <a href=\"https://rwf-journal.onrender.com/\">démo hébergée de Journal</a>, ou lancez-la en local depuis la racine du dépôt après installation sur une base vierge et ouvrez <code>http://127.0.0.1:8000</code>. Connectez-vous avec le compte public <code>camille@example.test</code> et son mot de passe de démonstration <code>journal-demo</code>."
         ],
         "steps": [
           {
