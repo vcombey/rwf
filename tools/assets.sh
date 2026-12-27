@@ -30,6 +30,14 @@ copy_asset morphdom dist/morphdom-esm.js morphdom.mjs
 if uses marked.mjs; then copy_asset marked lib/marked.esm.js marked.mjs; fi
 if uses purify.mjs; then copy_asset dompurify dist/purify.es.mjs purify.mjs; fi
 cp "$root"/browser/rwf-*.mjs "$dest/"
+if [[ ${3:-} == dev ]]; then
+    # Ship only route templates. No extra OpenAPI request, even on a cold offline start.
+    jq -c '.paths | keys' "$spec" | sed 's/^/const templates = /;s/$/;/' > "$dest/devtools.mjs"
+    cat "$root/browser/devtools.mjs" >> "$dest/devtools.mjs"
+    cp "$root/browser/devtools-panel.mjs" "$dest/"
+    printf '\nimport "./devtools.mjs";\n' >> "$dest/rwf-htmx.mjs"
+    sed -i 's|^const inspect = null;$|import {trace as inspect} from "./devtools.mjs";|' "$dest/rwf-auto-refresh.mjs"
+fi
 if uses 'swagger()'; then
     mkdir -p "$dest/swagger-ui"
     unpack swagger-ui-dist package/swagger-ui.css package/swagger-ui-bundle.js

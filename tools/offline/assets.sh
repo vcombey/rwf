@@ -19,6 +19,12 @@ fi
 tar -xf "$cache/$archive" -C "$tmp" package/dist package/LICENSE
 cp "$tmp/package/LICENSE" "$tmp/package/dist/"{*.js,*.wasm,pglite.data} "$dest/pg/"
 cp "$pkg/"{routes.wasm,offline.json} "$root"/browser/offline-*.mjs "$dest/"
+dev=false
+if [[ ${3:-} == dev ]]; then
+    dev=true
+    sed -i 's|^const inspector = null;$|import * as inspector from "/static/devtools.mjs";|' "$dest/offline-client.mjs"
+    sed -i 's/^const DEV = false;$/const DEV = true;/' "$dest/offline-worker.mjs"
+fi
 printf '\nimport "/_rwf/offline/offline-client.mjs";\n' >> "$static/rwf-htmx.mjs"
 cat >> "$static/rwf-auto-refresh.mjs" <<'JS'
 
@@ -31,7 +37,7 @@ JS
     cd "$static"
     find . -type f ! -name sw.js ! -path './swagger-ui/*' | LC_ALL=C sort > "$tmp/files"
     hash=$(while IFS= read -r file; do openssl dgst -sha256 "$file"; done < "$tmp/files" | openssl dgst -sha256 -r | cut -d' ' -f1)
-    printf "const CACHE='rwf-shell-%s';\nconst ASSETS=" "$hash"
+    printf "const DEV=%s;\nconst CACHE='rwf-shell-%s';\nconst ASSETS=" "$dev" "$hash"
     jq -Rsc 'split("\n")[:-1] | map(if startswith("./offline/") then "/_rwf/"+.[2:] else "/static/"+.[2:] end)' "$tmp/files"
     cat "$root/browser/offline-sw.js"
 ) > "$dest/sw.js"

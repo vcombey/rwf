@@ -25,12 +25,22 @@ async function transport(event) {
     client.postMessage({type,data},[channel.port2]);
   });
   const network = req.clone();
-  if (!await call('pending')) {
+  const trace_id = DEV && req.headers.get('X-RWF-Trace');
+  const fallback = (reason,extra) => {
+    if (trace_id) client.postMessage({type:'fallback',trace_id,reason,...extra});
+  };
+  if (await call('pending')) {
+    fallback('outbox_pending');
+  } else {
+    const started = performance.now();
     try {
       const response = await fetch(network,{signal:AbortSignal.timeout(15000)});
       if (![502,503,504].includes(response.status)) return response;
+      fallback('gateway',{status:response.status,request_id:response.headers.get('X-Request-Id'),
+        duration_ms:Math.round(performance.now()-started)});
     } catch (error) {
       if (req.signal.aborted) throw error;
+      fallback(error.name==='TimeoutError'?'timeout':'network_error',{duration_ms:Math.round(performance.now()-started)});
     }
   }
   const raw = write ? await req.text() : '';
@@ -38,19 +48,21 @@ async function transport(event) {
   const h = req.headers;
   const boosted = h.get('HX-Boosted')==='true' && !h.has('HX-Target') && !write;
   const result = await call('local',{
+    ...(trace_id ? {trace_id} : {}),
     user:h.get('X-RWF-Viewer') || '', path:url.pathname, search:url.search, query:url.search.slice(1),
     method:req.method, body, key:h.get('Idempotency-Key'), version:h.get('X-RWF-Version'),
     current:h.get('HX-Current-URL') || '',host:url.host, boosted:String(boosted),fragment:String(!boosted),
   });
-  if (result.kind==='location') return new Response(null,{headers:{'HX-Location':result.body}});
-  if (result.status===204) return new Response(null,{status:204});
+  const source = DEV ? {'X-RWF-Source':'local'} : {};
+  if (result.kind==='location') return new Response(null,{headers:{...source,'HX-Location':result.body}});
+  if (result.status===204) return new Response(null,{status:204,headers:source});
   if (result.status===404 || result.kind==='unavailable') {
     client.postMessage({type:'unavailable'});
-    return new Response('<p role="status">Not available offline.</p>',{headers:{'Content-Type':'text/html'}});
+    return new Response('<p role="status">Not available offline.</p>',{headers:{...source,'Content-Type':'text/html'}});
   }
   if (result.kind!=='html') return new Response(result.error || 'Offline request failed',
-    {status:result.status || 500,headers:{'Content-Type':'text/plain'}});
-  const headers = {'Content-Type':'text/html'};
+    {status:result.status || 500,headers:{...source,'Content-Type':'text/plain'}});
+  const headers = {...source,'Content-Type':'text/html'};
   if (result.shared) headers['HX-Retarget']='[data-rwf-outlet="'+result.shared+'"]';
   return new Response(result.body,{status:result.status,headers});
 }

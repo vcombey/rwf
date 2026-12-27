@@ -128,6 +128,22 @@ generator and application and creates a self-contained app directory.
 Choose a fresh output path. Run `cd ../preview && ./app --serve 8000`
 with the same database settings. Use a client inside the container for loopback requests.
 
+## Trace browser behavior in development
+
+On HTML pages served by `rwf dev`, read `window.rwfDevtools.snapshot()` or open
+RWF at the bottom left. Use the actual source on `rwf.route.response`
+(`local` or `network`). A ready PGlite replica can still serve routes over
+the network. To capture a whole journey, listen to console JSON lines whose
+`event_name` starts with `rwf.` before navigating. Deduplicate by `event_id`
+across tabs. Each document keeps its latest 250 events.
+
+Follow a write by `trace_id` from `rwf.route.fallback` to `rwf.outbox.queued`
+and `rwf.outbox.accepted`, `conflict` or `rejected`. Group reconciliation
+requests by `sync_id`. Check `rwf.sync.apply` and `rwf.sync.complete` after
+replay. Match `request_id` to the server's `http.response` log. Include
+the relevant event names and outcome in bug reports. Keep form values,
+cookies, raw worker messages and session data out of reports.
+
 ## Verify and hand off
 
 From the same environment, open http://127.0.0.1:8000/ and check the status

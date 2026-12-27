@@ -1,4 +1,5 @@
 const base = '/_rwf/offline/';
+const inspector = null;
 const storage = 'rwf-offline-viewer';
 const notify = (name,detail) => document.dispatchEvent(new CustomEvent('rwf:'+name,{detail}));
 const cold = !!document.querySelector('[data-rwf-offline-shell]');
@@ -6,6 +7,10 @@ let viewer, routes = [], port, ready = false;
 const calls = new Map();
 
 function receive({data}) {
+  if (inspector && data.event==='trace') {
+    inspector.trace(data.detail.name,data.detail.fields);
+    return;
+  }
   if (data.event) {
     if (data.event==='purged') {
       ready = false;
@@ -58,10 +63,17 @@ async function owner(user) {
 function call(type, extra={}) {
   const id = crypto.randomUUID();
   return new Promise((resolve,reject) => {
-    const timer = setTimeout(() => { calls.delete(id); reject(Error('Offline worker timeout')); },45000);
+    const timer = setTimeout(() => {
+      calls.delete(id);
+      inspector?.trace('worker.error',{source:'browser',stage:type,reason:'timeout'});
+      reject(Error('Offline worker timeout'));
+    },45000);
     calls.set(id, data => {
       clearTimeout(timer);
-      if (data.error) reject(Error(data.error)); else resolve(data.value);
+      if (data.error) {
+        inspector?.trace('worker.error',{source:'browser',stage:type,reason:'worker_error',trace_id:extra.req?.trace_id});
+        reject(Error(data.error));
+      } else resolve(data.value);
     });
     port.postMessage({type,id,...extra});
   });
@@ -75,7 +87,8 @@ function supports(method,path) {
   });
 }
 async function render(events) {
-  return call('local',{req:{method:'GET',events,path:location.pathname,query:location.search.slice(1),user:viewer.user}});
+  return call('local',{req:{method:'GET',events,path:location.pathname,query:location.search.slice(1),user:viewer.user,
+    ...(inspector?{trigger:cold&&!ready?'cold':'refresh'}:{})}});
 }
 async function refresh(events) {
   if (!supports('GET',location.pathname)) return;
@@ -85,6 +98,11 @@ async function refresh(events) {
 }
 function connect() {
   navigator.serviceWorker.addEventListener('message',async event => {
+    if (inspector && event.data?.type==='fallback' && event.source===navigator.serviceWorker.controller) {
+      const {trace_id,status,reason,duration_ms,request_id}=event.data;
+      inspector.trace('route.fallback',{source:'local',trace_id,status,reason,duration_ms,request_id});
+      return;
+    }
     if (event.data.type==='unavailable') return notify('offline-unavailable');
     const reply = event.ports[0];
     if (!reply || !['pending','local'].includes(event.data.type)) return;
@@ -105,24 +123,33 @@ function connect() {
     detail.headers['X-RWF-Offline']='1';
     detail.headers['X-RWF-Viewer']=viewer.user;
   });
-  const sync = () => ready && call('sync',{path:location.pathname}).catch(() => {});
-  addEventListener('online',sync);
-  document.addEventListener('visibilitychange',() => { if (!document.hidden) sync(); });
-  document.addEventListener('htmx:afterSettle',sync);
+  const sync = (trigger,detail) => ready && call('sync',{path:location.pathname,
+    ...(inspector?{trigger,trace_id:inspector.requestId(detail?.xhr)}:{})}).catch(() => {});
+  addEventListener('online',() => sync('reconnect'));
+  document.addEventListener('visibilitychange',() => { if (!document.hidden) sync('visible'); });
+  document.addEventListener('htmx:afterSettle',({detail}) => sync('settle',detail));
   document.addEventListener('htmx:afterRequest',({detail}) => {
     if (detail.xhr.getResponseHeader('RWF-Logout')) {
       ready = false;
       localStorage.removeItem(storage);
       call('purge',{viewer}).catch(() => {});
-    } else if (detail.successful && detail.requestConfig.verb!=='get') sync();
+    } else if (detail.successful && detail.requestConfig.verb!=='get') sync('mutation',detail);
   });
   addEventListener('pagehide',() => port.postMessage({type:'close'}),{once:true});
 }
 async function boot() {
+  const start = performance.now();
+  inspector?.trace('replica.start',{source:'browser',trigger:cold?'cold':'page',
+    worker:typeof SharedWorker==='function'?'shared':'dedicated'});
   const previous = JSON.parse(localStorage.getItem(storage));
   let response;
   try { response = await fetch(base+'viewer',{cache:'no-store'}); }
-  catch { if (!previous) throw Error('No offline identity'); }
+  catch {
+    inspector?.trace('replica.identity',{source:'local',reason:previous?'cached':'missing'});
+    if (!previous) throw Error('No offline identity');
+  }
+  if (response) inspector?.trace('replica.identity',{source:'network',endpoint:'viewer',method:'GET',
+    request_id:response.headers.get('X-Request-Id'),status:response.status,duration_ms:Math.round(performance.now()-start)});
   if (response && !response.ok) throw Error('Viewer unavailable');
   viewer = response ? await response.json() : {...previous,csrf:''};
   if (previous && previous.user!==viewer.user) {
@@ -134,10 +161,10 @@ async function boot() {
   }
   if (response) await navigator.serviceWorker.register(base+'sw.js',{scope:'/',updateViaCache:'none'});
   await navigator.serviceWorker.ready;
+  inspector?.trace('replica.shell',{source:'browser',duration_ms:Math.round(performance.now()-start)});
   port = await owner(viewer.user);
   ({routes} = await call('init',{viewer,path:location.pathname}));
   localStorage.setItem(storage, JSON.stringify({user:viewer.user,locale:viewer.locale,schema:viewer.schema}));
-  ready = true;
   if (cold) {
     const result = await render();
     if (result.status!==200 || result.kind!=='html') throw Error('Page unavailable');
@@ -145,11 +172,16 @@ async function boot() {
     connect();
     document.write(result.body);
     document.close();
+    inspector?.install();
+    inspector?.trace('route.cold',{source:'local',method:'GET',path:location.pathname,status:result.status});
   } else connect();
+  ready = true;
+  inspector?.trace('replica.ready',{source:'local',routes:routes.length,duration_ms:Math.round(performance.now()-start)});
   notify('offline-ready');
 }
 if ('serviceWorker' in navigator) {
   const load = () => boot().catch(error => {
+    inspector?.trace('replica.error',{source:'browser',reason:'initialization'});
     if (cold) document.body.textContent='Not available offline.';
     notify('offline-unavailable',String(error));
   });

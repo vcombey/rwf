@@ -1,5 +1,6 @@
 import {layoutKeys, sharedOutlet, updateElement} from './rwf-layout.mjs';
 import morphdom from './morphdom.mjs';
+const inspect = null;
 
 const scopes = new Map();
 const subscriptions = new Map();
@@ -143,7 +144,10 @@ function receive(data) {
   }
   if (status !== 'retry') {
     try {
-      if (!scope.awaitingConfirmation || scope.snapshot !== status) patch(scope, data.slice(second + 1));
+      if (!scope.awaitingConfirmation || scope.snapshot !== status) {
+        patch(scope, data.slice(second + 1));
+        inspect?.('live.patch',{source:'network'});
+      }
       scope.awaitingConfirmation = false;
       scope.snapshot = status;
       scope.delay = 250;
@@ -163,11 +167,19 @@ function connect() {
   const url = new URL('/_rwf/live', location.href);
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
   const current = new WebSocket(url, 'rwf3');
+  inspect?.('live.connect',{source:'network'});
   socket = current;
-  current.onopen = () => { if (socket === current) { delay = 250; scan(); } };
+  current.onopen = () => {
+    if (socket === current) {
+      inspect?.('live.open',{source:'network'});
+      delay = 250;
+      scan();
+    }
+  };
   current.onmessage = ({data}) => { if (socket === current) receive(data); };
   current.onclose = () => {
     if (socket !== current) return;
+    inspect?.('live.retry',{source:'network',retry_ms:delay});
     disconnect();
     reconnectTimer = setTimeout(() => { reconnectTimer = null; connect(); }, delay);
     delay = Math.min(15000, delay * 2);
@@ -179,6 +191,7 @@ function disconnect() {
   reconnectTimer = null;
   const previous = socket;
   socket = null;
+  if (previous) inspect?.('live.close',{source:'network'});
   for (const scope of scopes.values()) unsubscribe(scope);
   previous?.close();
 }

@@ -211,6 +211,15 @@ Use a fresh output directory for each build. Pass `--app DIR` to choose an appli
 
 [MIT license](LICENSE) · [Space Grotesk](site/assets/space-grotesk.OFL.txt) · [Instrument Serif](site/assets/instrument-serif.OFL.txt)
 
+## RWF DevTools
+
+Run `rwf dev` and open the RWF button at the bottom left of an HTML page.
+Inspect server and local route responses, WebSocket refreshes, the last sync
+and queued writes. Expand an event to see its IDs or export the latest 250
+events as JSON Lines. In the console, use `window.rwfDevtools.snapshot()`.
+See [how to trace a write across reconnection](docs/devtools.md).
+The inspector is omitted from `rwf build`.
+
 ## Offline routes (experimental)
 
 [Journal](examples/journal/README.md) opts in through [offline.rt](examples/journal/offline.rt).

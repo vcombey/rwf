@@ -2,6 +2,7 @@ import {PGlite} from './pg/index.js';
 import {setup, apply, render} from './offline-sql.mjs';
 
 const base = new URL('./',import.meta.url);
+const DEV = false;
 const ports = new Set();
 let plan, wasm, viewer, state, db, pending = false, reset = false, stopped = false, locked = false;
 let queue = Promise.resolve(), retry = 1000, timer;
@@ -14,13 +15,50 @@ async function commit(change) {
 const emit = (event,detail) => {
   for (const port of ports) port.postMessage({event,detail});
 };
+// The worker serializes all actions. Only aggregate counts and operation
+// metadata go to inspector tabs, never the requests or change rows.
+let batch, queued=0, failed=0;
+function trace(name, fields) {
+  if (DEV) emit('trace',{name,fields:{event_id:crypto.randomUUID(),...batch,...fields}});
+}
+function action(req) {
+  if (!DEV) return;
+  const parts=req.path.split('/');
+  const route=plan.routes.find(r=>{
+    const pattern=r.path.split('/');
+    return r.method===req.method && pattern.length===parts.length &&
+      pattern.every((s,i)=>s.startsWith('{') || s===parts[i]);
+  });
+  return {method:req.method,path:route?.path,trace_id:req.trace_id,...(req.trigger?{trigger:req.trigger}:{})};
+}
+function counts() {
+  return Object.fromEntries(Object.keys(plan.tables).map(table=>[table,Object.keys(state?.known?.[table] ?? {}).length]));
+}
+async function exchange(endpoint, url, init, meta={}) {
+  const started=performance.now();
+  const kind=endpoint==='replay'?'outbox':'sync';
+  const fields={source:'network',endpoint,method:init?.method || 'GET',...meta};
+  trace(kind+'.request',fields);
+  try {
+    const response=await fetch(url,init);
+    trace(kind+'.response',{...fields,status:response.status,request_id:response.headers.get('X-Request-Id'),
+      duration_ms:Math.round(performance.now()-started)});
+    return response;
+  } catch (error) {
+    trace(kind+'.error',{...fields,reason:error.name==='TimeoutError'?'timeout':'network_error',
+      duration_ms:Math.round(performance.now()-started)});
+    throw error;
+  }
+}
 function serial(task) {
   const result = queue.then(task);
   queue = result.catch(() => {});
   return result;
 }
 async function request(path, init) {
-  const response = await fetch(new URL(path,base), {cache:'no-store',signal:AbortSignal.timeout(15000),...init});
+  const url = new URL(path,base);
+  const options = {cache:'no-store',signal:AbortSignal.timeout(15000),...init};
+  const response = DEV && batch ? await exchange(path.split('/').pop(),url,options) : await fetch(url,options);
   if (!response.ok) throw Error('Sync HTTP ' + response.status);
   return response.json();
 }
@@ -52,19 +90,25 @@ async function purge(identity) {
     await db.close();
   }
   emit('purged');
+  trace('replica.purge',{source:'local'});
   setTimeout(() => self.close(),0);
 }
 async function replay() {
   const {rows} = await db.query('SELECT seq,request FROM public._rwf_outbox WHERE failure IS NULL ORDER BY seq');
   pending = !!rows.length;
+  queued = rows.length;
   for (const {seq,request:entry} of rows) {
-    const response = await fetch(entry.path + entry.search,{
+    const url = entry.path + entry.search;
+    const options = {
       method:entry.method, body:entry.body, redirect:'error', signal:AbortSignal.timeout(15000),
       headers:{...headers(),'Content-Type':'application/x-www-form-urlencoded','HX-Request':'true',
         'Idempotency-Key':entry.key,'X-RWF-Version':entry.version || ''},
-    });
+    };
+    const meta=DEV ? {...action(entry),outbox_id:Number(seq)} : null;
+    const response = DEV ? await exchange('replay',url,options,meta) : await fetch(url,options);
     if ([401,403].includes(response.status)) {
       locked = true;
+      trace('sync.auth',{source:'outbox',reason:'replay_denied',status:response.status,...meta});
       emit('outbox-auth-required');
       return;
     }
@@ -76,53 +120,89 @@ async function replay() {
       await tx.query("UPDATE public._rwf_meta SET state=state || '{\"reset\":true}'::jsonb");
     });
     reset = true;
+    if (DEV) {
+      queued--;
+      if (!response.ok) failed++;
+      const outcome=response.ok?'accepted':[409,412].includes(response.status)?'conflict':'rejected';
+      trace('outbox.'+outcome,{source:'outbox',...meta,status:response.status,pending:queued,failed});
+    }
     if (!response.ok) emit([409,412].includes(response.status)?'outbox-conflict':'outbox-error',
       {status:response.status,entry});
   }
   pending = false;
 }
-async function sync(path) {
+async function sync(path,trigger='timer',trace_id) {
   if (stopped) return;
   clearTimeout(timer);
+  const started=performance.now();
+  let stage='viewer';
+  if (DEV) {
+    batch={sync_id:crypto.randomUUID(),trigger,trace_id};
+    trace('sync.start',{source:'sync',pending:queued,failed});
+  }
   try {
     const fresh = await request('viewer');
     if (fresh.user !== viewer.user) {
       locked = true;
+      trace('sync.auth',{source:'sync',reason:'viewer_changed'});
       emit('outbox-auth-required');
       return;
     }
     locked = false;
     viewer = fresh;
-    if (viewer.schema !== plan.schema) throw Error('Reload required');
+    if (viewer.schema !== plan.schema) {
+      trace('replica.error',{source:'sync',reason:'schema_changed'});
+      throw Error('Reload required');
+    }
+    stage='replay';
     await replay();
     if (pending) return;
     const pins = pin(path || '');
     let previous = reset || state?.schema !== plan.schema ? undefined : state;
     for (;;) {
-      const snapshot = await request('/_rwf/sync/' + (previous?'delta':'snapshot'),{
+      stage=previous?'delta':'snapshot';
+      const snapshot = await request('/_rwf/sync/' + stage,{
         method:'POST', headers:{...headers(),'X-RWF-Sync':plan.schema,'Content-Type':'application/json'},
         body: JSON.stringify({pins,epoch:previous?.epoch,cursor:previous?.cursor,known:previous?.known}),
       });
-      if (snapshot.resync_required && previous) {previous = undefined; continue;}
+      if (snapshot.resync_required && previous) {
+        trace('sync.reset',{source:'sync',reason:'cursor_expired'});
+        previous = undefined;
+        continue;
+      }
+      stage='apply';
+      const applying=performance.now();
       state = await apply(commit,plan,snapshot,pins,previous);
+      if (DEV) {
+        const removals=snapshot.changes.filter(change=>change.v===null).length;
+        trace('sync.apply',{source:'local',endpoint:previous?'delta':'snapshot',
+          reason:reset?'after_replay':previous?'incremental':'bootstrap',
+          duration_ms:Math.round(performance.now()-applying),upserts:snapshot.changes.length-removals,removals,tables:counts()});
+      }
       if (reset) emit('changed');
       reset = false;
       break;
     }
     retry = 1000;
+    trace('sync.complete',{source:'sync',duration_ms:Math.round(performance.now()-started)});
   } catch (error) {
     retry = Math.min(60000,retry*2);
+    trace('sync.retry',{source:'sync',stage,retry_ms:retry,pending:queued,failed,
+      reason:state?.schema===plan.schema?'using_replica':'no_replica'});
     if (!state || state.schema !== plan.schema) throw error;
   } finally {
+    batch=undefined;
     if (!stopped) timer = setTimeout(() => serial(() => sync()).catch(() => {}), retry===1000 ? 30000 : retry);
   }
 }
 async function init(message) {
   if (!db) {
+    const started=performance.now();
     viewer = message.viewer;
     plan = await request('offline.json');
     const binary = await fetch(new URL('routes.wasm',base));
     wasm = (await WebAssembly.instantiate(await binary.arrayBuffer())).instance.exports;
+    trace('replica.wasm',{source:'local',duration_ms:Math.round(performance.now()-started)});
     db = new PGlite('idb://rwf-replica-' + (viewer.user || 'anon'));
     state = await setup(db,plan);
     reset = !!state?.reset;
@@ -130,15 +210,22 @@ async function init(message) {
     await db.exec('SET search_path=replica,public');
   }
   if (viewer.user !== message.viewer.user) throw Error('Viewer changed');
-  await sync(message.path);
+  if (DEV) {
+    const {rows}=await db.query('SELECT count(*) FILTER (WHERE failure IS NULL)::int AS queued, count(failure)::int AS failed FROM public._rwf_outbox');
+    queued=rows[0].queued;
+    failed=rows[0].failed;
+    trace('replica.open',{source:'local',reason:state?'restored':'empty',pending:queued,failed,tables:counts()});
+  }
+  await sync(message.path,'init');
   if (locked || state?.schema !== plan.schema) throw Error('Replica unavailable');
   return {routes:plan.routes,pending};
 }
 async function local(req) {
+  const started=performance.now();
   if (!db || stopped || locked || !state || req.user!==viewer.user) throw Error('Replica unavailable');
   const write = req.method!=='GET';
   if (write && (!viewer.user || !req.key)) throw Error('Missing mutation identity');
-  let result, events;
+  let result, events, outbox_id;
   try {
     const transaction = write ? commit : change => db.transaction(change);
     await transaction(async tx => {
@@ -148,25 +235,33 @@ async function local(req) {
       if (write) {
         events = (await tx.query('DELETE FROM replica._changes RETURNING event')).rows.map(row => row.event);
         const {key,method,path,search,body,version} = req;
-        await tx.query('INSERT INTO public._rwf_outbox(request) VALUES($1)',[JSON.stringify({key,method,path,search,body,version})]);
+        const sql='INSERT INTO public._rwf_outbox(request) VALUES($1)';
+        const request={key,method,path,search,body,version};
+        // Keep a separate diagnostic id through reloads. Never log the idempotency key.
+        if (DEV) request.trace_id=req.trace_id;
+        const inserted=await tx.query(DEV?sql+' RETURNING seq':sql,[JSON.stringify(request)]);
+        if (DEV) outbox_id=Number(inserted.rows[0].seq);
       }
     });
   } catch (error) {
+    trace('route.error',{source:'local',...action(req),status:result?.status,reason:error===result?'unavailable':'execution'});
     if (error===result) return result;
     throw error;
   }
+  trace('route.render',{source:'local',...action(req),status:result.status,duration_ms:Math.round(performance.now()-started)});
   if (write) {
     pending = true;
+    if (DEV) trace('outbox.queued',{source:'outbox',...action(req),outbox_id,pending:++queued,failed});
     emit('changed',events);
     clearTimeout(timer);
-    timer = setTimeout(() => serial(() => sync(req.path)).catch(() => {}),1000);
+    timer = setTimeout(() => serial(() => sync(req.path,'queued',req.trace_id)).catch(() => {}),1000);
   }
   return result;
 }
 async function handle(message) {
   if (message.type==='init') return init(message);
   if (message.type==='purge') return purge(message.viewer);
-  if (message.type==='sync') return sync(message.path);
+  if (message.type==='sync') return sync(message.path,message.trigger,message.trace_id);
   if (message.type==='pending') return locked || pending;
   if (message.type==='local') return local(message.req);
   throw Error('Unknown offline command');

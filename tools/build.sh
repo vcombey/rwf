@@ -99,6 +99,6 @@ if [[ $mode != check ]]; then
     fi
     cp "$pkg/coil_dep/LICENSE" "$dest/COIL-LICENSE"
     cp "$pkg/openapi.json" "$dest/"
-    bash "$root/tools/assets.sh" "$dest/static" "$contract"
-    if [[ -f $pkg/offline.json ]]; then bash "$root/tools/offline/assets.sh" "$pkg" "$dest/static"; fi
+    bash "$root/tools/assets.sh" "$dest/static" "$contract" "$mode"
+    if [[ -f $pkg/offline.json ]]; then bash "$root/tools/offline/assets.sh" "$pkg" "$dest/static" "$mode"; fi
 fi

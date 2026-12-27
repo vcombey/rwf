@@ -86,6 +86,14 @@ _Avoid_: Mock server
 A PostgreSQL database persisted in the browser for a single viewer identity, holding the subset of application data defined by its **Sync scope**.
 _Avoid_: Local DB, client cache
 
+**RWF DevTools**:
+The built-in inspector on HTML pages served by `rwf dev`. Its panel and
+structured browser logs use the same event records.
+
+**Reconciliation**:
+The worker checks the session, replays pending writes and updates the
+**Browser replica** from a server snapshot or delta.
+
 **Offline-capable route**:
 An application route marked to execute in the browser against the **Browser replica** as well as on the server.
 _Avoid_: Local route

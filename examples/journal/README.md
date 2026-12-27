@@ -78,6 +78,9 @@ npm install --prefix "$tmp" --ignore-scripts playwright
 cp tests/offline-browser.mjs "$tmp/"
 RWF_WINDOW_FIXTURES=1 node "$tmp/offline-browser.mjs" http://127.0.0.1:8000
 RWF_WINDOW_FIXTURES=1 RWF_NO_SHARED_WORKER=1 node "$tmp/offline-browser.mjs" http://127.0.0.1:8000
+# With rwf dev, also assert the inspector events and save a deduplicated trace.
+RWF_TRACE=1 RWF_WINDOW_FIXTURES=1 node "$tmp/offline-browser.mjs" http://127.0.0.1:8000 > "$tmp/journal.jsonl"
+jq -c 'select(.event_name == "rwf.outbox.conflict")' "$tmp/journal.jsonl"
 rm -r "$tmp"
 ```
 

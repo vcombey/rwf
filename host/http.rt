@@ -193,6 +193,8 @@ pub async fn respond(req: Request, out: &mut impl Write, socket: Option<std::rc:
                         _ => "application/octet-stream",
                     };
                     let mut res = Response::text(200, mime, String::new());
+                    res.operation = if path.starts_with("/_rwf/offline/") { "rwf.offline.asset" } else { "static" };
+                    res.elapsed_ms = start.elapsed().as_millis();
                     if path=="/_rwf/offline/sw.js" { res.header("Service-Worker-Allowed","/"); }
                     write(
                         out,
