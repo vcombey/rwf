@@ -203,7 +203,7 @@ Les décisions de sécurité critiques sont isolées dans [native/rules.rt](../n
 ### Dépendance native conditionnelle (`tools/stage.sh`)
 Comme pour `oauth::`, le compilateur/stager inspecte `source.json` :
 - Si l'application ne mentionne pas `\bmail::` (ni `\boauth::`), **aucune** dépendance C n'est liée : l'exécutable reste 100 % Rattle pur.
-- Si l'application mentionne `\bmail::`, [tools/stage.sh](../tools/stage.sh) ajoute `host/mail.rt`, `host/mail_mime.rt`, `native/mail_native.rt` et `native/mail_native.c`, lie `libcurl` (`-lcurl -pthread`), et enregistre `app::mail_native::*` dans `app.verdict.axioms`.
+- Si l'application mentionne `\bmail::`, [tools/stage.sh](../tools/stage.sh) ajoute `host/mailer.rt`, `host/mail_types.rt`, `host/mail_mime.rt`, `native/mail_native.rt` et `native/mail_native.c`, lie `libcurl` (`-lcurl -pthread`), et enregistre `app::mail_native::*` dans `app.verdict.axioms`.
 - Lorsque `oauth::` et `mail::` sont utilisés ensemble dans la même application (cas de `examples/journal`), `tools/stage.sh` fusionne proprement `cc_deps` et `axioms` dans une seule règle `rattle_binary` sans duplication.
 
 ### Exécution non-bloquante hors du reactor Coil

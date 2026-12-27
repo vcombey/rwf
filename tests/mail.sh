@@ -24,11 +24,13 @@ trap cleanup EXIT
 # 1. Verify conditional native staging isolation in tools/stage.sh.
 bash "$root/tools/stage.sh" app "$tmp/stage_starter" "$starter" "$starter"
 [[ ! -f $tmp/stage_starter/mail_native.c && ! -f $tmp/stage_starter/oauth_crypto.c ]]
-[[ ! -f $tmp/stage_starter/mailer.rt && ! -f $tmp/stage_starter/mail_mime.rt ]]
+[[ ! -f $tmp/stage_starter/mailer.rt && ! -f $tmp/stage_starter/mail_mime.rt && ! -f $tmp/stage_starter/mail_types.rt ]]
 [[ $(<"$tmp/stage_starter/BUILD.bazel") != *cc_deps* ]]
 
 bash "$root/tools/stage.sh" app "$tmp/stage_journal" "$journal" "$journal"
 [[ -f $tmp/stage_journal/oauth_crypto.c && -f $tmp/stage_journal/mail_native.c ]]
+grep -Fxq "pub mod mail_types;" "$tmp/stage_journal/rwf_support.rt"
+grep -Fxq "pub mod mail_mime;" "$tmp/stage_journal/rwf_support.rt"
 grep -Fq '":oauth_crypto", ":mail_native"' "$tmp/stage_journal/BUILD.bazel"
 grep -Fq '"app::oauth_native::*", "app::mail_native::*"' "$tmp/stage_journal/BUILD.bazel"
 echo "PASS staging isolation (pure starter vs oauth+mail journal)"
