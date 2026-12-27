@@ -28,6 +28,8 @@ cp -R "$inputs/gen" "$inputs/app" "$inputs/refinements" "$tmp/"
 pkg=${tmp##*/}
 bazel build "//$pkg/gen:app" "${bazel_args[@]}"
 generator=$PWD/bazel-bin/$pkg/gen/app
+# Use the same checked replica plan as rwf build, including the selected routes.
+node "$root/tools/offline/catalog.mjs" "$root/examples/journal" "$tmp/app"
 generate() { (cd "$tmp/app" && "$generator"); }
 generate
 bazel build "//$pkg/app:app" "${bazel_args[@]}"
