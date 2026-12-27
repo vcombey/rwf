@@ -5,6 +5,12 @@ const base = new URL('./',import.meta.url);
 const ports = new Set();
 let plan, wasm, viewer, state, db, pending = false, reset = false, stopped = false, locked = false;
 let queue = Promise.resolve(), retry = 1000, timer;
+// PGlite 0.6.4 skips filesystem sync inside a transaction, including COMMIT.
+// The last tab can close as soon as we report a snapshot or mutation as ready.
+async function commit(change) {
+  await db.transaction(change);
+  await db.syncToFs();
+}
 const emit = (event,detail) => {
   for (const port of ports) port.postMessage({event,detail});
 };
@@ -63,7 +69,7 @@ async function replay() {
       return;
     }
     if (response.status>=500 || response.status===429) throw Error('Replay unavailable');
-    await db.transaction(async tx => {
+    await commit(async tx => {
       if (response.ok) await tx.query('DELETE FROM public._rwf_outbox WHERE seq=$1',[seq]);
       else await tx.query('UPDATE public._rwf_outbox SET failure=$1 WHERE seq=$2',[response.status,seq]);
       // A local ID or timestamp can differ even if the server revision is unchanged.
@@ -98,7 +104,7 @@ async function sync(path) {
         body: JSON.stringify({pins,epoch:previous?.epoch,cursor:previous?.cursor,known:previous?.known}),
       });
       if (snapshot.resync_required && previous) {previous = undefined; continue;}
-      state = await apply(db,plan,snapshot,pins,previous);
+      state = await apply(commit,plan,snapshot,pins,previous);
       if (reset) emit('changed');
       reset = false;
       break;
@@ -134,7 +140,8 @@ async function local(req) {
   if (write && (!viewer.user || !req.key)) throw Error('Missing mutation identity');
   let result, events;
   try {
-    await db.transaction(async tx => {
+    const transaction = write ? commit : change => db.transaction(change);
+    await transaction(async tx => {
       if (write) await tx.exec("SET LOCAL rwf.collect='yes'");
       result = await render(wasm,tx,{...req,locale:viewer.locale,csrf:viewer.csrf});
       if (result.status>=400 || !result.status || result.kind==='checked') throw result;

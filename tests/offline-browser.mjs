@@ -75,6 +75,21 @@ async function open(url) {
 }
 
 try {
+  // No later query or write should be needed to persist the initial snapshot.
+  const guest = await open('/');
+  const firstArticle = await guest.locator('a[href^="/article/"]').first().getAttribute('href');
+  await guest.close();
+  offline = true;
+  for (const socket of sockets) socket.destroy();
+  await context.setOffline(true);
+  const reopened = await context.newPage();
+  assert.ok((await reopened.goto('/')).fromServiceWorker());
+  await reopened.locator('a[href="'+firstArticle+'"]').first().waitFor({timeout:15000});
+  await reopened.close();
+  offline = false;
+  await context.setOffline(false);
+  console.log('PASS guest snapshot survives closing the last tab immediately after initial sync');
+
   const pageHtml = await (await api.get('/register')).text();
   const csrf = pageHtml.match(/name="rwf-csrf" content="([^"]+)"/)[1];
   const registration = await api.post('/register',{maxRedirects:0,

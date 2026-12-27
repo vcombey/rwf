@@ -889,6 +889,10 @@
         ],
         "tips": [
           [
+            "Wait for <code>rwf:offline-ready</code> before disconnecting. The first visit downloads PGlite and saves the initial snapshot to IndexedDB.",
+            "Attendez l’événement <code>rwf:offline-ready</code> avant de couper le réseau. La première visite télécharge PGlite et enregistre la copie initiale dans IndexedDB."
+          ],
+          [
             "An absent article may be outside the downloaded window. Reopen it online to subscribe.",
             "Un article absent peut se trouver hors de la fenêtre téléchargée. Rouvrez-le en ligne pour le synchroniser."
           ]

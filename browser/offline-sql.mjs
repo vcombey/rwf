@@ -28,11 +28,11 @@ export async function setup(db, plan) {
   return rows[0]?.state;
 }
 
-export async function apply(db, plan, snapshot, pins, previous) {
+export async function apply(commit, plan, snapshot, pins, previous) {
   const {schema,epoch,cursor,changes} = snapshot;
   if (schema !== plan.schema) throw Error('RWF schema changed');
   const known = structuredClone(previous?.known ?? {});
-  await db.transaction(async tx => {
+  await commit(async tx => {
     if (!previous) {
       // Reset only application tables. Preserve queued and quarantined requests.
       await tx.exec('DROP SCHEMA IF EXISTS replica CASCADE; CREATE SCHEMA replica; SET LOCAL search_path=replica,public; ' + plan.ddl);
