@@ -154,12 +154,24 @@ if [[ $1 == app ]]; then
 fi
 
 if [[ $1 == app && -f $3/offline.rt ]]; then
-    # Bound the size of the application theorem. The driver receives its own
-    # proof, with the same dependencies as the host.
+    # Keep each theorem within AnTT's evaluation budget. Verify the driver
+    # and shared codecs independently, including in Journal with OAuth + mail.
+    cat > "$out/rwf_support.rt" <<'SUPPORT'
+#![dialect(Rust)]
+pub mod encoding;
+pub mod json;
+pub mod pattern;
+pub mod crypto;
+SUPPORT
+    sed -i -e 's/^mod encoding;$/use rwf_support::{encoding, json, pattern, crypto};/' \
+        -e '/^mod json;$/d' -e '/^mod pattern;$/d' -e '/^mod crypto;$/d' "$out/modules.txt"
+    sed -i 's/pub(crate) fn sha256/pub fn sha256/' "$out/crypto.rt"
     sed -i 's/^mod postgres;$/use rwf_postgres as postgres;/' "$out/modules.txt"
     sed -i 's/pub(crate) async fn checked_inner/pub async fn checked_inner/' "$out/postgres.rt"
-    sed -i '/ deps = /s/deps = \[/deps = [":rwf_postgres", /' "$out/BUILD.bazel"
+    sed -i '/ deps = /s/deps = \[/deps = [":rwf_postgres", ":rwf_support", /' "$out/BUILD.bazel"
     cat >> "$out/BUILD.bazel" <<'BUILD'
+rattle_library(name = "rwf_support", root = "rwf_support.rt", specs = [], proofs = [],
+    srcs = ["rwf_support.rt", "encoding.rt", "json.rt", "pattern.rt", "crypto.rt"], deps = ["@rattle//library/std"])
 rattle_library(name = "rwf_postgres", root = "postgres.rt", srcs = ["postgres.rt"], specs = [], proofs = [],
     deps = ["//" + package_name() + "/rwf_host:rwf_rules", "//" + package_name() + "/coil_dep:coil", "@rattle//library/std"])
 BUILD

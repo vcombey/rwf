@@ -23,8 +23,8 @@ if [[ -f coil_dep/src/lib.rs ]]; then
     deps+=,coil,rwf_rules
 fi
 if [[ -f postgres.rt ]] && grep -q '^use rwf_postgres as postgres;' "$main"; then
-    args+=("rwf_postgres=postgres.rt,core,std,coil,rwf_rules")
-    deps+=,rwf_postgres
+    args+=("rwf_postgres=postgres.rt,core,std,coil,rwf_rules" "rwf_support=rwf_support.rt,core,std")
+    deps+=,rwf_postgres,rwf_support
 fi
 if [[ -f policy.rt ]]; then
     args+=(policy=policy.rt)

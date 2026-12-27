@@ -7,10 +7,10 @@
 **Limites actuelles.** Le serveur recalcule les fenêtres par visiteur à chaque synchronisation HTTP. La taille des requêtes est limitée à 1 Mio, y compris les clés et empreintes des lignes déjà reçues. Le runtime conserve les conflits et signale les erreurs par des événements DOM. Journal ne fournit pas encore d’interface de résolution. Les données remises au navigateur restent consultables par toute personne ayant accès à son profil, y compris hors connexion. Une révocation à distance ne peut effacer une copie déjà téléchargée.
 
 Les décisions structurantes sont consignées dans :
-- [ADR 0009 — Cible WebAssembly + PGlite et mode online-first](adr/0009-wasm-local-first-target.md)
-- [ADR 0010 — Rejeu HTTP idempotent et clés dérivées](adr/0010-offline-mutation-replay.md)
-- [ADR 0011 — DDL PGlite dérivé du catalogue et protocole de sync](adr/0011-browser-replica-sync-scope.md)
-- [ADR 0012 — RLS forcé sur `rwf_sync` et moteur sur triggers vs WAL](adr/0012-rls-and-trigger-sync-engine.md)
+- [ADR 0010 — Cible WebAssembly + PGlite et mode online-first](adr/0010-wasm-local-first-target.md)
+- [ADR 0011 — Rejeu HTTP idempotent et clés dérivées](adr/0011-offline-mutation-replay.md)
+- [ADR 0012 — DDL PGlite dérivé du catalogue et protocole de sync](adr/0012-browser-replica-sync-scope.md)
+- [ADR 0013 — RLS forcé sur `rwf_sync` et moteur sur triggers vs WAL](adr/0013-rls-and-trigger-sync-engine.md)
 - [GLOSSARY.md](../GLOSSARY.md) pour la terminologie canonique (**Browser replica**, **Offline-capable route**, **Sync scope**, **Sync slice**, **Offline fallback**, **Mutation outbox**).
 
 ---

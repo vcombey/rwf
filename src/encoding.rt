@@ -33,3 +33,4 @@ impl<T: Encode> Encode for Option<T> {
         match self { Some(v) => v.encode(), None => String::from("null") }
     }
 }
+impl Encode for () { fn encode(&self) -> String { String::new() } }

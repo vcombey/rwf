@@ -46,7 +46,7 @@ function include(name) {
   if (modules.has(name)) return;
   const path = name + '.rt', source = read(path);
   if (!source.startsWith('#![dialect(Rattle)]') ||
-      /\b(oauth|crypto|http_client|client|federation|std::(?:env|fs|net|process)|Redirect::SignIn|Redirect::SignOut|hash_password|verify_password|unsafe)\b|\b(?:include|include_str|include_bytes|env|option_env)\s*!/.test(source))
+      /\b(oauth|mail|mailer|crypto|http_client|client|federation|std::(?:env|fs|net|process)|Redirect::SignIn|Redirect::SignOut|hash_password|verify_password|unsafe)\b|\b(?:include|include_str|include_bytes|env|option_env)\s*!/.test(source))
     throw new Error(sources[path] + ': server-only capability in offline route');
   modules.add(name);
   for (const [,key] of source.matchAll(/\bsql!\(\s*(stmt_\w+)/g)) statements.add(key);

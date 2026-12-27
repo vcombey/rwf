@@ -687,7 +687,6 @@ pub fn form<R:Supports<method::POST>>(url: RouteUrl<R>, fields: Vec<Html>, submi
     Html::trusted(out)
 }
 
-impl Encode for () { fn encode(&self) -> String { String::new() } }
 
 pub trait RedirectOrJson<T> {
     type Output;
