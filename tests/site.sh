@@ -182,8 +182,26 @@ visit /fr/chapitres/journal/
 wait_for "document.querySelector('#write') && document.body.scrollWidth <= innerWidth"
 visit /fr/guide/
 wait_for "document.querySelector('.library details:not([open])')"
-width 1280
-wait_for "document.querySelector('.library details[open]') && window.htmx"
+for viewport in 960 1280; do
+    width "$viewport"
+    wait_for "document.querySelector('.library details[open]') && window.htmx"
+    evaluate "$(cat <<'JS'
+(() => {
+    const library = document.querySelector('.library')
+    const top = () => library.getBoundingClientRect().top
+    const initial = top()
+    library.scrollTop = 100
+    if (library.scrollTop !== 100 || scrollY !== 0) throw Error('Cannot scroll chapters independently')
+    for (const y of [500, document.documentElement.scrollHeight, 0]) {
+        scrollTo(0, y)
+        if (y && !scrollY) throw Error('Guide did not scroll')
+        if (top() !== initial || library.scrollTop !== 100) throw Error('Reading moved the chapter list at ' + scrollY)
+    }
+    library.scrollTop = 0
+})()
+JS
+)"
+done
 evaluate "document.querySelector('.library a[href$=\"/journal/\"]').click()"
 wait_for "document.querySelector('#write') && document.querySelector('.guide-language').pathname.endsWith('/chapitres/journal/')"
 evaluate "document.querySelector('#write a').click()"
