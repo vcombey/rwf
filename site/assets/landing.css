@@ -231,6 +231,55 @@ h2 {
 .point-openapi { --point-color: #ffc0ab; --point-glow: #90483622; }
 .point-proofs { --point-color: #f0d699; --point-glow: #8a65252b; }
 .point-htmx { --point-color: #b7ddeb; --point-glow: #46758e28; }
+.point-offline h2 { text-wrap: balance; }
+.point-offline code { color: var(--point-color); text-decoration: underline; text-underline-offset: .2em; }
+.offline-bar, .offline-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem clamp(1rem, 2vw, 1.6rem);
+}
+.offline-bar { color: var(--muted); font-size: .88rem; }
+.offline-network { color: var(--light); }
+.offline-network::before { content: ''; display: inline-block; width: .5rem; height: .5rem; margin-right: .5rem; border-radius: 50%; background: currentColor; }
+.offline-demo[data-step="2"] .offline-network { color: #b6e3d4; }
+.offline-cover {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: end;
+  min-height: clamp(13rem, 18vw, 17rem);
+  padding: clamp(1rem, 2vw, 1.6rem);
+  font: italic clamp(2.15rem, 4vw, 3.75rem)/.98 'Instrument Serif', Georgia, serif;
+  letter-spacing: -.025em;
+  color: #fff3df;
+}
+.offline-cover svg, .offline-cover::after { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; }
+.offline-cover::after { content: ''; background: linear-gradient(transparent 46%, #110b15e8); }
+.offline-action { min-height: 7rem; }
+.offline-action p { margin: 0; color: var(--muted); line-height: 1.5; font-size: .95rem; max-width: 20rem; }
+.offline-action button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .55rem;
+  flex-shrink: 0;
+  min-height: 2.75rem;
+  border: 1px solid var(--light);
+  background: transparent;
+  color: var(--light);
+  padding: .6rem .9rem;
+  border-radius: .35rem;
+  font-size: .94rem;
+  font-weight: 600;
+}
+.offline-action button:hover { color: var(--space); background: var(--light); }
+.offline-demo:not([data-step="0"]) button svg { display: none; }
+@media (max-width: 33rem), (53rem < width < 68rem) {
+  .offline-action { display: grid; grid-template-columns: 1fr; justify-items: stretch; }
+  .offline-action p { min-height: 3em; max-width: none; }
+}
 .point-translations { --point-color: #e9bfdf; --point-glow: #8b4e8026; }
 .translation-options { display: flex; flex-wrap: wrap; gap: .75rem 1.5rem; padding: 0 clamp(1rem, 3vw, 2rem) 1.2rem; }
 .translation-locales { margin: 0; padding: 0; border: 0; }
@@ -964,6 +1013,7 @@ code { font: inherit; }
   .journal-inner { gap: 2rem; }
 }
 @media (max-width: 39rem) {
+  .site-nav nav a[href="#framework"] { display: none; }
   .site-nav { min-height: 4rem; }
   .site-nav nav { font-size: .875rem; }
   .hero { min-height: auto; }

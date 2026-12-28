@@ -871,8 +871,8 @@
           "Routes hors ligne"
         ],
         "intro": [
-          "Journal can open and edit articles after the network drops. The first visit still needs the server.",
-          "Journal peut ouvrir et modifier des articles après une coupure. La première visite nécessite une connexion."
+          "After the first online sync, Journal can open and edit articles offline. The browser runs selected HTML routes in WebAssembly and queries PGlite. RWF sends queued changes in order when you reconnect.",
+          "Après la première synchronisation en ligne, Journal peut ouvrir et modifier des articles hors ligne. Le navigateur exécute les routes HTML choisies en WebAssembly et interroge PGlite. Au retour du réseau, RWF renvoie les modifications dans l’ordre."
         ],
         "section": [
           "Choose what reaches the browser",

@@ -11,6 +11,8 @@ jq -e -s 'map(map(.slug)) | .[0]==.[1] and (.[0]|unique|length)==(.[0]|length)' 
 for page in index.html fr/index.html; do
     grep -q 'data-link="article.author.following"' "$page"
     grep -q 'data-link-source="address"' "$page"
+    grep -q 'id="local-first"' "$page"
+    grep -Fq "$base/${page%index.html}chapitres/offline/" "$page"
     grep -q 'article.favoritesCount' "$page"
     [[ $(grep -o '<pre ' "$page" | wc -l) -eq 18 ]]
     [[ $(grep -o '<li data-search-text=' "$page" | wc -l) -eq $(jq length assets/en.json) ]]

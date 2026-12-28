@@ -28,6 +28,32 @@ function mountAgentDialog(signal, fr) {
   }, {signal})
 }
 
+// Walk through a favorite without starting PGlite or changing the visitor's network.
+function mountOfflineDemo(signal, fr) {
+  const demo = document.querySelector('.offline-demo')
+  if (!demo) return
+  const network = demo.querySelector('.offline-network')
+  const status = demo.querySelector('[role="status"]')
+  const button = demo.querySelector('button')
+  const label = button.querySelector('span')
+  const steps = [
+    [status.textContent, label.textContent],
+    fr ? ['Favori enregistré dans PGlite. Un envoi en attente.', 'Se reconnecter']
+       : ['Saved in PGlite. One change queued.', 'Reconnect'],
+    fr ? ['Favori confirmé par le serveur. File vide.', 'Recommencer']
+       : ['Server confirmed the favorite. Queue empty.', 'Try again'],
+  ]
+  const offline = network.textContent
+  button.hidden = false
+  button.addEventListener('click', () => {
+    const next = (Number(demo.dataset.step) + 1) % steps.length
+    demo.dataset.step = next
+    network.textContent = next === 2 ? (fr ? 'En ligne' : 'Online') : offline
+    status.textContent = steps[next][0]
+    label.textContent = steps[next][1]
+  }, {signal})
+}
+
 export function mountLanding(signal) {
   // Keep the links shared before the explorer moved to its own page.
   function redirectCodeLink() {
@@ -44,6 +70,7 @@ export function mountLanding(signal) {
 
   const fr = document.documentElement.lang === 'fr'
   mountAgentDialog(signal, fr)
+  mountOfflineDemo(signal, fr)
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
   const demos = document.querySelectorAll('[data-feature-animation]')
   const visible = new Set()
