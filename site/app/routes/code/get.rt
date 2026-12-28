@@ -34,6 +34,7 @@ fn explorer(site: &Site) -> Html {
             <button type="button" aria-controls="files" class="source-toggle">
               {site.tr("Files", "Fichiers")}
             </button>
+            {site.language_link(url!(/code/))}
           </header>
           <aside id="files" aria-label={site.tr("Journal files", "Fichiers de Journal")}>
             <input type="search" placeholder={search} aria-label={search} />

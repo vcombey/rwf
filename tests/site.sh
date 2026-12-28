@@ -78,7 +78,14 @@ JS
 }
 
 check_prompt 320 /fr/
+wait_for "document.querySelector('.site-language[hreflang=en]')?.textContent.trim() === 'English' && document.querySelector('.site-header').scrollWidth <= innerWidth"
+evaluate "document.querySelector('.site-language').click()"
+wait_for "location.href === '$base/' && document.documentElement?.lang === 'en' && document.querySelector('#hero-title')"
 check_prompt 1280 /
+evaluate "location.hash = 'journal'"
+wait_for "document.querySelector('.site-language[hreflang=fr]')?.hash === '#journal'"
+evaluate "document.querySelector('.site-language').click()"
+wait_for "location.href === '$base/fr/#journal' && document.documentElement?.lang === 'fr'"
 width 1280
 visit /
 wait_for "document.querySelector('#code-link') && window.htmx"
@@ -176,6 +183,11 @@ jq '.result.result.value' "$tmp/response"
 cdp Page.reload
 wait_for "document.querySelector('.selected')?.textContent.includes('fn account_field')"
 width 320
+wait_for "document.querySelector('.site-language')?.hash === location.hash && document.querySelector('header').scrollWidth <= innerWidth"
+evaluate "document.querySelector('.site-language').click()"
+wait_for "document.documentElement?.lang === 'fr' && document.querySelector('.selected')?.textContent.includes('fn account_field')"
+evaluate "document.querySelector('.site-language').click()"
+wait_for "document.documentElement?.lang === 'en' && document.querySelector('.selected')?.textContent.includes('fn account_field')"
 evaluate "document.querySelector('.source-toggle').click()"
 wait_for "document.querySelector('aside').offsetWidth"
 evaluate "document.querySelector('[data-path=\"routes/articles/post.rt\"]').click()"
@@ -210,7 +222,7 @@ JS
 )"
 done
 evaluate "document.querySelector('.library a[href$=\"/journal/\"]').click()"
-wait_for "document.querySelector('#write') && document.querySelector('.guide-language').pathname.endsWith('/chapitres/journal/')"
+wait_for "document.querySelector('#write') && document.querySelector('.site-language').pathname.endsWith('/chapitres/journal/')"
 evaluate "document.querySelector('#write a').click()"
 wait_for "document.querySelector('[aria-current]')?.dataset.path==='routes/articles/post.rt'"
 wait_for "document.querySelector('.source-home img')?.naturalWidth && !document.querySelector('.source-home').textContent.trim()"

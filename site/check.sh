@@ -44,6 +44,14 @@ diff -u <(jq -r '"journal/" + keys[]' assets/source.json) <(tar -tzf assets/jour
 find . -name index.html | while read -r page; do
     grep -q '^<!DOCTYPE html>' "$page"
     grep -q '<html data-rwf-page=""' "$page"
+    route=${page#./}
+    route=${route%index.html}
+    if [[ $route == fr/* ]]; then
+        other="$base/${route#fr/}" lang=en
+    else
+        other="$base/fr/$route" lang=fr
+    fi
+    grep -Fq "class=\"site-language\" href=\"$other\" hreflang=\"$lang\"" "$page"
     if grep -Eq '@(lang|root|other|locale|body|library|title|chapters|count)|\{\{[^{}]*\|[^{}]*\}\}' "$page"; then
         echo "Unexpanded marker in $page" >&2
         exit 1

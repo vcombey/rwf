@@ -24,7 +24,8 @@ header, aside {
 }
 header {
   display: flex;
-  justify-content: space-between;
+  align-items: center;
+  gap: .6rem;
   padding: .8rem .85rem 0;
 }
 .source-home {
@@ -34,7 +35,13 @@ header {
   min-height: 44px;
 }
 .source-home:hover { filter: brightness(1.15); }
-.source-toggle {
+.site-language {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: .45rem;
+}
+.site-language, .source-toggle {
   padding: .4rem .75rem;
   border: 1px solid #41434c;
   border-radius: .35rem;
@@ -43,7 +50,7 @@ header {
   font: inherit;
   cursor: pointer;
 }
-.source-toggle:hover { background: #33343c; }
+.site-language:hover, .source-toggle:hover { background: #33343c; }
 aside {
   display: flex;
   flex-direction: column;
@@ -169,7 +176,7 @@ pre, code { font: inherit; }
   .view-file aside, body:not(.view-file) main { display: none; }
   .view-file header { padding-bottom: .8rem; }
   .view-file .source-toggle { display: block; }
-  .source-toggle { padding-block: .75rem; }
+  .site-language, .source-toggle { padding-block: .75rem; }
   input { font-size: 16px; }
   .source-tree :is(a, summary), .archive { padding-block: .68rem; }
   pre { font-size: .9rem; padding-bottom: calc(1.15rem + env(safe-area-inset-bottom)); }

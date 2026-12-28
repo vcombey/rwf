@@ -208,6 +208,7 @@ function explore(files) {
 
   function navigate() {
     closeMenu()
+    document.querySelector('.site-language').hash = location.hash
     const match = location.hash.match(/^#(.+?)(?::(\d+))?$/)
     let file
     try { if (match) file = decodeURI(match[1]) } catch { /* Invalid fragment. */ }

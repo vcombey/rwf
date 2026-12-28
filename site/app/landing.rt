@@ -1513,6 +1513,7 @@ fn header(site: &Site) -> Html {
             <a href={site.link(url!(/guide/))}>Docs</a>
             <a href="https://github.com/vcombey/rwf">GitHub</a>
           </nav>
+          {site.language_link(url!(/))}
         </div>
       </header>
     }
