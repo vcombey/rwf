@@ -79,7 +79,7 @@ function initializeStaticSearch(root, signal) {
   }
 }
 
-function mountGuide(signal) {
+function mountGuide(signal, language) {
   // The search form can wrap onto a second line on narrow screens.
   const mast = document.querySelector('.mast');
   if (mast) {
@@ -97,19 +97,6 @@ function mountGuide(signal) {
   }
   sizeMenu();
   narrow.addEventListener('change', sizeMenu, {signal});
-
-  const language = document.querySelector('.guide-language');
-  if (language) {
-    function preserveSection() {
-      language.hash = window.location.hash;
-    }
-    preserveSection();
-    window.addEventListener('hashchange', preserveSection, {signal});
-    // Boosted links capture their initial href. Use the chapter and anchor now displayed.
-    language.addEventListener('htmx:configRequest', ({detail}) => {
-      detail.path = language.pathname + language.search + language.hash;
-    }, {signal});
-  }
 
   const guidePage = document.querySelector('#guide-page');
   const chapterLinks = document.querySelectorAll('.library a[href]');
@@ -158,12 +145,22 @@ let current;
 function mountPage() {
   current?.abort();
   current = new AbortController();
+  const language = document.querySelector('.site-language');
+  if (language) {
+    const preserveSection = () => { language.hash = location.hash; };
+    preserveSection();
+    window.addEventListener('hashchange', preserveSection, {signal: current.signal});
+    // Boosted links capture their initial href. Use the page and anchor now displayed.
+    language.addEventListener('htmx:configRequest', ({detail}) => {
+      detail.path = language.pathname + language.search + language.hash;
+    }, {signal: current.signal});
+  }
   if (document.querySelector('.site-header')) {
     initializeStaticSearch(document, current.signal);
     mountDemoLinks(document, current.signal);
     mountLanding(current.signal);
   } else {
-    mountGuide(current.signal);
+    mountGuide(current.signal, language);
   }
 }
 

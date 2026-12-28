@@ -32,6 +32,28 @@ impl Site {
         self.root(&format!("{}{}", self.tr("", "/fr"), route.as_str()))
     }
 
+    pub fn language_link(&self, route: Url) -> Html {
+        let language = self.tr("fr", "en");
+        let other = self.root(&format!("{}{}", self.tr("/fr", ""), route.as_str()));
+        html! {
+          <a class="site-language" href={other} hreflang={language} lang={language}>
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="10"></circle>
+              <path d="M2 12h20M12 2a16 16 0 0 1 0 20 16 16 0 0 1 0-20Z"></path>
+            </svg>
+            {self.tr("Français", "English")}
+          </a>
+        }
+    }
+
     pub fn chapter(&self, slug: &str) -> Url {
         self.link(url!(/chapitres/{slug.to_string()}/))
     }

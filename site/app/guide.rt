@@ -48,8 +48,6 @@ fn library(site: &Site) -> Html {
 }
 
 fn layout(site: &Site, route: Url, title: &str, body: Html) -> Html {
-    let language = site.tr("fr", "en");
-    let other = site.root(&format!("{}{}", site.tr("/fr", ""), route.as_str()));
     let search = site.tr("Search the guide", "Rechercher dans le guide");
     let label = site.tr("Guide chapters", "Chapitres du guide");
     document(html! {
@@ -68,9 +66,7 @@ fn layout(site: &Site, route: Url, title: &str, body: Html) -> Html {
           <header class="mast">
             <div class="bar">
               <a class="brand" href={site.link(url!(/))}>RWF<span>{"/ Guide"}</span></a>
-              <a class="guide-language" href={other} hreflang={language} lang={language}>
-                {site.tr("Français", "English")}
-              </a>
+              {site.language_link(route)}
               <form role="search" method="get" action={site.link(url!(/recherche/))}>
                 <input type="search" name="q" value="" aria-label={search} placeholder={search} />
                 <button type="submit">{site.tr("Search", "Rechercher")}</button>

@@ -6,8 +6,8 @@
         "Guide RWF"
       ],
       "intro": [
-        "RWF is a full-stack web framework for Rattle. Follow the learning path below to build your first app, then jump into any feature guide for design details and reference.",
-        "RWF est un framework web full-stack pour Rattle. Suivez le parcours ci-dessous pour créer votre première application, puis consultez les guides thématiques pour les choix de conception et la documentation de référence."
+        "RWF is a full-stack web framework for Rattle. Follow the learning path below to build your first app, then jump into any feature guide for design details and reference. Choose Français in the header to read the same page in French.",
+        "RWF est un framework web full-stack pour Rattle. Suivez le parcours ci-dessous pour créer votre première application, puis consultez les guides thématiques pour les choix de conception et la documentation de référence. Choisissez English dans l’en-tête pour lire la même page en anglais."
       ]
     },
     "name": [

@@ -133,7 +133,10 @@ main tr:last-child td { border-bottom: 0; }
 .pager { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .75rem 2rem; margin-top: 3rem; border-top: 1px solid var(--line); padding-top: 1.2rem; }
 .pager small { margin: 0; color: var(--muted); }
 
-.guide-language {
+.bar .site-language {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
   margin-inline-start: auto;
   padding: .32rem .68rem;
   color: var(--accent);
@@ -143,7 +146,7 @@ main tr:last-child td { border-bottom: 0; }
   font-weight: 500;
   text-decoration: none;
 }
-.guide-language:hover { background: var(--accent-surface); text-decoration: none; }
+.bar .site-language:hover { background: var(--accent-surface); text-decoration: none; }
 
 @media (max-width: 68rem) {
   .spread { grid-template-columns: 13rem minmax(0, 1fr); }
