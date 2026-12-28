@@ -96,6 +96,68 @@ async function refresh(events) {
   const result = await render(events);
   if (result.watched && result.status===200 && location.href===url) notify('offline-refresh',result.body);
 }
+function recoveryPage() {
+  document.title='Not available offline';
+  document.documentElement.style.colorScheme='light dark';
+  document.body.innerHTML=`
+    <main data-rwf-offline-shell lang="en" style="font:1rem/1.5 system-ui;max-width:32rem;margin:12vh auto;padding:1rem">
+      <h1>Not available offline.</h1>
+      <p>Reconnect to open this page or return to a page you already have.</p>
+      <nav style="display:flex;align-items:center;gap:1rem;flex-wrap:wrap">
+        <button type="button" style="font:inherit;padding:.5rem 1rem" id="back">Go back</button>
+        <a href="/" id="home">Home</a>
+        <button type="button" style="font:inherit;padding:.5rem 1rem" id="retry">Try again</button>
+      </nav>
+    </main>`;
+  const back=document.getElementById('back');
+  back.hidden=history.length<2;
+  back.onclick=()=>history.back();
+  document.getElementById('home').hidden=location.pathname==='/' || !supports('GET','/');
+  // A transient online event during navigation must not cancel Back or Home.
+  let leaving=false;
+  addEventListener('beforeunload',()=>{leaving=true});
+  addEventListener('pageshow',()=>{leaving=false});
+  const retry=()=>{if (!leaving) location.reload()};
+  document.getElementById('retry').onclick=retry;
+  addEventListener('online',retry);
+  if (inspector) {
+    if (['offline','unavailable'].includes(window.rwfDevtools.health().network)) {
+      document.querySelector('main p').textContent='Network simulation is active. Select RWF → Network → Online to retry.';
+    }
+    addEventListener('rwf:network',e=>{if (e.detail==='online') retry()});
+  }
+}
+
+function installNavigation() {
+  const unavailable=xhr=>xhr.getResponseHeader('X-RWF-Offline-Unavailable')==='1';
+  const notice=document.createElement('div');
+  notice.lang='en';
+  notice.style.cssText='position:fixed;top:1rem;left:50%;transform:translateX(-50%);z-index:2147483646;display:flex;align-items:center;gap:1rem;padding:.75rem 1rem;border-radius:.5rem;background:#222;color:white;font:14px/1.4 system-ui;width:max-content;max-width:90vw';
+  notice.innerHTML='<span role="status">Not available offline.</span><button type="button">Dismiss</button>';
+  const dismiss=()=>notice.remove();
+  notice.querySelector('button').onclick=dismiss;
+  // Keep the current document, form values and history entry on a failed navigation.
+  document.addEventListener('htmx:beforeOnLoad',event=>{
+    if (!unavailable(event.detail.xhr)) return;
+    event.preventDefault();
+    document.documentElement.append(notice);
+    notify('offline-unavailable');
+  });
+  document.addEventListener('htmx:afterSwap',dismiss);
+  document.addEventListener('htmx:historyRestore',dismiss);
+
+  // History misses use a separate XHR without HX-Request or htmx:configRequest.
+  document.addEventListener('htmx:historyCacheMiss',({detail:{path,xhr}})=>{
+    const url=new URL(path,location.href);
+    if (!ready || url.origin!==location.origin || !supports('GET',url.pathname)) return;
+    xhr.setRequestHeader('X-RWF-Offline','1');
+    xhr.setRequestHeader('X-RWF-Viewer',viewer.user);
+  });
+  document.addEventListener('htmx:historyCacheMissLoadError',({detail:{xhr,path}})=>{
+    // The address bar already changed. Re-enter through the offline shell.
+    if (unavailable(xhr) && new URL(path,location.href).href===location.href) location.reload();
+  });
+}
 function connect() {
   navigator.serviceWorker.addEventListener('message',async event => {
     if (inspector && event.data?.type==='fallback' && event.source===navigator.serviceWorker.controller) {
@@ -103,7 +165,6 @@ function connect() {
       inspector.trace('route.fallback',{source:'local',trace_id,status,reason,duration_ms,request_id});
       return;
     }
-    if (event.data.type==='unavailable') return notify('offline-unavailable');
     const reply = event.ports[0];
     if (!reply || !['pending','local'].includes(event.data.type)) return;
     try { reply.postMessage({value:await call(event.data.type,{req:event.data.data})}); }
@@ -166,25 +227,33 @@ async function boot() {
   port = await owner(viewer.user);
   ({routes} = await call('init',{viewer,path:location.pathname}));
   localStorage.setItem(storage, JSON.stringify({user:viewer.user,locale:viewer.locale,schema:viewer.schema}));
-  if (cold) {
-    const result = await render();
-    if (result.status!==200 || result.kind!=='html') throw Error('Page unavailable');
+  const result = cold ? await render() : null;
+  const restore = result?.status===200 && result.kind==='html';
+  if (restore) {
     document.open();
-    connect();
+    installNavigation();
+  }
+  connect();
+  if (restore) {
     document.write(result.body);
     document.close();
     inspector?.install();
     inspector?.trace('route.cold',{source:'local',method:'GET',path:location.pathname,status:result.status});
-  } else connect();
+  } else if (cold) {
+    // The local database is ready even if this particular route is missing.
+    recoveryPage();
+    notify('offline-unavailable','Page unavailable');
+  }
   ready = true;
   inspector?.attach((op,input)=>call('inspect',{op,input,path:location.pathname,user:viewer.user}));
   inspector?.trace('replica.ready',{source:'local',routes:routes.length,duration_ms:Math.round(performance.now()-start)});
   notify('offline-ready');
 }
 if ('serviceWorker' in navigator) {
+  if (!cold) installNavigation();
   const load = () => boot().catch(error => {
     inspector?.trace('replica.error',{source:'browser',reason:'initialization'});
-    if (cold) document.body.textContent='Not available offline.';
+    if (cold) recoveryPage();
     notify('offline-unavailable',String(error));
   });
   if (cold || document.readyState==='complete') load();

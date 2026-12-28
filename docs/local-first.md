@@ -199,7 +199,7 @@ stateDiagram-v2
 
 - **HTMX & Shared layouts** : le routeur Wasm implémente le même protocole `HX-Request` et `HX-Current-URL` ([ADR 0004](adr/0004-shared-layout-navigation.md)) que le serveur.
 - **Auto Refresh local** : chaque écriture sur PGlite collecte les lignes modifiées dans la transaction locale, évalue les vrais prédicats `should_refresh` dans le module Wasm et diffuse le HTML résultant à [browser/rwf-auto-refresh.mjs](../browser/rwf-auto-refresh.mjs) qui patche le DOM via le même `morphdom` (`rwf:refresh`).
-- **Routes serveur-only hors-ligne** : naviguer hors-ligne vers une route absente de `offline.rt::routes()` (ex. `/login`, `/auth/google`, `/settings`) utilise le repli générique du framework et émet `rwf:offline-unavailable`.
+- **Navigation hors ligne** — Si une route nécessite le serveur (par exemple `/login`) ou si un article manque dans PGlite, RWF émet `rwf:offline-unavailable` et affiche un message sans remplacer la page ni ajouter d’entrée à l’historique HTMX. Précédent et Suivant peuvent relire les routes locales dans PGlite. En accès direct ou après rechargement, la page de secours propose de revenir en arrière, de rejoindre l’accueil si la route est locale ou de réessayer. Elle réessaie automatiquement à la reconnexion.
 
 ### 6.3 Identité hors-ligne et isolation multi-utilisateurs
 

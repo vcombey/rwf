@@ -89,9 +89,28 @@ wait_for "location.href === '$base/fr/#journal' && document.documentElement?.lan
 width 1280
 visit /
 wait_for "document.querySelector('#code-link') && window.htmx"
-wait_for "document.querySelector('.offline-action button:not([hidden])')"
-evaluate "document.querySelector('.offline-action button').click()"
-wait_for "document.querySelector('.offline-demo').dataset.step === '1'"
+wait_for "document.querySelector('.offline-example[data-example=articles] .syntax-keyword')"
+width 375
+evaluate "$(cat <<'JS'
+(() => {
+    const demo = document.querySelector('.offline-demo')
+    for (const [tab, route, slice] of [
+        ['comments', 'Comment', 'related_comments'],
+        ['favorites', 'Unfavorite', 'related_favorites'],
+        ['articles', 'CreateArticle', 'viewer_articles']
+    ]) {
+        demo.querySelector('input[value=' + tab + ']').click()
+        const shown = [...demo.querySelectorAll('pre')].filter(pre => getComputedStyle(pre).visibility === 'visible')
+        if (shown.length !== 1 || shown[0].scrollWidth > shown[0].clientWidth
+            || !shown[0].textContent.includes('OfflineRoute::' + route + ',')
+            || !shown[0].textContent.includes('sync_slice!(eager ' + slice + '(')) {
+            throw Error('Wrong offline example for ' + tab)
+        }
+    }
+})()
+JS
+)"
+width 1280
 evaluate "document.querySelector('#code-link').click()"
 wait_for "document.querySelector('.source-tree [aria-current]')"
 evaluate "$(cat <<'JS'

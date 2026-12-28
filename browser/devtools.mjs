@@ -35,7 +35,10 @@ async function setNetwork(mode) {
   if (!navigator.serviceWorker?.controller && mode!=='online') throw Error('Wait for the Service Worker.');
   network(await simulation(mode));
   channel?.postMessage('changed');
-  if (mode==='online' && worker && !state.paused) await inspect('sync');
+  // The recovery shell reloads on reconnect and syncs during the next boot.
+  if (mode==='online' && worker && !state.paused && !document.querySelector('[data-rwf-offline-shell]')) {
+    await inspect('sync');
+  }
 }
 const api=Object.freeze({
   snapshot,clear,

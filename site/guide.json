@@ -250,8 +250,8 @@
               40
             ],
             "detail": [
-              "The JSON response references Greeting. All named schemas are checked, including those without a route. Inline records get local Rattle names. A dictionary of strings declared with <code>additionalProperties</code> becomes <code>Dictionary&lt;String&gt;</code>.",
-              "La réponse JSON référence Greeting. Tous les schémas nommés sont contrôlés, même sans route. Les objets définis en ligne reçoivent un nom local en Rattle. Un dictionnaire de chaînes déclaré avec <code>additionalProperties</code> devient <code>Dictionary&lt;String&gt;</code>."
+              "The JSON response references Greeting. RWF checks every named schema, even those without a route. Inline records get local Rattle names. When several routes return the same object, name it once. Journal uses <code>ErrorBody</code> for both 404 and 500 responses so the routes share one Rattle type. A dictionary of strings declared with <code>additionalProperties</code> becomes <code>Dictionary&lt;String&gt;</code>.",
+              "La réponse JSON référence Greeting. RWF vérifie tous les schémas nommés, même ceux sans route. Les objets définis en ligne reçoivent un nom local en Rattle. Quand plusieurs routes renvoient le même objet, donnez-lui un nom commun. Journal utilise <code>ErrorBody</code> pour les réponses 404 et 500 afin que les routes partagent un seul type Rattle. Un dictionnaire de chaînes déclaré avec <code>additionalProperties</code> devient <code>Dictionary&lt;String&gt;</code>."
             ]
           }
         ],
@@ -800,8 +800,8 @@
           "Auto Refresh"
         ],
         "intro": [
-          "Track a single article across open tabs with PostgreSQL and WebSockets.",
-          "Suivez un article dans plusieurs onglets avec PostgreSQL et les WebSockets."
+          "When a watched table changes, RWF runs the GET action again from the beginning. Keep the queries and HTML in the action. Its typed predicate decides whether the page needs an update.",
+          "Quand une table surveillée change, RWF reprend l’action GET depuis le début. Gardez les requêtes et le HTML dans l’action. Son prédicat typé décide si la page doit être actualisée."
         ],
         "section": [
           "Write a typed refresh predicate in the route",
@@ -810,11 +810,11 @@
         "file": "examples/journal/routes/article/[slug]/get.rt",
         "lines": [
           196,
-          261
+          254
         ],
         "detail": [
-          "Declare watched tables with <code>watch!</code> directly inside the route. The predicate receives one <code>&amp;[Change&lt;Row&gt;]</code> per table. For comments, <code>c.article_id.same(id)</code> checks whether the comment belongs to this article. Passing a user ID fails at compile time. Returning false skips rendering.",
-          "Déclarez les tables surveillées avec <code>watch!</code> directement dans la route. Le prédicat reçoit un <code>&amp;[Change&lt;Row&gt;]</code> par table. Pour les commentaires, <code>c.article_id.same(id)</code> vérifie que le commentaire appartient à cet article. Passer un identifiant utilisateur provoque une erreur de compilation. Si le prédicat renvoie faux, RWF évite le rendu."
+          "Call <code>auto_refresh(watch!(...))?;</code> as soon as the action has the IDs it needs. Each watched table supplies one <code>&amp;[Change&lt;Row&gt;]</code> to <code>should_refresh</code>. If it returns false, the <code>?</code> stops the action here. On the first visit, a full refresh or a matching change, execution continues normally. The same code runs locally with PGlite.",
+          "Appelez <code>auto_refresh(watch!(...))?;</code> dès que l’action dispose des identifiants nécessaires. Chaque table surveillée fournit un <code>&amp;[Change&lt;Row&gt;]</code> à <code>should_refresh</code>. Si le prédicat renvoie faux, le <code>?</code> arrête l’action ici. À la première visite, lors d’un rafraîchissement complet ou si le changement concerne la page, l’exécution continue normalement. Le même code fonctionne en local avec PGlite."
         ],
         "steps": [
           {
@@ -826,7 +826,7 @@
             "file": "examples/journal/routes/article/[slug]/get.rt",
             "lines": [
               227,
-              240
+              237
             ],
             "detail": [
               "When you open an article, Journal gets the article and author IDs from the full query. When a batch of changes arrives, Journal reads just those IDs first. If someone comments on another article, the predicate skips the full article and comments queries.",
@@ -882,21 +882,25 @@
           "Routes hors ligne"
         ],
         "intro": [
-          "After the first online sync, Journal can open and edit articles offline. The browser runs selected HTML routes in WebAssembly and queries PGlite. RWF sends queued changes in order when you reconnect.",
-          "Après la première synchronisation en ligne, Journal peut ouvrir et modifier des articles hors ligne. Le navigateur exécute les routes HTML choisies en WebAssembly et interroge PGlite. Au retour du réseau, RWF renvoie les modifications dans l’ordre."
+          "Journal supports five offline writes. Sign in while online and wait for the first sync. You can then create and edit your own articles, post comments, and add or remove favorites. Guests can read downloaded articles.",
+          "Journal permet cinq actions hors ligne après connexion et synchronisation. Vous pouvez créer un article, modifier l’un des vôtres, publier un commentaire, ajouter un favori ou le retirer. Les visiteurs anonymes peuvent lire les articles téléchargés."
         ],
         "section": [
-          "Choose what reaches the browser",
-          "Choisir les données téléchargées"
+          "Try the five offline actions",
+          "Tester les cinq actions hors ligne"
+        ],
+        "lead": [
+          "Run <code>./rwf start --app examples/journal</code> from the RWF repository. Choose <strong>Register</strong> or <strong>Sign in</strong> while online. Open RWF, wait for <strong>PGlite ready</strong>, then select <strong>Network → Offline</strong>. The forms and buttons stay the same.",
+          "Depuis le dépôt RWF, lancez <code>./rwf start --app examples/journal</code>. En ligne, choisissez <strong>Créer un compte</strong> ou <strong>Se connecter</strong>. Ouvrez RWF, attendez <strong>PGlite ready</strong>, puis sélectionnez <strong>Network → Offline</strong>. Les formulaires et les boutons restent les mêmes."
         ],
         "file": "examples/journal/offline.rt",
         "lines": [
-          23,
-          38
+          4,
+          21
         ],
         "detail": [
-          "Add <code>offline.rt</code> at the project root. List the operations in <code>routes()</code>. Each <code>sync_table!</code> lists the only columns that may leave PostgreSQL. With <code>eager = all</code>, PostgreSQL sends every row visible to the restricted role. Journal uses this for your follows. The public feed needs a limit, so <code>recent_articles</code> selects 50 keys. Your own articles are also included.",
-          "Ajoutez <code>offline.rt</code> à la racine du projet. Listez les opérations dans <code>routes()</code>. Chaque <code>sync_table!</code> énumère les seules colonnes que PostgreSQL peut transmettre. Avec <code>eager = all</code>, PostgreSQL envoie toutes les lignes visibles par le rôle restreint. Journal utilise cette option pour vos abonnements. Pour borner le fil public, <code>recent_articles</code> sélectionne 50 clés. Vos articles sont aussi inclus."
+          "<strong>Articles.</strong> Choose Write → Save article. On your own article, choose Edit article → Save article.<br><strong>Comments.</strong> Open a downloaded article, fill in Write a comment and choose Post comment.<br><strong>Favorites.</strong> Click the heart once to add a favorite and again to remove it.<br>In RWF, click the queued count to inspect pending writes. Switch to Network → Online to replay them. Signing in, following authors, changing settings and deleting articles or comments require the server.",
+          "<strong>Articles.</strong> Cliquez sur Écrire puis Save article. Sur l’un de vos articles, cliquez sur Edit article puis Save article.<br><strong>Commentaires.</strong> Ouvrez un article téléchargé, remplissez le champ Write a comment et cliquez sur Post comment.<br><strong>Favoris.</strong> Cliquez sur le cœur pour ajouter l’article aux favoris, puis à nouveau pour le retirer.<br>Dans RWF, cliquez sur le compteur queued pour voir les écritures en attente. Revenez sur Network → Online pour les rejouer. La connexion, les abonnements, les réglages et la suppression d’articles ou de commentaires nécessitent le serveur."
         ],
         "tips": [
           [
@@ -904,8 +908,12 @@
             "Attendez l’événement <code>rwf:offline-ready</code> avant de couper le réseau. La première visite télécharge PGlite et enregistre la copie initiale dans IndexedDB."
           ],
           [
-            "In <code>rwf dev</code>, open RWF at the bottom left. The inspector defaults to dark. Use the sun or moon to switch themes. Timeline opens the latest action or the page load. In Events, filter by Routes, Sync, Outbox or Issues. Expand a replay and select Follow action for the original edit or Follow sync for the reconciliation cycle. Use Export JSONL or <code>window.rwfDevtools.snapshot()</code> for the last 250 events.",
-            "Avec <code>rwf dev</code>, ouvrez RWF en bas à gauche. Le mode sombre est activé par défaut. Cliquez sur le soleil ou la lune pour changer de thème. Timeline affiche la dernière action ou le chargement de la page. Dans Events, filtrez par Routes, Sync, Outbox ou Issues. Dépliez un renvoi au serveur. Follow action retrouve la modification initiale et Follow sync affiche le cycle de réconciliation. Retrouvez les 250 derniers événements avec Export JSONL ou <code>window.rwfDevtools.snapshot()</code>."
+            "If you follow a link to a page that is unavailable offline, Journal keeps the current page open. Back and Forward can still open downloaded pages. If you open an unavailable URL directly, choose Go back, Home or Try again. Journal retries automatically when you reconnect.",
+            "Si vous cliquez sur un lien indisponible hors ligne, Journal garde la page actuelle à l’écran. Les boutons Précédent et Suivant permettent toujours de consulter les pages téléchargées. Si vous ouvrez directement une adresse indisponible, choisissez Go back (retour), Home (accueil) ou Try again (réessayer). Journal réessaie automatiquement à la reconnexion."
+          ],
+          [
+            "With <code>rwf start</code> or <code>rwf dev</code>, click RWF at the bottom left. Drag the button or focus it and use the arrow keys. The browser remembers its position for this site. Press Home on the button to reset it. The inspector defaults to dark. Use the sun or moon to switch themes. Timeline opens the latest action or the page load. In Events, filter by Routes, Sync, Outbox or Issues. Expand a replay and select Follow action for the original edit or Follow sync for the reconciliation cycle. Use Export JSONL or <code>window.rwfDevtools.snapshot()</code> for the last 250 events.",
+            "Avec <code>rwf start</code> ou <code>rwf dev</code>, cliquez sur RWF en bas à gauche. Faites glisser le bouton ou sélectionnez-le avec Tab et déplacez-le avec les flèches. Le navigateur mémorise sa position pour ce site. La touche Début le remet en bas à gauche. Le mode sombre est activé par défaut. Cliquez sur le soleil ou la lune pour changer de thème. Timeline affiche la dernière action ou le chargement de la page. Dans Events, filtrez par Routes, Sync, Outbox ou Issues. Dépliez un renvoi au serveur. Follow action retrouve la modification initiale et Follow sync affiche le cycle de réconciliation. Retrouvez les 250 derniers événements avec Export JSONL ou <code>window.rwfDevtools.snapshot()</code>."
           ],
           [
             "In Database, Check GET probes an article locally without subscribing. An absent article may be outside the download window. Open it online, then expand articles to find the matching rules and their lines in offline.rt. Run SELECT reads only projected data.",
@@ -917,6 +925,26 @@
           ]
         ],
         "steps": [
+          {
+            "id": "data",
+            "lead": [
+              "In <code>offline.rt</code>, <code>routes()</code> lists the operations to compile for the browser. RWF runs the same Rattle handlers and SQL against PGlite when the server is unreachable. The next step is to choose the data those handlers need.",
+              "Dans <code>offline.rt</code>, <code>routes()</code> énumère les opérations à compiler pour le navigateur. Quand le serveur est inaccessible, RWF exécute les mêmes routes Rattle et leurs requêtes SQL avec PGlite. Il reste à choisir les données dont ces routes ont besoin."
+            ],
+            "title": [
+              "Choose what reaches the browser",
+              "Choisir les données téléchargées"
+            ],
+            "file": "examples/journal/offline.rt",
+            "lines": [
+              23,
+              38
+            ],
+            "detail": [
+              "Each <code>sync_table!</code> lists the only columns that may leave PostgreSQL. With <code>eager = all</code>, PostgreSQL sends every row visible to the restricted role. Journal uses this for your follows. The public feed needs a limit, so <code>recent_articles</code> selects 50 keys. Your own articles are also included.",
+              "Chaque <code>sync_table!</code> énumère les seules colonnes que PostgreSQL peut transmettre. Avec <code>eager = all</code>, PostgreSQL envoie toutes les lignes visibles par le rôle restreint. Journal utilise cette option pour vos abonnements. Pour borner le fil public, <code>recent_articles</code> sélectionne 50 clés. Vos articles sont aussi inclus."
+            ]
+          },
           {
             "id": "permissions",
             "title": [

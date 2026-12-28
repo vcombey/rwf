@@ -235,27 +235,20 @@ pub async fn action<F: Format<ArticleDetails>>(ctx: Context, slug: ArticleSlug) 
         let a = load_article(ctx.user.clone(), slug.clone()).await?;
         (a.id.clone(), a.author_id.clone(), Some(a))
     };
-    let viewer = ctx.user.clone();
-    let render = render_article(ctx, slug.clone(), loaded);
-    if viewer.is_some() {
-        auto_refresh(
-            watch!(
-                (db::Articles, db::ArticleComments, db::ArticleFavorites, db::Users, db::Follows),
-                |articles, comments, favorites, users, follows| {
-                    should_refresh(&slug, &article_id, &author_id, &viewer, articles, comments, favorites, users, follows)
-                }
-            ),
-            render,
-        ).await
+    if ctx.user.is_some() {
+        auto_refresh(watch!(
+            (db::Articles, db::ArticleComments, db::ArticleFavorites, db::Users, db::Follows),
+            |articles, comments, favorites, users, follows| {
+                should_refresh(&slug, &article_id, &author_id, &ctx.user, articles, comments, favorites, users, follows)
+            }
+        ))?;
     } else {
-        auto_refresh(
-            watch!(
-                (db::Articles, db::ArticleComments, db::ArticleFavorites, db::Users),
-                |articles, comments, favorites, users| {
-                    should_refresh(&slug, &article_id, &author_id, &None, articles, comments, favorites, users, &[])
-                }
-            ),
-            render,
-        ).await
+        auto_refresh(watch!(
+            (db::Articles, db::ArticleComments, db::ArticleFavorites, db::Users),
+            |articles, comments, favorites, users| {
+                should_refresh(&slug, &article_id, &author_id, &None, articles, comments, favorites, users, &[])
+            }
+        ))?;
     }
+    render_article(ctx, slug, loaded).await
 }

@@ -122,11 +122,32 @@ try {
   await context.setOffline(true);
   const reopened = await context.newPage();
   assert.ok((await reopened.goto('/')).fromServiceWorker());
-  await reopened.locator('a[href="'+firstArticle+'"]').first().waitFor({timeout:15000});
-  await reopened.close();
+  const articleLink = reopened.locator('a[href="'+firstArticle+'"]').first();
+  await articleLink.waitFor({timeout:15000});
+  report('PASS guest snapshot survives closing the last tab immediately after initial sync');
+  await articleLink.click();
+  await reopened.waitForURL('**'+firstArticle);
+  await reopened.locator('a[href="/login"]').first().click();
+  const unavailable = reopened.getByText('Not available offline.',{exact:true});
+  await unavailable.waitFor();
+  assert.equal(new URL(reopened.url()).pathname,firstArticle);
+  await reopened.goBack();
+  await articleLink.waitFor();
+  await reopened.goto('/login');
+  await unavailable.waitFor();
+  // A network change can race the navigation and cancel the Home request.
+  await reopened.evaluate(()=>addEventListener('beforeunload',()=>{
+    window.dispatchEvent(new Event('online'));
+  },{once:true}));
+  await reopened.getByRole('link',{name:'Home'}).click();
+  await articleLink.waitFor();
+  await reopened.goto('/login');
+  await unavailable.waitFor();
   offline = false;
   await context.setOffline(false);
-  report('PASS guest snapshot survives closing the last tab immediately after initial sync');
+  await reopened.locator('form[action="/login"]').waitFor();
+  await reopened.close();
+  report('PASS offline history, home and automatic retry on reconnect');
 
   const pageHtml = await (await api.get('/register')).text();
   const csrf = pageHtml.match(/name="rwf-csrf" content="([^"]+)"/)[1];
@@ -199,18 +220,26 @@ try {
   await page.waitForURL('**/article/draft-*');
   const article = new URL(page.url()).pathname;
   await other.getByText(title,{exact:true}).first().waitFor();
+  // Follow the same article without a network connection. Its GET must
+  // re-enter the typed watch and render without any navigation in this tab.
+  await other.locator('a[href="'+article+'"]').first().click();
+  await other.waitForURL('**'+article);
+  await other.locator('#comment-form').waitFor();
   await page.locator('a[href^="/editor/"]').first().click();
   await page.waitForURL("**/editor/**");
   await page.locator('form[action^="/editor/"] [name="body"]').fill('Second offline version');
   await page.locator('form[action^="/editor/"],form[action="/articles"]').evaluate(f => f.requestSubmit());
   await page.waitForURL('**'+article);
   await page.getByText('Second offline version').first().waitFor();
+  await other.getByText('Second offline version').first().waitFor();
   await page.locator('form[action$="/favorite"]').evaluate(f => f.requestSubmit());
   await page.locator('[aria-label="Remove favorite"]').click();
   await page.locator('form[action$="/favorite"]').waitFor();
   await page.locator('#comment-form [name="body"]').fill('Offline comment');
   await page.locator('#comment-form').evaluate(f => f.requestSubmit());
   await page.getByText('Offline comment',{exact:true}).first().waitFor();
+  await other.getByText('Offline comment',{exact:true}).first().waitFor();
+  assert.equal(new URL(other.url()).pathname,article);
   report('PASS offline favorite toggles and comments');
   await other.close();
   await page.reload();

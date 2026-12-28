@@ -714,6 +714,12 @@ components:
       type: object
       properties: {}
       additionalProperties: false
+    ErrorBody:
+      type: object
+      required: [statusCode, message]
+      properties:
+        statusCode: {type: integer}
+        message: {type: string}
   responses:
     ValidationPreview:
       description: Feedback for the fields selected by RWF-Validate.
@@ -761,12 +767,7 @@ components:
         text/html:
           schema: {type: string}
         application/json:
-          schema:
-            type: object
-            required: [statusCode, message]
-            properties:
-              statusCode: {type: integer}
-              message: {type: string}
+          schema: {$ref: '#/components/schemas/ErrorBody'}
         text/plain:
           schema: {type: string}
     '422':

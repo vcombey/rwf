@@ -1,7 +1,10 @@
 # RWF DevTools
 
-Run `rwf dev` and open an HTML page on localhost. Click **RWF** at the bottom
-left or focus the button with Tab and press Enter. Escape closes the panel
+Run `rwf start` or `rwf dev` and open an HTML page on localhost. Click **RWF**
+at the bottom left or focus the button with Tab and press Enter. If it covers
+a control, drag it with a mouse or finger, or use the arrow keys while the
+button has focus. Home returns it to the bottom left. The browser remembers
+the position for this origin when storage is available. Escape closes the panel
 when focus is inside it. The panel runs in the page, including the offline
 shell. It needs no extension. The panel defaults to dark even on a light
 desktop. Use the sun or moon in the header to switch themes. The browser
@@ -216,5 +219,7 @@ await rwf.expectNoConflicts();
 ```
 
 Call `rwf.mark()` before another action to ignore earlier responses.
+Run `node devtools/badge.test.mjs http://127.0.0.1:8000` against your local
+preview to check pointer, touch and keyboard movement of the RWF button.
 The [Journal integration test](../devtools/journal.test.mjs) also exercises
 pause, manual sync, rejection of unsafe queries and recovery from an outage.

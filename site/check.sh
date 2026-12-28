@@ -24,7 +24,11 @@ for page in index.html fr/index.html; do
     grep -q 'id="local-first"' "$page"
     grep -Fq "$base/${page%index.html}chapitres/offline/" "$page"
     grep -q 'article.favoritesCount' "$page"
-    [[ $(grep -o '<pre ' "$page" | wc -l) -eq 18 ]]
+    grep -Fq "$base/${page%index.html}code/#offline.rt:4" "$page"
+    for action in CreateArticle UpdateArticle Comment Favorite Unfavorite; do
+        grep -Fq "OfflineRoute::$action," "$page"
+    done
+    [[ $(grep -o '<pre ' "$page" | wc -l) -eq 21 ]]
     [[ $(grep -o '<li data-search-text=' "$page" | wc -l) -eq $(jq length assets/en.json) ]]
     grep -Eo 'data-link="[^"]+"' "$page" | cut -d '"' -f2 | sort -u |
     while read -r key; do

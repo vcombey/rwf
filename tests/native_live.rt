@@ -127,6 +127,16 @@ pub async fn test() {
             &[Some(s.to_string())],
         ).await;
         assert_eq!(will_refresh(&req.url, &tables, &changes).await, s == &slug);
+        // A matching batch must yield the entire GET for the same viewer.
+        // A different article must stop at the guard, even with a stale stamp.
+        let refreshed = replay(&headers, key, "-", Some(&changes)).await.unwrap();
+        if s == &slug {
+            let fresh = dispatch("GET", &req.url, &headers, "", &Map::new(), "").await;
+            assert_eq!(fresh.status, 200);
+            assert_eq!(refreshed.unwrap().1, mark(&fresh.body, key, false));
+        } else {
+            assert!(refreshed.is_none());
+        }
         assert!(send(&headers, &mut subs, "1", Some(&changes), &mut out).await);
         assert_eq!(out.is_empty(), s == &other);
     }

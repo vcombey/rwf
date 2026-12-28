@@ -282,81 +282,58 @@ fn offline_demo(site: &Site) -> Html {
           <div class="point-copy">
             <p class="point-name">Local-first · {site.tr("Experimental", "Expérimental")}</p>
             <h2 id="offline-title">
-              {site.tr("Same routes, even offline.", "Les mêmes routes, même hors ligne.")}
+              {site.tr("Write your routes once. Go offline.", "Écrivez vos routes une seule fois.")}
             </h2>
             <p>
-              {site.tr("After the first sync, go offline and save a favorite in Journal. The browser runs your HTML routes in WebAssembly against PGlite. On reconnect, RWF replays changes in order.", "Après la première synchronisation, coupez le réseau et ajoutez un favori dans Journal. Le navigateur exécute vos routes HTML en WebAssembly avec PGlite. À la reconnexion, RWF renvoie les modifications dans l’ordre.")}
+              {site.tr("Keep your forms, SQL and HTML. In ", "Gardez vos formulaires, votre SQL et votre HTML. Dans ")}
+              <code>offline.rt</code>
+              {site.tr(", list the routes to compile to WebAssembly. Use ", ", listez les routes à compiler en WebAssembly. Avec ")}
+              <code>sync_slice!</code>
+              {site.tr(" to select the rows the browser keeps in PGlite.", ", choisissez les lignes que le navigateur conserve dans PGlite.")}
             </p>
             <p>
-              {site.tr("Choose rows and columns in ", "Dans ")}
-              <a href={site.source("offline.rt:23")}><code>offline.rt</code></a>
-              {site.tr(". Journal downloads the 50 latest articles and your own, subject to PostgreSQL row security.", ", choisissez les lignes et les colonnes à télécharger. Journal récupère les 50 derniers articles et les vôtres, dans les limites fixées par les règles RLS de PostgreSQL.")}
+              {site.tr("Try saving an article in Journal. Online, the server handles the request. Offline, the same route runs in your browser and the article appears immediately. RWF queues your edits and replays them in order for the server to validate when you reconnect.", "Enregistrez un article dans Journal. En ligne, le serveur traite la requête. Hors ligne, la même route s’exécute dans le navigateur et l’article apparaît aussitôt. À la reconnexion, RWF rejoue vos modifications dans l’ordre et le serveur les vérifie.")}
             </p>
             <a class="point-link" href={site.chapter("offline")}>
-              {site.tr("Configure offline routes", "Configurer les routes hors ligne")}
+              {site.tr("Try the five offline actions", "Tester les cinq actions hors ligne")}
             </a>
           </div>
-          <div class="example offline-demo" data-step="0">
-            <div class="offline-bar">
-              <span>{site.tr("Journal simulation", "Simulation de Journal")}</span>
-              <span class="offline-network">{site.tr("Offline", "Hors ligne")}</span>
+          <div class="example offline-demo">
+            <div class="file-name">
+              <a hx-boost="false" href={site.source("offline.rt:4")}>{"offline.rt ↗"}</a>
+              <span>{site.tr("Journal excerpts", "Extraits de Journal")}</span>
             </div>
-            <div class="offline-cover">
-              <svg viewBox="0 0 600 200" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-                <defs>
-                  <linearGradient id="dusk" x2="0" y2="1">
-                    <stop stop-color="#35223e"></stop>
-                    <stop offset=".44" stop-color="#bf5d51"></stop>
-                    <stop offset=".77" stop-color="#ffac68"></stop>
-                  </linearGradient>
-                  <radialGradient id="haze">
-                    <stop stop-color="#ffad58"></stop>
-                    <stop offset="1" stop-color="#ff984b" stop-opacity="0"></stop>
-                  </radialGradient>
-                  <pattern id="rail" width="38" height="48" patternUnits="userSpaceOnUse">
-                    <path d="M1 0v48" stroke="#120e18" stroke-width="4"></path>
-                  </pattern>
-                </defs>
-                <path fill="url(#dusk)" d="M0 0H600V200H0z"></path>
-                <circle fill="url(#haze)" cx="403" cy="99" r="115"></circle>
-                <circle fill="#ffedb9" cx="403" cy="99" r="37"></circle>
-                <path fill="#984452" d="M0 90Q120 70 284 127T600 91V200H0Z"></path>
-                <path fill="#582c41" d="M0 126Q145 106 292 139C410 147 526 76 600 92V200H0Z"></path>
-                <path
-                  fill="#27182a"
-                  d="M0 79h42V55h13v24h30v47h25v-25l33-14 34 14v40h43v-11h35v18h96v-11h35v7h43v-27h51V87l43-18 46 18v12h31v101H0Z"
-                ></path>
-                <path
-                  fill="#ffb571"
-                  d="M137 110h6v9h-6zm15 0h6v9h-6zm292 14h6v8h-6zm64-30h7v10h-7zm15 0h7v10h-7z"
-                ></path>
-                <path fill="url(#rail)" d="M0 158H600V200H0Z"></path>
-                <path stroke="#120e18" stroke-width="8" d="M0 158H600"></path>
-              </svg>
-              <span lang="en">The evening balcony</span>
-            </div>
-            <div class="offline-action">
-              <p role="status">
-                {site.tr("PGlite opened this article locally.", "PGlite a chargé cet article en local.")}
-              </p>
-              <button type="button" hidden="hidden">
-                <svg
-                  width="17"
-                  height="17"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  aria-hidden="true"
-                >
-                  <path d="M12 21 3 12C-2 5 7 0 12 6c5-6 14-1 9 6Z"></path>
-                </svg>
-                <span>{site.tr("Add favorite", "Ajouter aux favoris")}</span>
-              </button>
-            </div>
+            <fieldset class="offline-options">
+              <legend class="sr-only">{site.tr("Choose an example", "Choisir un exemple")}</legend>
+              <label>
+                <input type="radio" name="offline-example" value="articles" checked="checked" />
+                Articles
+              </label>
+              <label>
+                <input type="radio" name="offline-example" value="comments" />
+                {site.tr("Comments", "Commentaires")}
+              </label>
+              <label>
+                <input type="radio" name="offline-example" value="favorites" />
+                {site.tr("Favorites", "Favoris")}
+              </label>
+            </fieldset>
+            {offline_example(site, "articles", site.tr("Journal syncs all your articles, even older ones. Sign in before going offline, then choose Write to create an article or Edit article to update one.", "Journal synchronise tous vos articles, même les plus anciens. Connectez-vous avant la coupure, puis utilisez Écrire pour créer un article ou Edit article pour le modifier."))}
+            {offline_example(site, "comments", site.tr("The query uses @articles to fetch comments on downloaded articles. Sign in before going offline, then open an article and choose Post comment.", "La requête utilise @articles pour charger les commentaires des articles téléchargés. Connectez-vous avant la coupure, puis ouvrez un article et cliquez sur Post comment."))}
+            {offline_example(site, "favorites", site.tr("Journal syncs favorites for the articles in @articles. Sign in before going offline, then click the heart to add or remove a favorite.", "Journal synchronise les favoris des articles sélectionnés dans @articles. Connectez-vous avant la coupure, puis cliquez sur le cœur pour ajouter ou retirer un favori."))}
           </div>
         </div>
       </section>
+    }
+}
+
+fn offline_example(site: &Site, name: &str, description: &str) -> Html {
+    let code = site.data.get("offline").unwrap().get(name).unwrap().text().unwrap();
+    html! {
+      <div class="offline-example" data-example={name}>
+        <pre tabindex="0" aria-label="offline.rt"><code data-language="rt">{code}</code></pre>
+        <div class="schema-check"><p>{description}</p></div>
+      </div>
     }
 }
 
@@ -1507,8 +1484,6 @@ fn header(site: &Site) -> Html {
             </a>
           <nav aria-label={site.tr("Main navigation", "Navigation principale")}>
             <a href={site.link(url!(/code/))} hx-boost="false" id="code-link">Code</a>
-            <a href="#framework">Framework</a>
-            <a href="#local-first">Local-first</a>
             <a href="#journal">Journal</a>
             <a href={site.link(url!(/guide/))}>Docs</a>
             <a href="https://github.com/vcombey/rwf">GitHub</a>

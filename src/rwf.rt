@@ -336,10 +336,9 @@ pub(crate) fn has_refresh_events() -> bool {
     crate::channel::current(|a| matches!(&a.refresh, Some(RefreshBatch::Events(_))))
 }
 
-pub async fn auto_refresh<W: Watch<P>, P, T>(
-    spec: WatchSpec<W, P>,
-    render: impl std::future::Future<Output = Task<T>>,
-) -> Task<T> {
+// A refresh re-enters the GET action. The predicate can stop it here,
+// before the remaining queries and HTML, with the usual `?` operator.
+pub fn auto_refresh<W: Watch<P>, P>(spec: WatchSpec<W, P>) -> Task<()> {
     let tables = <W as Watch<P>>::tables();
     let decision = crate::channel::current(|a| {
         for &table in &tables {
@@ -357,7 +356,7 @@ pub async fn auto_refresh<W: Watch<P>, P, T>(
             return Err(Failure::Unchanged);
         }
     }
-    render.await
+    Ok(())
 }
 
 pub use crate::channel::transaction;

@@ -3,6 +3,82 @@ import {views} from './devtools-views.mjs';
 import {style} from './devtools-style.mjs';
 import {icon} from './devtools-icons.mjs';
 
+function positionBadge(host, badge, toggle, restoreSize) {
+  const key='rwf.devtools.position';
+  const fraction=(value,range)=>Math.max(0,Math.min(1,value/Math.max(1,range)));
+  function place(x,y) {
+    host.style.setProperty('--x',x*100+'%');
+    host.style.setProperty('--y',y);
+    host.toggleAttribute('data-below',y<.5);
+  }
+  function save() {
+    try { localStorage.setItem(key,JSON.stringify(position)); } catch { /* Document only. */ }
+  }
+  // Fractions of the available travel keep the badge in bounds as its label or viewport changes.
+  let position=[0,1];
+  try {
+    const saved=JSON.parse(localStorage.getItem(key));
+    if (Array.isArray(saved) && saved.length===2 && saved.every(n=>Number.isFinite(n) && n>=0 && n<=1))
+      position=saved;
+  } catch { /* Use the bottom left. */ }
+  place(...position);
+  function move(left,top) {
+    const box=host.getBoundingClientRect();
+    position=[fraction(left-box.left,box.width-badge.offsetWidth),fraction(top-box.top,box.height-badge.offsetHeight)];
+    place(...position);
+  }
+  let drag, suppressClick=false;
+  badge.onpointerdown=e=>{
+    if (!e.isPrimary || e.button!==0) return;
+    const box=badge.getBoundingClientRect();
+    drag={id:e.pointerId,x:e.clientX,y:e.clientY,left:box.left,top:box.top,start:position};
+    suppressClick=false;
+    badge.setPointerCapture(e.pointerId);
+  };
+  badge.onpointermove=e=>{
+    if (e.pointerId!==drag?.id) return;
+    const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+    if (!suppressClick) {
+      if (Math.hypot(dx,dy)<5) return;
+      restoreSize();
+      suppressClick=true;
+    }
+    move(drag.left+dx,drag.top+dy);
+  };
+  badge.onpointerup=e=>{
+    if (e.pointerId!==drag?.id) return;
+    if (suppressClick) save();
+    else if (e.pointerType==='touch') {
+      // A browser may omit the synthesized click immediately after a swipe.
+      suppressClick=true;
+      toggle();
+    }
+    drag=null;
+  };
+  badge.onlostpointercapture=badge.onpointercancel=e=>{
+    if (e.pointerId!==drag?.id) return;
+    position=drag.start;
+    place(...position);
+    drag=null;
+  };
+  badge.onclick=e=>{if (!suppressClick || e.detail===0) toggle()};
+  badge.onkeydown=e=>{
+    const delta={ArrowLeft:[-24,0],ArrowRight:[24,0],ArrowUp:[0,-24],ArrowDown:[0,24]}[e.key];
+    if (drag || e.altKey || e.ctrlKey || e.metaKey || (!delta && e.key!=='Home')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (delta) {
+      const box=badge.getBoundingClientRect();
+      restoreSize();
+      move(box.left+delta[0],box.top+delta[1]);
+    } else {
+      position=[0,1];
+      place(...position);
+    }
+    save();
+  };
+}
+
 export function mount(state, history, api) {
   const host=document.createElement('rwf-devtools');
   const root=host.attachShadow({mode:'open'});
@@ -86,7 +162,8 @@ export function mount(state, history, api) {
         <button id="issues" title="View issues">${icon('issues')}<span></span></button>
       </footer>
     </section>
-    <button id="badge" aria-label="RWF DevTools" aria-controls="panel" aria-expanded="false">
+    <button id="badge" aria-label="RWF DevTools" aria-controls="panel" aria-expanded="false"
+      title="Drag or use arrow keys to move · Home to reset">
       ${icon('orbit')}<b>RWF</b><span id="label"></span>
     </button>`;
   const themeKey='rwf.devtools.theme';
@@ -119,15 +196,18 @@ export function mount(state, history, api) {
     draw();
     el(open?'close':'badge').focus();
   }
-  el('badge').onclick=()=>show(panel.hidden);
+  positionBadge(host,el('badge'),()=>show(panel.hidden),()=>{
+    if (!panel.hidden && panel.classList.contains('wide')) setWide(false);
+  });
   el('close').onclick=()=>show(false);
-  el('expand').onclick=()=>{
-    const wide=panel.classList.toggle('wide');
+  el('expand').onclick=()=>setWide(!panel.classList.contains('wide'));
+  function setWide(wide) {
+    panel.classList.toggle('wide',wide);
     const label=wide?'Restore inspector':'Expand inspector';
     el('expand').title=label;
     el('expand').setAttribute('aria-label',label);
     el('expand').innerHTML=icon(wide?'shrink':'expand');
-  };
+  }
   root.addEventListener('keydown',event=>{
     if (event.key==='Escape' && !panel.hidden) {
       event.stopPropagation();

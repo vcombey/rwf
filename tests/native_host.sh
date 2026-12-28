@@ -63,7 +63,8 @@ get /docs
 contains 'id="swagger-ui" data-openapi='
 get /openapi.json
 check '([.paths[][] | .operationId? // empty] | length == 32) and
-    (.components.schemas | length == 35 and has("ArticleDetails") and
+    (.components.schemas | length == 36 and has("ArticleDetails") and
+       (.ErrorBody.required | sort == ["message", "statusCode"]) and
        ([has("Profile"),has("Comment"),has("AccountSettings"),has("ArticleSummary"),has("ArticleView")] | any | not)) and (tostring|contains("gen/db.openapi.yaml")|not)'
 get /static/rwf-auto-refresh.mjs
 contains WebSocket

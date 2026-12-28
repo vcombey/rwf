@@ -26,17 +26,13 @@ pub async fn action(ctx: Context, username: Username, page: Option<PageNumber>, 
       SELECT id FROM users WHERE username = {username}
     ").await?;
     let fav = favorites.unwrap_or(false);
-    auto_refresh(
-        watch!(
-            (db::Articles, db::ArticleFavorites, db::Users),
-            |articles, stars, users| {
-                should_refresh(&profile.id, fav, articles, stars, users)
-            }
-        ),
-        async {
-            let tab = if fav { Tab::Favorites } else { Tab::Published };
-            let posts = feed(Source::Profile(ctx.user, username, tab), page).await?;
-            Ok(ProfileFeedResponse::Status200(posts))
-        },
-    ).await
+    auto_refresh(watch!(
+        (db::Articles, db::ArticleFavorites, db::Users),
+        |articles, stars, users| {
+            should_refresh(&profile.id, fav, articles, stars, users)
+        }
+    ))?;
+    let tab = if fav { Tab::Favorites } else { Tab::Published };
+    let posts = feed(Source::Profile(ctx.user, username, tab), page).await?;
+    Ok(ProfileFeedResponse::Status200(posts))
 }
