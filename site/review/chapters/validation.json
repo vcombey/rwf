@@ -1,0 +1,154 @@
+{
+  "atelier": {
+    "title": ["Test a form one field at a time", "Tester un formulaire champ par champ"],
+    "intro": [
+      "Try a name that already belongs to someone, then submit a comment made of three spaces. Journal catches these mistakes at different points.",
+      "Essayez un nom déjà pris, puis envoyez un commentaire de trois espaces. Journal repère ces deux erreurs à des moments différents."
+    ],
+    "section": ["Try Camille’s username", "Essayer le nom de Camille"],
+    "lead": [
+      "In a fresh Journal demo, open <code>/register</code> while signed out. Type <code>camille</code> in the username field and pause. Watch the Network panel for this request. The browser also sends the current session cookie and CSRF token, omitted here.",
+      "Dans une démo de Journal fraîchement installée, ouvrez <code>/register</code> sans être connecté. Tapez <code>camille</code> dans le champ du nom d’utilisateur et marquez une pause. Repérez cette requête dans le panneau Réseau. Le navigateur envoie aussi le cookie de session et le jeton CSRF courants, omis ici."
+    ],
+    "detail": [
+      "The form reports “Username already taken” even though the request succeeded with 200. <code>RWF-Validate</code> asked for feedback on <code>username</code> alone. Try an unused name and watch the message change. Neither request creates an account.",
+      "Le formulaire indique « Ce nom est déjà utilisé » alors que la requête a réussi avec un statut 200. L’en-tête <code>RWF-Validate</code> demandait de vérifier le seul champ <code>username</code>. Essayez un nom libre et observez le changement de message. Aucune des deux requêtes ne crée de compte."
+    ],
+    "steps": [
+      {
+        "id": "typed-input",
+        "title": ["Send three spaces", "Envoyer trois espaces"],
+        "lead": [
+          "Sign in with the demo account, open an article and try to post three spaces as a comment. The page asks for a comment. Which function saw the spaces?",
+          "Connectez-vous avec le compte de démonstration, ouvrez un article et essayez de publier trois espaces en guise de commentaire. La page vous réclame un commentaire. Quelle fonction a reçu les espaces ?"
+        ],
+        "detail": [
+          "The POST’s <code>validate</code> function receives the signed-in user, the article slug and a generated <code>CommentInput</code>. Its <code>fields</code> method passes selected values that meet the schema to their rules. The writing action only receives a complete <code>CommentForm</code> after a valid final submission.",
+          "La fonction <code>validate</code> du POST reçoit l’utilisateur connecté, le slug de l’article et un <code>CommentInput</code> généré. Sa méthode <code>fields</code> transmet aux règles métier les valeurs sélectionnées qui respectent le schéma. L’action qui écrit en base ne reçoit un <code>CommentForm</code> complet qu’après un envoi définitif valide."
+        ]
+      },
+      {
+        "id": "business-rule",
+        "title": ["Count the characters after trimming", "Recompter les caractères après nettoyage"],
+        "lead": [
+          "Compare an empty string with three spaces. The schema requires at least one character. Predict which input reaches <code>draft::comment</code>.",
+          "Comparez une chaîne vide et trois espaces. Le schéma exige au moins un caractère. À votre avis, laquelle de ces deux valeurs parvient à <code>draft::comment</code> ?"
+        ],
+        "detail": [
+          "Only the spaces pass <code>minLength</code>. The rule trims them away, then tries to build another <code>CommentFormBody</code>. Its constructor checks the length again. This time the string is empty and the rule returns <code>Blank</code>.",
+          "Seuls les espaces passent le contrôle <code>minLength</code>. La règle les retire, puis essaie de construire un nouveau <code>CommentFormBody</code>. Le constructeur vérifie à nouveau la longueur. Cette fois, la chaîne est vide et la règle renvoie <code>Blank</code>."
+        ]
+      },
+      {
+        "id": "reasons",
+        "title": ["Find the message the reader sees", "Retrouver le message affiché"],
+        "lead": [
+          "Look for <code>EnterComment</code> in the match below. Why does it appear twice?",
+          "Cherchez <code>EnterComment</code> dans les branches du <code>match</code>. Pourquoi apparaît-il deux fois ?"
+        ],
+        "detail": [
+          "The view handles each <code>Reason</code>. <code>TooShort</code> and <code>Blank</code> call for the same correction. <code>TooLong(n)</code> keeps the limit so the reader knows how much to cut. On routes that offer both formats, such as <code>/register</code>, HTML and JSON use the same translated message.",
+          "La vue traite chaque <code>Reason</code>. Les cas <code>TooShort</code> et <code>Blank</code> appellent la même correction. Avec <code>TooLong(n)</code>, la vue garde la limite pour que le lecteur sache de combien raccourcir son texte. Sur les routes qui proposent les deux formats, comme <code>/register</code>, HTML et JSON reprennent la même traduction."
+        ]
+      },
+      {
+        "id": "contract",
+        "title": ["Return to the registration form", "Revenir à l’inscription"],
+        "lead": [
+          "Imagine two people trying the same unused name before either has submitted the form. What will each preview report?",
+          "Imaginez deux personnes qui essaient le même nom libre avant que l’une ou l’autre n’ait validé le formulaire. Quelle réponse chacune verra-t-elle ?"
+        ],
+        "detail": [
+          "Both can see “Username available”. <code>SELECT EXISTS</code> looks for an owner at the instant of the query. If the requests race to register, PostgreSQL’s unique constraint lets only one claim the name. Journal checks who owns it after a conflict and returns feedback to the other person.",
+          "Les deux peuvent lire « Nom disponible ». La requête <code>SELECT EXISTS</code> cherche un propriétaire à l’instant où elle s’exécute. Si les inscriptions arrivent ensemble, la contrainte d’unicité de PostgreSQL n’accorde le nom qu’à une personne. Après le conflit, Journal vérifie à qui il appartient et prévient l’autre personne."
+        ]
+      }
+    ],
+    "tips": [
+      [
+        "A repeated field in <code>RWF-Validate</code> produces 400. List each field only once.",
+        "Un champ répété dans <code>RWF-Validate</code> provoque une réponse 400. Indiquez chaque champ une seule fois."
+      ],
+      [
+        "For a final submission that returns 422, display the errors next to the relevant fields. A preview can report those same errors with 200.",
+        "Si l’envoi définitif renvoie 422, affichez les erreurs près des champs concernés. Une prévalidation peut signaler les mêmes erreurs avec un statut 200."
+      ]
+    ]
+  },
+  "conception": {
+    "title": ["Is that username still available?", "Un nom disponible, mais pour combien de temps ?"],
+    "intro": [
+      "Two readers are filling out the registration form. Both want the name “fox”. Can Journal tell them both the name is available?",
+      "Deux lecteurs remplissent en même temps le formulaire d’inscription. Chacun a choisi le nom « renard ». Journal peut-il annoncer aux deux qu’il est libre ?"
+    ],
+    "section": ["A POST that asks a question", "Un POST qui pose une question"],
+    "lead": [
+      "A separate endpoint for checking a username would need to know the same rules as registration. Journal sends both requests to <code>/register</code>. The extra header tells the server which part of the decision the reader needs now.",
+      "Une route dédiée au contrôle d’un nom devrait connaître les mêmes règles que l’inscription. Journal envoie les deux requêtes à <code>/register</code>. Un en-tête indique au serveur quelle partie de la réponse intéresse le lecteur à cet instant."
+    ],
+    "detail": [
+      "With a current session cookie and CSRF token, this preview runs the checks selected by <code>RWF-Validate</code>. The server stops before the action that creates an account. A missing email is perfectly reasonable here. It would be an error on final submission.",
+      "Accompagnée du cookie de session et du jeton CSRF courants, cette prévalidation exécute les contrôles sélectionnés par <code>RWF-Validate</code>. Le serveur s’arrête avant l’action qui crée le compte. L’absence d’adresse électronique est ici parfaitement normale. Elle constituerait une erreur lors de l’envoi définitif."
+    ],
+    "steps": [
+      {
+        "id": "typed-input",
+        "title": ["Two types for two stages", "Deux types pour deux étapes"],
+        "lead": [
+          "The distinction becomes easier to see on a form with just one field. Writing a comment requires its full text. Deciding whether to accept that text has to work even when the field is missing.",
+          "La distinction se voit mieux sur un formulaire à un seul champ. Pour publier un commentaire, il faut son texte. Pour expliquer pourquoi la publication échoue, il faut pouvoir travailler même quand le champ manque."
+        ],
+        "detail": [
+          "The generated <code>CommentInput</code> lets <code>validate</code> work with the signed-in user and article slug while a field may still be invalid. Only selected values that pass the schema reach the business rule. The action can require <code>CommentForm</code> because it runs only on complete, valid submissions.",
+          "Avec le type généré <code>CommentInput</code>, <code>validate</code> dispose de l’utilisateur connecté et du slug de l’article même si un champ est encore invalide. Seules les valeurs sélectionnées qui passent le contrôle du schéma arrivent à la règle métier. L’action peut exiger un <code>CommentForm</code> puisqu’elle ne traite que les envois complets et valides."
+        ]
+      },
+      {
+        "id": "business-rule",
+        "title": ["A valid string can become invalid", "Une chaîne valide peut cesser de l’être"],
+        "lead": [
+          "A contract can count characters. The editorial decision that a comment must say something belongs to Journal. Three spaces make the difference visible.",
+          "Le contrat sait compter des caractères. C’est Journal qui décide qu’un commentaire doit avoir quelque chose à dire. Trois espaces suffisent à faire apparaître la différence."
+        ],
+        "detail": [
+          "An empty string fails <code>minLength</code> immediately. Three spaces pass, but <code>trim</code> leaves an empty string. Constructing a fresh <code>CommentFormBody</code> checks the constraint on the value that would actually be saved. If construction fails, the rule names the problem <code>Blank</code>.",
+          "Une chaîne vide échoue immédiatement au contrôle <code>minLength</code>. Trois espaces passent, puis <code>trim</code> laisse une chaîne vide. Reconstruire un <code>CommentFormBody</code> permet de vérifier la contrainte sur la valeur qui serait réellement enregistrée. En cas d’échec, la règle renvoie <code>Blank</code>."
+        ]
+      },
+      {
+        "id": "reasons",
+        "title": ["Who chooses the words?", "Qui choisit les mots ?"],
+        "lead": [
+          "From the model’s point of view, a failed length check and a blank comment have different causes. From the reader’s point of view, both deserve the same advice.",
+          "Pour le modèle, un échec du contrôle de longueur et un commentaire composé d’espaces ont des causes distinctes. Pour le lecteur, le même conseil convient dans les deux cas."
+        ],
+        "detail": [
+          "The view translates each <code>Reason</code> into a message, grouping <code>TooShort</code> with <code>Blank</code> and passing the limit from <code>TooLong</code> to the catalog. Where the contract offers both HTML and JSON, as on <code>/register</code>, the two formats share that translation. Changing the wording leaves the rule untouched.",
+          "La vue associe chaque <code>Reason</code> à un message. Elle réunit <code>TooShort</code> et <code>Blank</code> et transmet au catalogue la limite portée par <code>TooLong</code>. Quand le contrat prévoit HTML et JSON, comme sur <code>/register</code>, les deux formats partagent la traduction. On peut reformuler le conseil sans toucher à la règle."
+        ]
+      },
+      {
+        "id": "contract",
+        "title": ["The last word on a username", "Qui a le dernier mot sur un nom ?"],
+        "lead": [
+          "Trimming a comment twice gives the same answer. Asking twice who owns a name may give different answers. A second registration can finish between the availability check and the write.",
+          "Retirer deux fois les espaces d’un commentaire donne le même résultat. Demander deux fois à qui appartient un nom peut donner deux réponses différentes. Une autre inscription peut aboutir entre la vérification et l’écriture."
+        ],
+        "detail": [
+          "Journal’s <code>SELECT EXISTS</code> excludes the current account during an edit so you can keep your own name. At insertion time the unique constraint settles competing claims. After a conflict, Journal checks the name and email again. If neither explains the failure, it preserves the database error.",
+          "Lors d’une modification, le <code>SELECT EXISTS</code> de Journal exclut le compte courant pour que vous puissiez garder votre nom. À l’insertion, la contrainte d’unicité départage les demandes concurrentes. Après un conflit, Journal vérifie de nouveau le nom et l’adresse. Si aucun des deux n’explique l’échec, l’erreur de base de données est conservée."
+        ]
+      }
+    ],
+    "tips": [
+      [
+        "A repeated field name makes the preview request itself invalid and returns 400. Send each name once in <code>RWF-Validate</code>.",
+        "Un nom de champ répété rend la demande de prévalidation elle-même invalide et entraîne une réponse 400. Indiquez chaque nom une seule fois dans <code>RWF-Validate</code>."
+      ],
+      [
+        "When a final submission returns 422, show the issues from that response even if an earlier preview was successful.",
+        "Quand l’envoi définitif renvoie 422, affichez les erreurs de cette réponse même si une prévalidation avait réussi."
+      ]
+    ]
+  }
+}

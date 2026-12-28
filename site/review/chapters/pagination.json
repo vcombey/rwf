@@ -1,0 +1,54 @@
+{
+  "atelier": {
+    "title": ["Find the eleventh article", "Retrouver le onzième article"],
+    "intro": [
+      "Journal displays ten articles at a time. Follow the one it reads and leaves off the first page.",
+      "Le fil de Journal affiche dix articles par page. Suivez celui que la requête lit sans l’afficher sur la première page."
+    ],
+    "section": ["Turn the page, then reload it", "Passer à la page suivante et la recharger"],
+    "lead": [
+      "Start with the twenty articles in Journal’s fixtures. At the bottom of the global feed, just after “A river in two colours”, click Next. “A calendar for beans” should come first. Reload the page. The beans are still there. Look for two URLs in the last branch of <code>link</code>.",
+      "Partez des vingt articles de démonstration de Journal. En bas du fil général, juste après « A river in two colours », cliquez sur « Next ». Le premier titre devrait être « A calendar for beans ». Rechargez la page. Les haricots sont toujours là. Repérez les deux URL dans la dernière branche de <code>link</code>."
+    ],
+    "detail": [
+      "The first query had already read the beans. Row eleven set <code>more</code> to true before <code>truncate(10)</code> removed it. A click asks HTMX for <code>/feed?page=1</code> and puts <code>/?page=1</code> in the address bar. Both paths skip ten rows, so the same article leads the fragment and the reloaded document. Each pair of URLs carries the same selection, including any tag or following filter.",
+      "La première requête avait déjà lu cet article. Sa présence en onzième position a fait passer <code>more</code> à vrai avant que <code>truncate(10)</code> le retire de la liste. Au clic, HTMX demande <code>/feed?page=1</code> et inscrit <code>/?page=1</code> dans la barre d’adresse. Les deux chemins sautent dix lignes. Le même article ouvre donc le fragment et la page rechargée. Chaque paire d’URL conserve la sélection, y compris les filtres par mot-clé ou par abonnement."
+    ],
+    "tips": [
+      [
+        "With exactly ten rows left, the second page is full and still has no Next link. That is the case a test for ten rows alone would miss.",
+        "Avec dix lignes restantes, la seconde page est pleine et pourtant le lien « Next » a disparu. Voilà le cas qui échapperait à un test limité aux dix premières lignes."
+      ],
+      [
+        "For a page size of 20, multiply the page index by 20 for <code>OFFSET</code>, ask for <code>LIMIT 21</code>, test <code>rows.len() &gt; 20</code> and truncate to 20. Update the bounds and proofs for <code>page_offset</code> too.",
+        "Pour passer à 20 articles, multipliez l’indice de page par 20 pour <code>OFFSET</code>, demandez <code>LIMIT 21</code>, testez <code>rows.len() &gt; 20</code> et gardez 20 lignes. Adaptez aussi les bornes et les preuves de <code>page_offset</code>."
+      ]
+    ]
+  },
+  "conception": {
+    "title": ["Pagination without a total count", "Paginer sans compter tous les articles"],
+    "intro": [
+      "A Next link makes a modest promise. At least one more article matched the filter when we ran the query.",
+      "Le lien « Next » fait une promesse modeste. Au moment de la requête, au moins un autre article répondait aux critères."
+    ],
+    "section": ["One extra row and two URLs", "Une ligne de plus et deux URL"],
+    "lead": [
+      "Ten results tell you the page is full. But will there be anything on the next page? Journal asks PostgreSQL for one more row and pays for that small extra read instead of counting every match. Notice the second sort key. If two articles share a timestamp, the ID still gives them a definite order.",
+      "Dix résultats indiquent que la page est pleine. Il reste à savoir si la suivante est vide. En demandant une ligne supplémentaire à PostgreSQL, Journal s’épargne le comptage de tous les résultats. Remarquez la seconde clé de tri. Si deux articles portent exactement la même date, leur identifiant les départage."
+    ],
+    "detail": [
+      "The eleventh row answers the question, then <code>truncate</code> discards it. A second decision concerns the link itself. HTMX needs a fragment to replace the feed, while anyone bookmarking the address expects a whole page. Building both URLs from the same selection keeps a tag, a subscription filter or a profile tab intact across a reload.",
+      "La onzième ligne donne la réponse, puis <code>truncate</code> l’écarte. Reste à construire le lien. HTMX a besoin d’un fragment pour remplacer le fil. Le lecteur qui enregistre l’adresse dans ses favoris s’attend à retrouver une page entière. En fabriquant les deux URL à partir du même choix, Journal conserve le mot-clé, le filtre d’abonnements ou l’onglet du profil lors du rechargement."
+    ],
+    "tips": [
+      [
+        "An offset describes a position in the current order. If a new article arrives at the top between clicks, an earlier article can turn up again on the next page. A second sort key resolves ties, but it cannot freeze the feed.",
+        "Un décalage décrit une position dans le classement courant. Si un nouvel article arrive en tête entre deux clics, le dernier article lu peut réapparaître sur la page suivante. La seconde clé départage les ex æquo sans figer le fil."
+      ],
+      [
+        "Keep the offset stride, the limit, the comparison and the truncation in sync. For ten articles, skip ten per page, read up to eleven, test for more than ten and keep ten.",
+        "Modifiez ensemble le calcul de <code>OFFSET</code>, la valeur de <code>LIMIT</code>, la comparaison et la troncature. Pour dix articles, avancez de dix lignes, lisez-en jusqu’à onze, testez si vous dépassez dix et gardez-en dix."
+      ]
+    ]
+  }
+}

@@ -1,0 +1,1494 @@
+#![dialect(Rattle)]
+use crate::rwf::*;
+use crate::website::Site;
+use crate::guide;
+
+pub fn page(site: &Site) -> Html {
+    crate::website::document(html! {
+      <html lang={site.locale} hx-boost="true">
+        {head(site)}
+        <body hx-history="false">
+          <a class="skip-link" href="#main">{site.tr("Skip to content", "Aller au contenu")}</a>
+          {header(site)}
+          <main id="main">
+            {hero(site)}
+            {dialog(site)}
+            <div id="framework">
+              {openapi(site)}
+              {proofs(site)}
+              {typedsql(site)}
+              {htmx(site)}
+              {live_demo(site)}
+              {translations(site)}
+            </div>
+            {journal(site)}
+          </main>
+          {footer(site)}
+        </body>
+      </html>
+    })
+}
+
+fn footer(site: &Site) -> Html {
+    html! {
+      <footer class="site-footer">
+        <div class="wrap footer-inner">
+          <a
+            class="brand"
+            href={site.link(url!(/))}
+            aria-label={site.tr("RWF home", "Accueil RWF")}
+          >
+              <span class="brand-orbit" aria-hidden="true"></span>
+              RWF
+            </a>
+          <p>{site.tr("Built with Rattle and RWF.", "Créé avec Rattle et RWF.")}</p>
+          <a href={site.link(url!(/guide/))}>Documentation</a>
+        </div>
+      </footer>
+    }
+}
+
+fn journal(site: &Site) -> Html {
+    html! {
+      <section class="journal" id="journal" aria-labelledby="journal-title">
+        <div class="wrap journal-inner">
+          <div>
+            <h2 id="journal-title">{site.tr("Explore the Journal.", "Explorez Journal.")}</h2>
+            <p>
+              {site.tr("Journal is RWF’s implementation of the ", "Journal est l’implémentation RWF de l’")}
+              <a href="https://github.com/realworld-apps/realworld">
+                {site.tr("RealWorld example app", "application RealWorld")}
+              </a>
+              {site.tr(". Create an account, publish an article, and trace live comments from the OpenAPI route through PostgreSQL to the HTML view.", ". Créez un compte, publiez un article et suivez les commentaires en direct de la route OpenAPI à la vue HTML en passant par PostgreSQL.")}
+            </p>
+            <div class="actions">
+              <a
+                class="button button-primary"
+                id="journal-demo-link"
+                data-journal-demo=""
+                data-journal-demo-eu="https://rwf-journal-eu.onrender.com/"
+                data-journal-demo-us="https://rwf-journal-us.onrender.com/"
+                href="https://rwf-journal-eu.onrender.com/"
+                target="_blank"
+                rel="noopener"
+              >
+                {site.tr("Try the live demo ↗", "Essayer la démo en direct ↗")}
+              </a>
+              <a class="button button-secondary" href={site.chapter("journal")}>
+                {site.tr("Start the tutorial", "Suivre le tutoriel")}
+              </a>
+            </div>
+            <p class="journal-demo-note">
+              {site.tr("Sign in with ", "Connectez-vous avec ")}
+              <code>{"camille@example.test"}</code>
+              {" / "}
+              <code>journal-demo</code>
+              {site.tr(" or register a new account. Free instance may take ~30 s to wake up; resets every 6 h.", " ou créez un compte. L’instance gratuite peut mettre ~30 s à se réveiller ; remise à zéro toutes les 6 h.")}
+            </p>
+          </div>
+          {journal_comparison(site)}
+        </div>
+      </section>
+    }
+}
+
+fn journal_comparison(site: &Site) -> Html {
+    html! {
+      <div class="journal-comparison">
+        <table>
+          <caption>{site.tr("Selected RealWorld apps", "Sélection d’applications RealWorld")}</caption>
+          <thead>
+            <tr>
+              <th scope="col">{site.tr("Implementation", "Implémentation")}</th>
+              <th scope="col">{site.tr("Client + server lines", "Lignes client + serveur")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">
+                <a
+                  href="https://github.com/vcombey/rwf/tree/7a8768aed4d70ead482730d6e0fc9453f971b2d9/examples/journal"
+                >
+                  {"Journal · 7a8768a"}
+                </a>
+              </th>
+              <td>{"2,194"}</td>
+            </tr>
+            <tr>
+              <th scope="row">{"Next.js + tRPC"}</th>
+              <td>{"2,824"}</td>
+            </tr>
+            <tr>
+              <th scope="row">{"Vue + FastAPI"}</th>
+              <td>{"4,021"}</td>
+            </tr>
+            <tr>
+              <th scope="row">{"React + Django Ninja"}</th>
+              <td>{"4,139"}</td>
+            </tr>
+            <tr>
+              <th scope="row">{"React + Express"}</th>
+              <td>{"4,191"}</td>
+            </tr>
+            <tr>
+              <th scope="row">{"Angular + Spring Boot"}</th>
+              <td>{"4,449"}</td>
+            </tr>
+            <tr>
+              <th scope="row">{"React + ASP.NET Core"}</th>
+              <td>{"6,300"}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    }
+}
+
+fn translations(site: &Site) -> Html {
+    html! {
+      <section
+        class="selling-point point-translations"
+        id="translations"
+        aria-labelledby="translations-title"
+      >
+        <div class="wrap point-layout">
+          <div class="point-copy">
+            <p class="point-name">{site.tr("Typed translations", "Traductions typées")}</p>
+            <h2 id="translations-title">
+              {site.tr("Catch missing translations at build time.", "Détectez les traductions manquantes à la compilation.")}
+            </h2>
+            <p>
+              {site.tr("Import a MessageFormat 2 catalog and each message becomes a typed Rattle function. If a translation drops a key or changes an argument’s type, the build fails.", "Importez un catalogue MessageFormat 2 et chaque message devient une fonction Rattle typée. Si une traduction omet une clé ou change le type d’un argument, la compilation échoue.")}
+            </p>
+            <a class="point-link" href={site.chapter("traductions")}>
+              {site.tr("Read the translation guide", "Lire le guide des traductions")}
+            </a>
+          </div>
+          <div class="example translation-demo">
+            <p class="file-name">messages.mf2.json</p>
+            {messages()}
+            <p class="file-name">
+              {site.tr("translation_demo.rt · example", "translation_demo.rt · exemple")}
+            </p>
+            {translation_call()}
+            {translation_options(site)}
+            <div aria-live="polite" aria-atomic="true">
+              <div class="translation-result" data-language="en">
+                <code>{"lang=\"en\""}</code>
+                <strong lang="en">
+                  <span data-count="0">No comments on Observatory notes</span>
+                  <span data-count="1">One comment on Observatory notes</span>
+                  <span data-count="1234">{"1,234 comments on Observatory notes"}</span>
+                </strong>
+              </div>
+              <div class="translation-result" data-language="fr-CA">
+                <code>{"lang=\"fr\""}</code>
+                <strong lang="fr">
+                  <span data-count="0">Aucun commentaire sur Observatory notes</span>
+                  <span data-count="1">Un commentaire sur Observatory notes</span>
+                  <span data-count="1234">{"1 234 commentaires sur Observatory notes"}</span>
+                </strong>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    }
+}
+
+fn translation_options(site: &Site) -> Html {
+    html! {
+      <div class="translation-options">
+        <fieldset class="translation-locales">
+          <legend>Accept-Language</legend>
+          <label>
+              <input type="radio" name="translation-language" value="en" checked="checked" />
+              en
+            </label>
+          <label>
+              <input type="radio" name="translation-language" value="fr-CA" />
+              fr-CA
+            </label>
+        </fieldset>
+        <fieldset class="translation-locales">
+          <legend>{site.tr("Comment count", "Nombre de commentaires")}</legend>
+          <label>
+              <input type="radio" name="translation-count" value="0" />
+              0
+            </label>
+          <label>
+              <input type="radio" name="translation-count" value="1" />
+              1
+            </label>
+          <label>
+              <input type="radio" name="translation-count" value="1234" checked="checked" />
+              1234
+            </label>
+        </fieldset>
+      </div>
+    }
+}
+
+fn translation_call() -> Html {
+    html! {
+      <pre tabindex="0" aria-label="Call the generated message with a String and an i32">
+        <code>
+          <span class="code-key">{"use"}</span>
+          {" crate::generated::msg_comment_count;\n\nhtml! {\n  "}
+          <span class="code-tag">{"<strong>"}</span>
+          {"\n    {"}
+          <span class="code-fn">{"msg_comment_count"}</span>
+          {"(&locale, \"Observatory notes\", 1234)}\n  "}
+          <span class="code-tag">{"</strong>"}</span>
+          {"\n}\n"}
+          <span class="code-comment">{"// \"1234\" fails type checking. count requires i32."}</span>
+        </code>
+      </pre>
+    }
+}
+
+fn messages() -> Html {
+    html! {
+      <pre tabindex="0" aria-label="English comment count message in MessageFormat 2">
+        <code>
+          <span class="code-fn">{"comment_count"}</span>
+          {"\n"}
+          <span class="code-key">{".input"}</span>
+          {" {$article "}
+          <span class="code-type">{":string"}</span>
+          {"}\n"}
+          <span class="code-key">{".input"}</span>
+          {" {$count "}
+          <span class="code-type">{":integer"}</span>
+          {"}\n"}
+          <span class="code-key">{".match"}</span>
+          {" $count\n"}
+          <span class="code-literal">{"0"}</span>
+          {"    {{No comments on {$article}}}\n"}
+          <span class="code-literal">{"one"}</span>
+          {"  {{One comment on {$article}}}\n"}
+          <span class="code-literal">{"*"}</span>
+          {"    {{{$count} comments on {$article}}}"}
+        </code>
+      </pre>
+    }
+}
+
+fn live_demo(site: &Site) -> Html {
+    html! {
+      <section class="selling-point point-live" id="auto-refresh" aria-labelledby="refresh-title">
+        <div class="wrap point-layout">
+          <div class="point-copy">
+            <p class="point-name">Auto Refresh</p>
+            <h2 id="refresh-title">
+              {site.tr("Make your site collaborative in real time.", "Rendez votre site collaboratif en temps réel.")}
+            </h2>
+            <p>
+              {site.tr("PostgreSQL is your reactive state. When one request commits a change, RWF refreshes every open view watching that data, across users and tabs. Your frontend renders fresh HTML while RWF handles synchronization.", "PostgreSQL est votre état réactif. Dès qu’une requête valide un changement, RWF actualise chaque vue qui suit ces données, pour tous les utilisateurs et onglets. Votre interface affiche le nouveau HTML et RWF gère la synchronisation.")}
+            </p>
+            <a class="point-link" href={site.chapter("auto-refresh")}>
+              {site.tr("Read the Auto Refresh guide", "Lire le guide Auto Refresh")}
+            </a>
+          </div>
+          <div
+            class="example refresh-demo"
+            data-feature-animation="data-feature-animation"
+            data-animation-duration="4200"
+          >
+            <dl class="refresh-rule">
+              <dt>When</dt>
+              <dd>A comment is saved on this article</dd>
+              <dt>Refresh</dt>
+              <dd>{"This article in every reader’s open tab"}</dd>
+            </dl>
+            {collab_demo(site)}
+          </div>
+        </div>
+      </section>
+    }
+}
+
+fn collab_demo(site: &Site) -> Html {
+    html! {
+      <figure
+        class="collab-demo"
+        data-animation-trigger="data-animation-trigger"
+        aria-label="Illustration of two Journal tabs syncing a comment"
+      >
+        <div class="collab-windows">
+          <div class="collab-window collab-author">
+            <p class="collab-tab">{site.tr("Camille’s tab", "Onglet de Camille")}</p>
+            <div class="collab-body">
+              <p class="collab-title">Observatory notes</p>
+              <p class="collab-message">
+                <strong>Camille</strong>
+                <span>{site.tr("The photos are in.", "Les photos sont arrivées.")}</span>
+              </p>
+              <div class="collab-compose">
+                <span class="collab-draft-sent" aria-hidden="true">
+                  {site.tr("The photos are in.", "Les photos sont arrivées.")}
+                </span>
+                <span class="collab-placeholder">
+                  {site.tr("Write a comment…", "Écrire un commentaire…")}
+                </span>
+              </div>
+              <div class="collab-actions">
+                <span class="collab-post-target">
+                  <span class="collab-post">{site.tr("Post", "Publier")}</span>
+                  <span class="collab-cursor" aria-hidden="true"><span>Camille</span></span>
+                </span>
+              </div>
+            </div>
+          </div>
+          <div class="collab-window collab-reader">
+            <p class="collab-tab">{site.tr("Alex’s tab", "Onglet d’Alex")}</p>
+            <div class="collab-body">
+              <p class="collab-title">Observatory notes</p>
+              <p class="collab-message">
+                <strong>Camille</strong>
+                <span>{site.tr("The photos are in.", "Les photos sont arrivées.")}</span>
+              </p>
+              <div class="collab-compose" aria-label="Alex’s draft">
+                {site.tr("I’ll add the ", "J’ajouterai les ")}
+                <span class="collab-word">
+                  <span class="collab-typed">
+                    <span class="collab-letters">{site.tr("captions.", "légendes.")}</span>
+                    <span class="collab-cursor" aria-hidden="true"><span>Alex</span></span>
+                  </span>
+                </span>
+              </div>
+              <span class="collab-draft-label">
+                {site.tr("Draft preserved", "Brouillon conservé")}
+              </span>
+            </div>
+          </div>
+        </div>
+        <figcaption class="collab-status">
+          <span>WebSocket</span>
+          <span class="collab-wire" aria-hidden="true"></span>
+          <strong>{site.tr("Comment synced", "Commentaire synchronisé")}</strong>
+        </figcaption>
+      </figure>
+    }
+}
+
+fn htmx(site: &Site) -> Html {
+    html! {
+      <section class="selling-point point-htmx" id="htmx" aria-labelledby="htmx-title">
+        <div class="wrap point-layout">
+          <div class="point-copy">
+            <p class="point-name">HTMX</p>
+            <h2 id="htmx-title">
+              {site.tr("Forms and links are all you need.", "Des formulaires et des liens suffisent.")}
+            </h2>
+            <p>
+              {site.tr("A few HTML attributes tell HTMX when to search, when to load more, and where to put the results.", "Quelques attributs HTML indiquent à HTMX quand chercher, quand charger la suite et où afficher les résultats.")}
+            </p>
+            <p>
+              {site.tr("Compare the same search in HTMX, React, and React with TanStack Query.", "Comparez la même recherche avec HTMX, React et React avec TanStack Query.")}
+            </p>
+            <a class="point-link" href={site.chapter("htmx")}>
+              {site.tr("Read the HTMX guide", "Lire le guide HTMX")}
+            </a>
+          </div>
+          <div class="htmx-showcase">
+            <div class="example htmx-demo" id="htmx-demo" data-static-search="data-static-search">
+              <div class="browser-tabs">
+                <span class="browser-lights" aria-hidden="true"></span>
+                <span class="browser-tab">
+                  <img src={site.asset("mark.png")} alt="" />
+                  {site.tr("RWF Guide", "Guide RWF")}
+                </span>
+              </div>
+              <div class="browser-toolbar">
+                <a
+                  class="browser-address"
+                  href={site.link(url!(/recherche/))}
+                  target="_blank"
+                  rel="noopener"
+                  aria-label="Open the guide search in a new tab"
+                >
+                  <span class="browser-url">{"/recherche"}</span>
+                  <span aria-hidden="true">{"↗"}</span>
+                </a>
+              </div>
+              <form
+                class="htmx-search"
+                method="get"
+                action={site.link(url!(/recherche/))}
+                data-rwf-fields="{\"q\":{\"type\":\"string\",\"present\":false}}"
+                data-rwf-closed=""
+              >
+                <div class="htmx-search-label">
+                  <label for="htmx-query">
+                    {site.tr("Search the guide", "Rechercher dans le guide")}
+                  </label>
+                </div>
+                <input
+                  id="htmx-query"
+                  type="search"
+                  name="q"
+                  placeholder={site.tr("Try HTMX or SQL", "Essayez HTMX ou SQL")}
+                />
+              </form>
+              <div id="htmx-results" tabindex="0" role="region" aria-label="Search results">
+                <ul class="htmx-chapters" lang={site.locale}>{guide::results(site)}</ul>
+                <p class="htmx-empty" data-search-empty="data-search-empty" hidden="hidden">
+                  {site.tr("No chapters match this search.", "Aucun chapitre ne correspond à cette recherche.")}
+                </p>
+              </div>
+              <p class="htmx-demo-foot">
+                <span>
+                  {site.tr("Scroll for more chapters ↓", "Faites défiler pour voir la suite ↓")}
+                </span>
+                <span id="htmx-guide-count" data-search-count="data-search-count" role="status">
+                  {guide::count(site)}
+                  {site.tr(" chapters", " chapitres")}
+                </span>
+              </p>
+            </div>
+            <div class="example htmx-markup">
+              <div class="search-comparison-header">
+                <select aria-label="Compare HTMX with">
+                  <option value="react">React</option>
+                  <option value="tanstack">{"React + TanStack Query"}</option>
+                </select>
+                <span>HTMX</span>
+              </div>
+              <div class="search-comparison-surface">
+                <div class="search-comparison-left">
+                  {react()}
+                  {tanstack()}
+                </div>
+                <div class="search-comparison-right">{htmx_markup()}</div>
+                <div
+                  class="search-comparison-divider"
+                  role="slider"
+                  tabindex="0"
+                  aria-label="Code comparison divider"
+                  aria-valuemin="0"
+                  aria-valuemax="100"
+                  aria-valuenow="38"
+                  aria-valuetext="38% React, 62% HTMX"
+                >
+                  <span aria-hidden="true">{"↔"}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    }
+}
+
+fn htmx_markup() -> Html {
+    html! {
+      <pre tabindex="0" aria-label="HTMX search and pagination">
+        <code data-language="html">
+          {r##"<div id="htmx-demo" hx-sync="this:replace">
+  <form method="get" action="/browse"
+    hx-get="/browse"
+    hx-trigger="load, input delay:300ms, submit"
+    hx-target="#htmx-results" hx-select="#htmx-results"
+    hx-select-oob="#htmx-guide-count" hx-swap="outerHTML show:none"
+    hx-indicator="#htmx-loading">
+    <label>Search the guide <input name="q" type="search"></label>
+    <span id="htmx-loading" class="htmx-indicator">Searching…</span>
+  </form>
+  <div id="htmx-results"></div>
+  <span id="htmx-guide-count" role="status"></span>
+</div>
+
+"##}
+        </code>
+        <code>
+          <span class="code-comment">
+            {"<!-- /browse returns this trigger after the last result. -->"}
+          </span>
+          {"\n"}
+          <span class="code-tag">{"<li"}</span>
+          {" "}
+          <span class="code-key">{"class"}</span>
+          {"="}
+          <span class="code-string">{"\"htmx-more\""}</span>
+          {"\n  "}
+          <span class="code-key">{"hx-get"}</span>
+          {"="}
+          <span class="code-string">{"\"/browse?page=2\""}</span>
+          {"\n  "}
+          <span class="code-key">{"hx-trigger"}</span>
+          {"="}
+          <span class="code-string">{"\"intersect once root:#htmx-results\""}</span>
+          {"\n  "}
+          <span class="code-key">{"hx-select"}</span>
+          {"="}
+          <span class="code-string">{"\"#htmx-results &gt; ul &gt; li\""}</span>
+          {"\n  "}
+          <span class="code-key">{"hx-swap"}</span>
+          {"="}
+          <span class="code-string">{"\"outerHTML\""}</span>
+          {"\n  "}
+          <span class="code-key">{"hx-sync"}</span>
+          {"="}
+          <span class="code-string">{"\"#htmx-demo:abort\""}</span>
+          <span class="code-tag">{">"}</span>
+          <span class="code-tag">{"</li>"}</span>
+        </code>
+      </pre>
+    }
+}
+
+fn tanstack() -> Html {
+    html! {
+      <pre
+        tabindex="0"
+        aria-label="TanStack Query search and pagination"
+        data-search-implementation="tanstack"
+        hidden="hidden"
+      >
+        <code data-language="jsx">
+          {r##"import { useEffect, useRef, useState } from 'react'
+import { useInfiniteQuery } from '@tanstack/react-query'
+
+// Mount GuideSearch inside a QueryClientProvider.
+function GuideSearch() {
+  const [draft, setDraft] = useState('')
+  const [q, setQuery] = useState('')
+
+  useEffect(() => {
+    const timer = setTimeout(() => setQuery(draft.trim()), 300)
+    return () => clearTimeout(timer)
+  }, [draft])
+
+  return <>
+    <form onSubmit={event => {
+      event.preventDefault()
+      setQuery(draft.trim())
+    }}>
+      <input type="search" name="q" aria-label="Search the guide"
+        value={draft} onChange={event => setDraft(event.target.value)} />
+    </form>
+    <ChapterPages key={q} q={q} />
+  </>
+}
+
+function ChapterPages({ q }) {
+  const { data, isFetching: busy, isError: failed,
+    hasNextPage, fetchNextPage } = useInfiniteQuery({
+    queryKey: ['chapters', q],
+    queryFn: ({ pageParam, signal }) => readPage(q, pageParam, signal),
+    initialPageParam: 1,
+    getNextPageParam: page => page.nextPage ?? undefined,
+  })
+  const pages = data?.pages ?? []
+
+  const loadMore = hasNextPage && !busy && !failed
+    ? () => fetchNextPage({ cancelRefetch: false })
+    : null
+  const list = useRef(null)
+  const more = useRef(null)
+  useEffect(() => {
+    if (!loadMore || !more.current) return
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) loadMore()
+    }, { root: list.current })
+    observer.observe(more.current)
+    return () => observer.disconnect()
+  }, [loadMore])
+
+  return <div ref={list} style={{ maxHeight: 272, overflowY: 'auto' }}>
+    {busy && <p role="status">Loading…</p>}
+    {failed && <p role="alert">Couldn’t load chapters.</p>}
+    <ChapterLinks pages={pages} />
+    {loadMore && <div ref={more} style={{ height: 1 }} aria-hidden="true" />}
+  </div>
+}"##}
+        </code>
+      </pre>
+    }
+}
+
+fn react() -> Html {
+    html! {
+      <pre tabindex="0" aria-label="React search and pagination" data-search-implementation="react">
+        <code data-language="jsx">
+          {r##"import { useEffect, useRef, useState } from 'react'
+
+function GuideSearch() {
+  const [draft, setDraft] = useState('')
+  const [q, setQuery] = useState('')
+
+  useEffect(() => {
+    const timer = setTimeout(() => setQuery(draft.trim()), 300)
+    return () => clearTimeout(timer)
+  }, [draft])
+
+  return <>
+    <form onSubmit={event => {
+      event.preventDefault()
+      setQuery(draft.trim())
+    }}>
+      <input type="search" name="q" aria-label="Search the guide"
+        value={draft} onChange={event => setDraft(event.target.value)} />
+    </form>
+    <ChapterPages key={q} q={q} />
+  </>
+}
+
+function ChapterPages({ q }) {
+  const [page, setPage] = useState(1)
+  const [pages, setPages] = useState([])
+  const [failed, setFailed] = useState(false)
+  const busy = !failed && pages.length < page
+
+  useEffect(() => {
+    const request = new AbortController()
+    const { signal } = request
+    readPage(q, page, signal).then(result => {
+      if (!signal.aborted) setPages(current => [...current, result])
+    }).catch(() => {
+      if (!signal.aborted) setFailed(true)
+    })
+    return () => request.abort()
+  }, [q, page])
+
+  const next = pages.at(-1)?.nextPage
+  const loadMore = next && !busy && !failed ? () => setPage(next) : null
+  const list = useRef(null)
+  const more = useRef(null)
+  useEffect(() => {
+    if (!loadMore || !more.current) return
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) loadMore()
+    }, { root: list.current })
+    observer.observe(more.current)
+    return () => observer.disconnect()
+  }, [loadMore])
+
+  return <div ref={list} style={{ maxHeight: 272, overflowY: 'auto' }}>
+    {busy && <p role="status">Loading…</p>}
+    {failed && <p role="alert">Couldn’t load chapters.</p>}
+    <ChapterLinks pages={pages} />
+    {loadMore && <div ref={more} style={{ height: 1 }} aria-hidden="true" />}
+  </div>
+}"##}
+        </code>
+      </pre>
+    }
+}
+
+fn typedsql(site: &Site) -> Html {
+    html! {
+      <section class="selling-point point-sql" id="typedsql" aria-labelledby="sql-title">
+        <div class="wrap sql-layout">
+          <div class="sql-intro">
+            <div class="point-copy">
+              <p class="point-name">TypedSQL</p>
+              <h2 id="sql-title">
+                {site.tr("Catch SQL errors at build time.", "Détectez les erreurs SQL à la compilation.")}
+              </h2>
+            </div>
+            <div class="point-copy">
+              <p>
+                {site.tr("PostgreSQL checks your SQL against the migrated schema. RWF checks parameters and results against the generated column types. It catches a body passed as a title even though both columns store text.", "PostgreSQL vérifie votre SQL sur le schéma migré. RWF vérifie les paramètres et les résultats avec les types de colonnes générés. Il détecte un corps transmis à la place du titre même si les deux colonnes contiennent du texte.")}
+              </p>
+              <a class="point-link" href={site.chapter("sql-type")}>
+                {site.tr("Read the TypedSQL guide", "Lire le guide TypedSQL")}
+              </a>
+            </div>
+          </div>
+          <div
+            class="example contract-demo sql-demo"
+            data-feature-animation="data-feature-animation"
+            data-animation-duration="4600"
+            data-mismatch-type="u32"
+          >
+            <div class="contract-heading">
+              <p class="file-name">{"routes/article/[slug]/get.rt"}</p>
+              <span class="contract-status">{site.tr("Type check succeeded", "Types vérifiés")}</span>
+            </div>
+            <div class="sql-projection-layout">
+              <div class="contract-source">{article_sql(site)}</div>
+              {projection_record()}
+            </div>
+          </div>
+        </div>
+      </section>
+    }
+}
+
+fn projection_record() -> Html {
+    html! {
+      <aside class="projection-record" aria-label="Selected fields of the Rattle result type">
+        <p class="file-name">{"routes/article/[slug]/get.rt"}</p>
+        <p class="projection-type"><code>ArticleView</code></p>
+        <dl>
+          <div class="projection-field">
+            <dt data-link-source="article.slug">article.slug</dt>
+            <dd>ArticleSlug</dd>
+          </div>
+          <div class="projection-field">
+            <dt data-link-source="article.title">article.title</dt>
+            <dd>ArticleTitle</dd>
+          </div>
+          <div class="projection-field">
+            <dt data-link-source="article.description">article.description</dt>
+            <dd>ArticleDescription</dd>
+          </div>
+          <div class="projection-field">
+            <dt data-link-source="article.body">article.body</dt>
+            <dd>ArticleBody</dd>
+          </div>
+          <div class="projection-field">
+            <dt data-link-source="article.author.username">article.author.username</dt>
+            <dd>Username</dd>
+          </div>
+          <div class="projection-field">
+            <dt data-link-source="article.author.following">article.author.following</dt>
+            <dd>bool</dd>
+          </div>
+        </dl>
+        <div class="projection-notes">
+          <p class="projection-note projection-correct">
+            <code>u.username</code>
+            {" supplies "}
+            <code>Username</code>
+            {". "}
+            <code>EXISTS</code>
+            {" supplies a bool. Swapping their aliases fails the build."}
+          </p>
+          <p class="projection-note projection-error">
+            {"Aliases swapped. "}
+            <code>username</code>
+            {" received a bool. "}
+            <code>following</code>
+            {" received "}
+            <code>Username</code>
+            {"."}
+          </p>
+        </div>
+      </aside>
+    }
+}
+
+fn article_sql(site: &Site) -> Html {
+    html! {
+      <pre tabindex="0" aria-label="Article query and surrounding Rattle function">
+        <code>{article_query(site)}</code>
+      </pre>
+    }
+}
+
+fn proofs(site: &Site) -> Html {
+    html! {
+      <section class="selling-point point-proofs" id="proofs" aria-labelledby="proofs-title">
+        <div class="wrap">
+          <div class="point-copy">
+            <p class="point-name">{site.tr("Dependent types", "Types dépendants")}</p>
+            <h2 id="proofs-title">
+              {site.tr("Let your agent prove laws about your code.", "Laissez votre agent prouver les lois de votre code.")}
+            </h2>
+            <p>
+              {site.tr("With dependent types, you can prove that a rule holds for every valid input, even when there are infinitely many possible inputs. Write the rule in ", "Avec les types dépendants, vous pouvez prouver qu’une règle vaut pour toute entrée valide, même s’il en existe une infinité. Écrivez la règle dans ")}
+              <code>laws.rt</code>
+              {site.tr(" and let Rattle verify the proof at build time. ", " et laissez Rattle vérifier la preuve à la compilation. ")}
+              <a href={site.source("laws.rt")}>
+                {site.tr("Journal’s laws", "Les lois de Journal")}
+              </a>
+              {" · "}
+              <a href={site.source("specs/policy.rt")}>
+                {site.tr("Response policies", "Politiques de réponse")}
+              </a>
+              {" · "}
+              <a href={site.source("specs/lib.antt")}>
+                {site.tr("Specification", "Spécification")}
+              </a>
+              {" · "}
+              <a href={site.source("proofs/lib.antt")}>{site.tr("Proof", "Preuve")}</a>
+            </p>
+          </div>
+          <div class="proof-examples">
+            <article
+              class="example contract-demo proof-example"
+              aria-label="Invalid drafts never reach the database"
+              data-feature-animation="data-feature-animation"
+              data-animation-duration="4900"
+              data-mismatch-type="false"
+              data-failed-status={site.tr("Proof failed", "Échec de la preuve")}
+            >
+              <div class="contract-heading">
+                <p class="file-name">{"native/rules.rt · form_decision"}</p>
+                <span class="contract-status">{site.tr("Proof passed", "Preuve vérifiée")}</span>
+              </div>
+              {decision()}
+              <p class="file-name">laws.rt</p>
+              {draft_law()}
+            </article>
+            <article
+              class="example contract-demo proof-example"
+              aria-label="Passwords need at least eight characters"
+              data-feature-animation="data-feature-animation"
+              data-animation-duration="4900"
+              data-mismatch-type="6"
+              data-failed-status={site.tr("Proof failed", "Échec de la preuve")}
+            >
+              <div class="contract-heading">
+                <p class="file-name">openapi.yaml</p>
+                <span class="contract-status">{site.tr("Proof passed", "Preuve vérifiée")}</span>
+              </div>
+              {password_input()}
+              <p class="file-name">{site.tr("Generated Rattle", "Rattle généré")}</p>
+              {password_model()}
+              <p class="file-name">laws.rt</p>
+              {password_law()}
+            </article>
+          </div>
+        </div>
+      </section>
+    }
+}
+
+fn password_law() -> Html {
+    html! {
+      <pre class="journal-law" tabindex="0" aria-label="Password length law">
+        <code>
+          <span class="code-comment">
+            {"// Prove rejection for every password shorter than 8 characters."}
+          </span>
+          {"\n#[total]\n"}
+          <span class="code-key">{"pub fn"}</span>
+          {" "}
+          <span class="code-fn">{"password_requires_eight_characters"}</span>
+          {"(value: "}
+          <span class="code-type">{"String"}</span>
+          {") -> bool\n    "}
+          <span class="code-key">{"ensures"}</span>
+          {" { (chars : List ℕ) → AreScalars chars\n        → value ≡ encode_all chars → length chars < 8\n        → result ≡ false }\n{\n    "}
+          <span class="code-key">{"match"}</span>
+          {" NewPassword::new(value) {\n        Ok(_) => true,\n        Err(_) => false,\n    }\n}"}
+        </code>
+      </pre>
+    }
+}
+
+fn password_model() -> Html {
+    html! {
+      <pre tabindex="0" aria-label="Generated password type">
+        <code>
+          <span class="code-key">{"pub struct"}</span>
+          {" "}
+          <span class="code-type">{"NewPassword"}</span>
+          {" {\n    value: String,\n    "}
+          <span class="code-key">{"ghost"}</span>
+          {" minLength: { (chars : List ℕ) → AreScalars chars\n        → value ≡ encode_all chars → "}
+          <span class="contract-input proof-value">{"8"}</span>
+          {" ≤ length chars },\n    "}
+          <span class="code-key">{"ghost"}</span>
+          {" maxLength: { (chars : List ℕ) → AreScalars chars\n        → value ≡ encode_all chars → length chars ≤ 256 },\n}"}
+        </code>
+      </pre>
+    }
+}
+
+fn password_input() -> Html {
+    html! {
+      <pre tabindex="0" aria-label="Password schema">
+        <code>
+          <span class="code-fn">{"NewPassword"}</span>
+          {":\n  type: string\n  format: password\n  writeOnly: true\n  minLength: "}
+          <span class="contract-input proof-value">{"8"}</span>
+          {"\n  maxLength: 256\n"}
+          <span class="code-comment">
+            {"# RWF generates the checked type and total constructor."}
+          </span>
+        </code>
+      </pre>
+    }
+}
+
+fn draft_law() -> Html {
+    html! {
+      <pre class="journal-law" tabindex="0" aria-label="Draft publication law">
+        <code>
+          {"#[total]\n"}
+          <span class="code-key">{"pub fn"}</span>
+          {" "}
+          <span class="code-fn">{"invalid_draft_cannot_publish"}</span>
+          {"(\n    manual: bool,\n    issues: usize,\n    denied: usize,\n) -> bool\n    "}
+          <span class="code-key">{"requires"}</span>
+          {" { (¬ (issues ≡ 0)) ⊎ (¬ (denied ≡ 0)) }\n    "}
+          <span class="code-key">{"ensures"}</span>
+          {" { result ≡ false }\n{\n    matches!(\n        rwf_rules::form_decision(false, manual, issues, denied),\n        rwf_rules::FormDecision::Submit\n    )\n}"}
+        </code>
+      </pre>
+    }
+}
+
+fn decision() -> Html {
+    html! {
+      <pre tabindex="0" aria-label="Form submission decision">
+        <code>
+          <span class="code-comment">
+            {"// On submission, neither schema issues nor business denials may remain."}
+          </span>
+          {"\n"}
+          <span class="code-key">{"pub fn"}</span>
+          {" form_decision(preview: bool, manual: bool,\n                     issues: usize, denied: usize) -> FormDecision {\n    "}
+          <span class="code-key">{"if"}</span>
+          {" preview {\n        FormDecision::Feedback\n    } "}
+          <span class="code-key">{"else if"}</span>
+          {" "}
+          <span class="contract-input proof-value">{"issues > 0 || denied > 0"}</span>
+          {" {\n        "}
+          <span class="code-key">{"if"}</span>
+          {" manual { FormDecision::Invalid } "}
+          <span class="code-key">{"else"}</span>
+          {" { FormDecision::Feedback }\n    } "}
+          <span class="code-key">{"else"}</span>
+          {" {\n        FormDecision::Submit\n    }\n}"}
+        </code>
+      </pre>
+    }
+}
+
+fn openapi(site: &Site) -> Html {
+    html! {
+      <section class="selling-point point-openapi" id="openapi" aria-labelledby="route-title">
+        <div class="wrap openapi-layout">
+          <div class="openapi-intro">
+            <div class="point-copy">
+              <p class="point-name">OpenAPI</p>
+              <h2 id="route-title">
+                {site.tr("One contract to rule them all.", "Un seul contrat pour les gouverner tous.")}
+              </h2>
+            </div>
+            <div class="point-copy">
+              <p>
+                {site.tr("Reference a database column in ", "Référencez une colonne de la base dans ")}
+                <code>openapi.yaml</code>
+                {site.tr(" and add stricter limits for a form. RWF checks controller response types at build time and validates both length limits of ", " et ajoutez des limites plus strictes pour un formulaire. RWF vérifie les types des réponses à la compilation et les deux limites de longueur de ")}
+                <code>NewPassword</code>
+                {site.tr(" as it decodes input. Select an operation in ", " au décodage des entrées. Sélectionnez une opération dans ")}
+                <code>mcp.rt</code>
+                {site.tr(" to generate an MCP tool that calls the same controller.", " pour générer un outil MCP qui appelle le même contrôleur.")}
+              </p>
+              <a class="point-link" href={site.chapter("routage")}>
+                {site.tr("Read the OpenAPI guide", "Lire le guide OpenAPI")}
+              </a>
+            </div>
+          </div>
+          <div
+            class="example contract-demo openapi-demo"
+            data-feature-animation="data-feature-animation"
+            data-animation-duration="5300"
+            data-cycle-errors="data-cycle-errors"
+            data-mismatch-type="String"
+          >
+            {contract_source(site)}
+            {openapi_boxes(site)}
+          </div>
+        </div>
+      </section>
+    }
+}
+
+fn openapi_boxes(site: &Site) -> Html {
+    html! {
+      <div class="openapi-boxes">
+        <div class="openapi-box">
+          <div class="contract-heading">
+            <p class="file-name">
+              {site.tr("generated.rt · example", "generated.rt · exemple")}
+            </p>
+          </div>
+          {password_type()}
+        </div>
+        {editor_example(site)}
+        {controller_example(site)}
+        <article class="openapi-box" aria-labelledby="openapi-mcp-title">
+          <div class="contract-heading">
+            <h3 id="openapi-mcp-title" class="file-name">MCP</h3>
+            <code>{"POST /mcp"}</code>
+          </div>
+          {mcp_call()}
+        </article>
+      </div>
+    }
+}
+
+fn mcp_call() -> Html {
+    html! {
+      <pre tabindex="0" aria-label="MCP call to publish an article">
+        <span class="code-comment">{"# mcp.rt → McpTool::CreateArticle"}</span>
+        {"\n"}
+        <code>
+          {"{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"method\": "}
+          <span class="code-string">{"\"tools/call\""}</span>
+          {",\n  \"params\": {\n    \"name\": "}
+          <span class="contract-token" data-type="request" data-link="operation">
+            {"\"createArticle\""}
+          </span>
+          {",\n    \"arguments\": {\n      \"body\": {\n        "}
+          <span class="contract-token" data-type="form" data-link="title">{"\"title\""}</span>
+          {": \"Notes from the Observatory\",\n        "}
+          <span class="contract-token" data-type="form" data-link="description">
+            {"\"description\""}
+          </span>
+          {": \"First light, just after dusk.\",\n        "}
+          <span class="contract-token" data-type="form" data-link="body">{"\"body\""}</span>
+          {": \"The dome opened as the last light faded.\",\n        "}
+          <span class="contract-token" data-type="form" data-link="tags">{"\"tags\""}</span>
+          {": \"astronomy, journal\"\n      }\n    }\n  }\n}"}
+        </code>
+      </pre>
+    }
+}
+
+fn controller_example(site: &Site) -> Html {
+    html! {
+      <div class="openapi-box contract-target openapi-checked">
+        <div class="contract-heading"><p class="file-name">{"routes/articles/post.rt"}</p></div>
+        {controller(site)}
+      </div>
+    }
+}
+
+fn controller(site: &Site) -> Html {
+    html! {
+      <pre tabindex="0" aria-label="Generated Rattle type and article controller">
+        <code>
+          <span class="code-comment">{"// Generated from openapi.yaml"}</span>
+          {"\n"}
+          <span class="code-key">{"pub struct"}</span>
+          {" ArticleForm {\n    "}
+          <span class="contract-token" data-type="form" data-link="title">{"title"}</span>
+          {": ArticleFormTitle,\n    "}
+          <span class="contract-token" data-type="form" data-link="description">{"description"}</span>
+          {": ArticleFormDescription,\n    "}
+          <span class="contract-token" data-type="form" data-link="body">{"body"}</span>
+          {": ArticleFormBody,\n    "}
+          <span class="contract-token" data-type="form" data-link="tags">{"tags"}</span>
+          {": Option<String>,\n}\n"}
+          <span class="code-key">{"use"}</span>
+          {" crate::generated::*;\n"}
+          <span class="code-key">{"pub async fn"}</span>
+          {" action<F: RedirectOrJson<PublishedArticle>>(\n    user: "}
+          <span class="code-type">{"SignedIn"}</span>
+          {",\n    input: "}
+          <span
+            class="contract-token contract-input"
+            data-type="request"
+            data-link="request"
+            data-error-label={site.tr("Controller expects ArticleForm", "Le contrôleur attend ArticleForm")}
+          >
+            {"ArticleForm"}
+          </span>
+          {",\n) -> Action<"}
+          <span class="contract-token" data-type="response" data-link="operation">
+            {"CreateArticleResponse"}
+          </span>
+          {"<F>> {\n    let ArticleForm { title, description, body, tags } = input;\n    // …\n}"}
+        </code>
+      </pre>
+    }
+}
+
+fn editor_example(site: &Site) -> Html {
+    html! {
+      <div class="openapi-box openapi-form openapi-checked">
+        <div class="contract-heading"><p class="file-name">{"routes/editor/get.rt"}</p></div>
+        {openapi_editor()}
+        {editor_markup(site)}
+        <p class="form-diagnostic">
+          {"Unknown form field "}
+          <code>{"\"headline\""}</code>
+          {" for "}
+          <code>createArticle</code>
+        </p>
+      </div>
+    }
+}
+
+fn editor_markup(site: &Site) -> Html {
+    html! {
+      <pre class="openapi-form-code" tabindex="0" aria-label="HTML form for publishing an article">
+        <code>
+          <span class="code-tag">{"<form"}</span>
+          {" method=\"post\"\n  action="}
+          <span class="code-var">{"{url!("}</span>
+          <span class="code-string link-route" data-link="route">{"/articles"}</span>
+          <span class="code-var">{")}"}</span>
+          <span class="code-tag">{">"}</span>
+          {"\n  "}
+          <span class="code-tag">{"<input"}</span>
+          {" name=\""}
+          <span
+            class="contract-token contract-input contract-destination"
+            data-type="form"
+            data-link="title"
+            data-invalid-value="headline"
+            data-error-label={site.tr("Unknown form field", "Champ inconnu")}
+          >
+            {"title"}
+          </span>
+          {"\" required />\n  "}
+          <span class="code-tag">{"<input"}</span>
+          {" name=\""}
+          <span class="contract-token" data-type="form" data-link="description">{"description"}</span>
+          {"\" required />\n  "}
+          <span class="code-tag">{"<textarea"}</span>
+          {" name=\""}
+          <span class="contract-token" data-type="form" data-link="body">{"body"}</span>
+          {"\" required></textarea>\n  "}
+          <span class="code-tag">{"<input"}</span>
+          {" name=\""}
+          <span class="contract-token" data-type="form" data-link="tags">{"tags"}</span>
+          {"\" />\n"}
+          <span class="code-tag">{"</form>"}</span>
+        </code>
+      </pre>
+    }
+}
+
+fn openapi_editor() -> Html {
+    html! {
+      <form
+        class="openapi-editor"
+        method="post"
+        action="articles"
+        data-rwf-fields="{\"title\":{\"type\":\"string\",\"minLength\":1,\"pattern\":\"[^ ]\",\"maxLength\":200,\"present\":true},\"description\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":1000,\"present\":true},\"body\":{\"type\":\"string\",\"maxLength\":20000,\"minLength\":1,\"present\":true},\"tags\":{\"type\":\"string\",\"maxLength\":1024,\"present\":false}}"
+        data-rwf-closed=""
+      >
+        <fieldset>
+          <legend>New article</legend>
+          <label data-type="form" data-link="title">
+              Title
+              <input pattern="[\\s\\S]{1,200}" maxlength="400" required="required" type="text" name="title" value="Notes from the Observatory" readonly="readonly" />
+            </label>
+          <label data-type="form" data-link="description">
+              Description
+              <input pattern="[\\s\\S]{1,1000}" maxlength="2000" required="required" type="text" name="description" value="First light, just after dusk." readonly="readonly" />
+            </label>
+          <label data-type="form" data-link="body">
+              Body
+              <textarea maxlength="40000" required="required" name="body" rows="2" readonly="readonly">The dome opened as the last light faded.</textarea>
+            </label>
+          <label data-type="form" data-link="tags">
+              Tags
+              <input pattern="[\\s\\S]{0,1024}" maxlength="2048" type="text" name="tags" value="astronomy, journal" readonly="readonly" />
+            </label>
+        </fieldset>
+      </form>
+    }
+}
+
+fn password_type() -> Html {
+    html! {
+      <pre tabindex="0" aria-label="Generated Rattle password type">
+        <code>
+          <span class="code-comment">{"// Example contract for openapi.yaml"}</span>
+          {"\n"}
+          <span class="code-key">{"fn"}</span>
+          {" valid_new_password(n: u32) -> bool {\n    n >= "}
+          <span class="code-literal" data-link="minLength">{"8"}</span>
+          {" && n <= "}
+          <span class="code-literal" data-link="maxLength">{"256"}</span>
+          {"\n}\n"}
+          <span class="code-key">{"struct"}</span>
+          {" "}
+          <span class="code-type" data-link="password">{"NewPassword"}</span>
+          {" { value: String }\n"}
+          <span class="code-key">{"fn"}</span>
+          {" checked(value: String) -> NewPassword\n    "}
+          <span class="code-key">{"requires"}</span>
+          {" { specs.valid_password value }\n{ NewPassword { value } }"}
+        </code>
+      </pre>
+    }
+}
+
+fn contract_source(site: &Site) -> Html {
+    html! {
+      <div class="openapi-contract contract-source">
+        <div class="contract-heading">
+          <span class="file-name">openapi.yaml</span>
+          <span class="contract-status">{site.tr("Type check succeeded", "Types vérifiés")}</span>
+        </div>
+        <div class="openapi-contract-code">
+          {password_schema()}
+          {operation()}
+          {form_schema()}
+        </div>
+      </div>
+    }
+}
+
+fn form_schema() -> Html {
+    html! {
+      <pre tabindex="0" aria-label="OpenAPI form schema">
+        <code>
+          <span class="code-comment">{"# components / schemas"}</span>
+          {"\n"}
+          <span class="code-type">{"ArticleForm"}</span>
+          {":\n  type: object\n  "}
+          <span class="code-key">{"required"}</span>
+          {": [title, description, body]\n  "}
+          <span class="code-key">{"additionalProperties"}</span>
+          {": false\n  "}
+          <span class="code-key">{"properties"}</span>
+          {":\n    "}
+          <span class="contract-token" data-type="form" data-link-source="title">{"title"}</span>
+          {": {$ref: '#/components/schemas/ArticleFormTitle'}\n    "}
+          <span class="contract-token" data-type="form" data-link-source="description">
+            {"description"}
+          </span>
+          {": {$ref: '#/components/schemas/ArticleFormDescription'}\n    "}
+          <span class="contract-token" data-type="form" data-link-source="body">{"body"}</span>
+          {": {$ref: '#/components/schemas/ArticleFormBody'}\n    "}
+          <span class="contract-token" data-type="form" data-link-source="tags">{"tags"}</span>
+          {": {type: "}
+          <span class="code-type">{"string"}</span>
+          {", maxLength: 1024}\n\n"}
+          <span class="code-type">{"ArticleFormTitle"}</span>
+          {":\n  $ref: '#/components/schemas/ArticleTitle'\n  minLength: 1\n  maxLength: 200\n\n"}
+          <span class="code-type">{"ArticleTitle"}</span>
+          {":\n  $ref: './gen/db.openapi.yaml#/components/schemas/ArticleTitle'"}
+        </code>
+      </pre>
+    }
+}
+
+fn operation() -> Html {
+    html! {
+      <pre tabindex="0" aria-label="OpenAPI operation">
+        <code>
+          <span class="code-key">{"paths"}</span>
+          {":\n  "}
+          <span class="code-string link-route" data-link-source="route">{"/articles"}</span>
+          {":\n    "}
+          <span class="code-key">{"post"}</span>
+          {":\n      "}
+          <span class="code-key">{"operationId"}</span>
+          {": "}
+          <span class="contract-token" data-type="request" data-link-source="operation">
+            {"createArticle"}
+          </span>
+          {"\n      "}
+          <span class="code-key">{"requestBody"}</span>
+          {":\n        "}
+          <span class="code-key">{"$ref"}</span>
+          {": "}
+          <span class="code-string">{"'#/components/requestBodies/"}</span>
+          <span class="contract-token" data-type="request" data-link-source="request">
+            {"ArticleForm"}
+          </span>
+          {"'"}
+        </code>
+      </pre>
+    }
+}
+
+fn password_schema() -> Html {
+    html! {
+      <pre tabindex="0" aria-label="OpenAPI password schema">
+        <code>
+          <span class="code-comment">{"# components / schemas"}</span>
+          {"\n"}
+          <span class="code-type" data-link-source="password">{"NewPassword"}</span>
+          {":\n  "}
+          <span class="code-key">{"type"}</span>
+          {": string\n  "}
+          <span class="code-key">{"format"}</span>
+          {": password\n  "}
+          <span class="code-key">{"writeOnly"}</span>
+          {": true\n  "}
+          <span class="code-key">{"minLength"}</span>
+          {": "}
+          <span class="code-literal" data-link-source="minLength">{"8"}</span>
+          {"\n  "}
+          <span class="code-key">{"maxLength"}</span>
+          {": "}
+          <span class="code-literal" data-link-source="maxLength">{"256"}</span>
+        </code>
+      </pre>
+    }
+}
+
+fn dialog(site: &Site) -> Html {
+    html! {
+      <dialog id="agent-dialog" aria-labelledby="agent-title" hx-boost="false">
+        <form method="dialog">
+          <button class="agent-close" aria-label={site.tr("Close", "Fermer")}>{"×"}</button>
+        </form>
+        <h2 id="agent-title">
+          {site.tr("Your first site in Rattle", "Votre premier site en Rattle")}
+        </h2>
+        <p>
+          {site.tr("Paste this prompt into your coding agent. It’ll ask what you want to build.", "Collez ce prompt dans votre agent de programmation. Il vous demandera quel site créer.")}
+        </p>
+        <textarea
+          readonly="readonly"
+          aria-label={site.tr("Prompt for your agent", "Prompt pour votre agent")}
+        >
+          {site.tr("Help me build my first website with Rattle Web Framework (RWF). Read @guide and follow the guide. Ask me what I want to build first, then run and test it locally.", "Aide-moi à créer mon premier site avec Rattle Web Framework (RWF). Lis et suis le guide @guide puis demande-moi quel site je veux créer avant de le lancer et de le tester en local.")}
+        </textarea>
+        <button type="button" class="button button-primary" id="copy-prompt" autofocus="autofocus">
+          {site.tr("Copy prompt", "Copier le prompt")}
+        </button>
+        <span role="status"></span>
+        <p class="agent-note">
+          {site.tr("Running RWF requires an isolated Linux x86-64 environment.", "RWF nécessite un environnement Linux x86-64 isolé pour fonctionner.")}
+        </p>
+        <div class="agent-links">
+          <a href={site.root("/agent.md")}>{site.tr("Agent guide", "Guide de l’agent")}</a>
+          <a href={site.chapter("installation")}>
+            {site.tr("Manual installation", "Installation manuelle")}
+          </a>
+        </div>
+      </dialog>
+    }
+}
+
+fn hero(site: &Site) -> Html {
+    html! {
+      <section class="hero" aria-labelledby="hero-title">
+        <div class="singularity" aria-hidden="true">
+          <div class="scene">
+            <img
+              class="scene-poster"
+              src={site.asset("horizon.webp")}
+              alt=""
+              fetchpriority="high"
+            />
+            <canvas class="scene-canvas"></canvas>
+          </div>
+        </div>
+        <div class="wrap hero-inner">
+          <div class="hero-copy">
+            <p class="framework-name">Rattle Web Framework</p>
+            <h1 id="hero-title">
+              {site.tr("The Singularity", "Le framework")}
+              <br />
+              <em>{site.tr("Framework.", "de la singularité.")}</em>
+            </h1>
+            <div class="hero-summary" id="rattle">
+              <p>
+                <a href="https://github.com/anthropics/rattle#readme">Rattle</a>
+                {site.tr(" is a programming language designed for AI agents. It brings dependent types to traditional software development. The same idea underlies Lean, which checked AI-assisted proofs of the Riemann hypothesis and the Navier–Stokes blowup result. In Rattle, your agent can prove that its code obeys the laws you define, and the compiler checks the proof.", " est un langage de programmation conçu pour les agents IA. Il introduit les types dépendants dans le développement logiciel traditionnel. La même idée sous-tend Lean, qui a vérifié des preuves assistées par IA de l’hypothèse de Riemann et du résultat d’explosion de Navier–Stokes. En Rattle, votre agent peut prouver que son code respecte les lois que vous définissez et le compilateur vérifie la preuve.")}
+              </p>
+              <p>
+                <strong>
+                  {site.tr("Rattle Web Framework brings this to the web.", "Rattle Web Framework applique cette idée au Web.")}
+                </strong>
+              </p>
+            </div>
+            <div class="actions">
+              <button
+                class="button button-primary"
+                type="button"
+                aria-haspopup="dialog"
+                aria-controls="agent-dialog"
+                hidden="hidden"
+              >
+                {site.tr("Build your first site with your agent", "Créez votre premier site avec votre agent")}
+              </button>
+              <noscript>
+                <a class="button button-primary" href={site.chapter("installation")}>
+                  {site.tr("Get started", "Démarrer")}
+                </a>
+              </noscript>
+              <a class="button button-secondary" href="#framework">
+                {site.tr("Explore RWF", "Explorer RWF")}
+              </a>
+            </div>
+          </div>
+        </div>
+      </section>
+    }
+}
+
+fn header(site: &Site) -> Html {
+    html! {
+      <header class="site-header">
+        <div class="wrap site-nav">
+          <a
+            class="brand"
+            href={site.link(url!(/))}
+            aria-label={site.tr("RWF home", "Accueil RWF")}
+          >
+              <span class="brand-orbit" aria-hidden="true"></span>
+              RWF
+            </a>
+          <nav aria-label={site.tr("Main navigation", "Navigation principale")}>
+            <a href={site.link(url!(/code/))} hx-boost="false" id="code-link">Code</a>
+            <a href="#framework">Framework</a>
+            <a href="#journal">Journal</a>
+            <a href={site.link(url!(/guide/))}>Docs</a>
+            <a href="https://github.com/vcombey/rwf">GitHub</a>
+          </nav>
+        </div>
+      </header>
+    }
+}
+
+fn head(site: &Site) -> Html {
+    html! {
+      <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <meta
+          name="description"
+          content={site.tr("RWF is the Rattle Web Framework. Build full-stack web apps with server-rendered HTML, PostgreSQL-checked SQL and typed OpenAPI routes.", "RWF est le Rattle Web Framework. Créez des applications web avec du HTML rendu côté serveur, des requêtes SQL vérifiées par PostgreSQL et des routes OpenAPI typées.")}
+        />
+        <meta name="theme-color" content="#090809" />
+        <title>{"RWF — The Singularity Framework"}</title>
+        <link rel="icon" href={site.root("/assets/mark.png")} />
+        <link rel="preload" as="style" href={site.root("/assets/site.css")} />
+        <link rel="stylesheet" href={site.root("/assets/landing.css")} />
+        {crate::website::scripts(site)}
+      </head>
+    }
+}
+
+fn article_query(site: &Site) -> Html {
+    let mut query = html! {};
+    for token in site.data.get("query").unwrap().list().unwrap() {
+        let word = token.text().unwrap();
+        let field = word.trim_matches('"');
+        let part = match word {
+            "async fn" | "await" | "let" | "sql!" | "as" | "SELECT" | "FROM" | "WHERE" |
+            "AND" | "JOIN" | "ON" | "AS" | "EXISTS" | "LIMIT" =>
+                html! {
+                  <span class="code-key">{word}</span>
+                },
+            "ArticleSlug" => html! {
+              <span class="contract-token contract-input" data-type="request" data-link="address">
+                {word}
+              </span>
+            },
+            "{slug}" => html! {
+              <span class="contract-token" data-type="request" data-link-source="address">
+                {word}
+              </span>
+            },
+            "{user}" => html! {
+              <span class="code-param">{word}</span>
+            },
+            _ if matches!(field, "article.slug" | "article.title" | "article.description" |
+                        "article.body" | "article.author.username" | "article.author.following") =>
+                html! {
+                  <span class="contract-token" data-type="response" data-link={field}>{word}</span>
+                },
+            _ => html! {
+              {word}
+            },
+        };
+        query.append(part);
+    }
+    html! {
+      {query}
+      {"\n    "}
+      <span class="code-comment">{"// …"}</span>
+      {"\n}"}
+    }
+}

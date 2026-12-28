@@ -1,0 +1,82 @@
+{
+  "atelier": {
+    "title": ["Set up Journal’s database", "Préparer la base de Journal"],
+    "intro": [
+      "Build Journal’s tables in an empty database. You can already check the application while the article count is still zero.",
+      "Créez les tables de Journal dans une base vide. Combien d’articles faut-il pour vérifier le code qui lit le fil ? Aucun."
+    ],
+    "section": ["Install the tables and triggers", "Installer les tables et les déclencheurs"],
+    "lead": [
+      "If you already ran the Journal example, inspect that database without rerunning the scripts. For a fresh start, point <code>PGHOST</code>, <code>PGPORT</code>, <code>PGUSER</code> and <code>PGDATABASE</code> at an empty, disposable PostgreSQL database on loopback. Start at the RWF repository root.",
+      "Si vous avez déjà lancé l’exemple Journal, inspectez sa base sans rejouer les scripts. Pour repartir de zéro, réglez <code>PGHOST</code>, <code>PGPORT</code>, <code>PGUSER</code> et <code>PGDATABASE</code> pour joindre une base PostgreSQL vide et jetable sur l’interface de bouclage. Partez de la racine du dépôt RWF."
+    ],
+    "detail": [
+      "Run <code>psql -c 'SELECT count(*) FROM articles'</code>. A zero means the table exists. RWF can already ask PostgreSQL to prepare Journal’s queries. The migration also created users, external login bindings, comments, follows and favorites. Sessions live in encrypted cookies. The <code>rwf install-refresh</code> command added the notification triggers that Auto Refresh uses.",
+      "Lancez <code>psql -c 'SELECT count(*) FROM articles'</code>. Un zéro confirme que la table existe. RWF peut déjà demander à PostgreSQL de préparer les requêtes de Journal. La migration a aussi créé les tables des comptes, des identités externes, des commentaires, des abonnements et des favoris. Les sessions résident dans des cookies chiffrés. La commande <code>rwf install-refresh</code> a installé les déclencheurs de notification d’Auto Refresh."
+    ],
+    "steps": [
+      {
+        "id": "fixtures",
+        "title": ["Give Camille something to read", "Donner de la lecture à Camille"],
+        "lead": [
+          "An empty feed is a poor test of pagination. From <code>examples/journal</code>, load the demonstration data once into the fresh schema.",
+          "Difficile de tester la pagination sur un fil vide. Depuis <code>examples/journal</code>, chargez une seule fois les données de démonstration dans le schéma neuf."
+        ],
+        "detail": [
+          "Repeat the count. You should now have 20 articles. Visit <code>/article/the-shortest-map</code> when the server is running. This address is predictable because <code>fixtures.sql</code> supplies fixed values, right down to the article IDs.",
+          "Refaites le décompte. Vous devriez obtenir 20 articles. Une fois le serveur lancé, ouvrez <code>/article/the-shortest-map</code>. On connaît l’adresse à l’avance parce que <code>fixtures.sql</code> fixe les valeurs, jusqu’aux identifiants des articles."
+        ]
+      }
+    ],
+    "tips": [
+      [
+        "If <code>psql</code> sees the tables and RWF cannot, compare their PostgreSQL settings. A defined <code>DATABASE_URL</code> can override the launcher’s PG variables.",
+        "Si <code>psql</code> trouve les tables et que RWF les cherche en vain, comparez leurs réglages PostgreSQL. Une valeur de <code>DATABASE_URL</code> peut prendre le pas sur les variables PG du lanceur."
+      ],
+      [
+        "A second import can hit duplicate keys. Keep the public demo accounts out of shared databases.",
+        "PostgreSQL refusera un deuxième chargement à cause des clés déjà présentes. Ne chargez jamais ces comptes de démonstration publics dans une base partagée."
+      ]
+    ]
+  },
+  "conception": {
+    "title": ["Why migrations come before generation", "Pourquoi la migration précède la génération"],
+    "intro": [
+      "A migration in a Git checkout describes the database you intend to have. RWF checks queries against the one PostgreSQL can see.",
+      "Une migration dans Git décrit la base que vous voulez obtenir. RWF vérifie les requêtes sur celle que PostgreSQL voit réellement."
+    ],
+    "section": ["Which table owns this UUID?", "À quelle table appartient cet UUID ?"],
+    "lead": [
+      "Both <code>articles.id</code> and <code>users.id</code> are UUIDs. A comment points to one of each. The foreign keys in the live schema tell the generator which identifier belongs in <code>article_id</code> and which in <code>author_id</code>. Apply the migration to an empty local database before generating Journal.",
+      "Les colonnes <code>articles.id</code> et <code>users.id</code> contiennent toutes deux des UUID. Chaque commentaire fait référence à un article et à un auteur. Les clés étrangères du schéma réel indiquent au générateur quel identifiant convient à <code>article_id</code> et lequel à <code>author_id</code>. Appliquez la migration à une base locale vide avant de générer Journal."
+    ],
+    "detail": [
+      "The migration defines accounts, external login bindings, articles, comments, follows and favorites. Sessions have a different lifetime and travel in encrypted cookies. <code>rwf install-refresh</code> looks for existing tables to attach notification triggers to. Run it again when a migration adds a table you want to watch.",
+      "La migration définit les comptes, les liens avec des identités externes, les articles, les commentaires, les abonnements et les favoris. Les sessions voyagent dans des cookies chiffrés. La commande <code>rwf install-refresh</code> cherche les tables existantes pour y poser des déclencheurs de notification. Relancez-la quand une migration ajoute une table à surveiller."
+    ],
+    "steps": [
+      {
+        "id": "fixtures",
+        "title": ["What belongs in the sample data?", "Que mettre dans les données d’exemple ?"],
+        "lead": [
+          "The compiler can check a query that joins authors to articles even if both tables are empty. A browser test that follows Camille’s profile link needs Camille to exist. That is a good reason to keep sample rows in a separate file.",
+          "Le compilateur peut vérifier une jointure entre auteurs et articles même si les deux tables sont vides. Un test qui suit le lien vers le profil de Camille a besoin que Camille existe. Voilà une bonne raison de garder les lignes d’exemple dans un fichier à part."
+        ],
+        "detail": [
+          "Fixed identifiers make a failing test easy to repeat on a fresh database. They also mean two copies of the data cannot coexist. Load this file once per new schema, only in your own disposable database.",
+          "Avec des identifiants fixes, on reproduit facilement un échec sur une base neuve. Deux copies des données entreraient en conflit. Chargez ce fichier une fois par nouveau schéma, uniquement dans votre propre base jetable."
+        ]
+      }
+    ],
+    "tips": [
+      [
+        "Use the same PG variables for <code>psql</code> and <code>rwf</code>. Check for a conflicting <code>DATABASE_URL</code> before tracking down a missing column.",
+        "Utilisez les mêmes variables PG pour <code>psql</code> et <code>rwf</code>. Avant de chercher une colonne manquante, vérifiez que <code>DATABASE_URL</code> ne désigne pas une autre base."
+      ],
+      [
+        "To test migrations and fixtures without loading public accounts into a shared database, run <code>rwf db check</code> as a non-root user. Its temporary cluster disappears when the command exits.",
+        "Pour tester les migrations et les données de démonstration sans introduire de comptes publics dans une base partagée, lancez <code>rwf db check</code> avec un utilisateur ordinaire. L’instance temporaire disparaît à la fin de la commande."
+      ]
+    ]
+  }
+}

@@ -23,7 +23,7 @@ jobs:
           persist-credentials: false
       - uses: actions/configure-pages@v5
         id: pages
-      - name: Build and check both languages
+      - name: Export and check both languages with RWF
         env:
           PAGES_BASE_PATH: ${{ steps.pages.outputs.base_path }}
           POSTHOG_PROJECT_TOKEN: ${{ vars.POSTHOG_PROJECT_TOKEN }}
@@ -31,6 +31,10 @@ jobs:
         run: |
           bash site/build.sh
           bash site/check.sh
+      - name: Package Linux and macOS launchers
+        run: |
+          bash cli/build.sh dist/cli --all
+          bash tests/install.sh dist/cli
       - uses: actions/upload-pages-artifact@v4
         with:
           path: dist

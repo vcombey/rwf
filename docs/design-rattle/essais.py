@@ -48,7 +48,7 @@ def experiment(work, pg, rt, variant, db):
         run("bash", src / "tools/stage.sh", kind, src / kind, *args)
     psql = ["docker", "exec", "-i", pg, "psql", "-Xq", "-v", "ON_ERROR_STOP=1", "-U", "postgres"]
     run(*psql, "-c", "CREATE DATABASE " + db)
-    for sql in [*sorted((app / "Migrations").glob("*.sql")), app / "Fixtures.sql"]:
+    for sql in [*sorted((app / "migrations").glob("*.sql")), app / "fixtures.sql"]:
         run(*psql, db, input=sql.read_bytes())
     cmd = ["docker", "exec", "-i", "-e", "PGDATABASE=" + db, "-w", "/work/" + db, rt]
     key = hashlib.sha256()

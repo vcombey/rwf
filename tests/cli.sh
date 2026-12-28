@@ -25,6 +25,14 @@ grep -q 'Missing application verification source specs/policy.rt' log
 touch laws/policy.rt
 if bash "${cli%/*}/tools/stage.sh" app "$dir/collision" laws laws 2>log; then exit 1; fi
 grep -q 'policy.rt conflicts with the verification library specs/policy.rt' log
+"$cli" new journal --journal
+unexpected=$(LC_ALL=C find hello journal -name '*[A-Z]*' ! -name README.md)
+[[ -z $unexpected ]] || { echo "Expected lowercase application paths: $unexpected" >&2; exit 1; }
+[[ -s journal/migrations/000_journal_schema.sql && -s journal/fixtures.sql ]]
+bash "${cli%/*}/tools/stage.sh" app "$dir/verified" journal journal
+for folder in specs proofs; do
+    cmp "journal/$folder/lib.antt" "verified/$folder/Lib.antt"
+done
 # Cross two batch boundaries. Treat both jq syntax in paths and UTF-8 source
 # contents as data, and rediscover the files after a rename and a removal.
 mkdir packed

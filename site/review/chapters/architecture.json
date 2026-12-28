@@ -1,0 +1,54 @@
+{
+  "atelier": {
+    "title": ["Find a generated type", "Retrouver un type généré"],
+    "intro": [
+      "Journal’s health check returns a HealthResponse. Where is that type defined? Follow it from OpenAPI into the native application.",
+      "Dans Journal, l’action qui répond à /healthz renvoie une valeur de type HealthResponse. Où le compilateur trouve-t-il sa définition ?"
+    ],
+    "section": ["Look inside the build directory", "Explorer les fichiers de compilation"],
+    "lead": [
+      "Open <code>examples/journal/routes/healthz/get.rt</code>. The action imports <code>crate::generated::*</code>, yet there is no <code>generated.rt</code> next to the routes. With Journal’s migration applied and the same PostgreSQL settings, run these commands from the repository root.",
+      "Ouvrez <code>examples/journal/routes/healthz/get.rt</code>. L’action importe <code>crate::generated::*</code>. Pourtant, aucun fichier <code>generated.rt</code> ne figure à côté des routes. Une fois la migration de Journal appliquée, gardez les mêmes réglages PostgreSQL et lancez ces commandes à la racine du dépôt."
+    ],
+    "detail": [
+      "Search <code>/tmp/journal-modules/generated.rt</code> for <code>HealthResponse</code>, then look up <code>health</code> in <code>examples/journal/openapi.yaml</code>. The generator builds types and bindings from that contract, the message catalog and the live database schema. <code>rwf check</code> goes one step further and verifies the native application. This second executable contains the HTTP server, JSON codecs and PostgreSQL client.",
+      "Cherchez <code>HealthResponse</code> dans <code>/tmp/journal-modules/generated.rt</code>, puis <code>health</code> dans <code>examples/journal/openapi.yaml</code>. Le générateur produit les types et les liaisons à partir du contrat, du catalogue de messages et du schéma réel de la base. La commande <code>rwf check</code> va plus loin et vérifie aussi l’application native. Ce deuxième exécutable embarque le serveur HTTP, les codecs JSON et le client PostgreSQL."
+    ],
+    "tips": [
+      [
+        "To trace a generated module back to your code, look it up in <code>sources.json</code>. Edit the original file. Pick an unused <code>--out</code> path for the next run.",
+        "Pour retrouver le fichier d’origine d’un module, consultez <code>sources.json</code>. Modifiez ce fichier d’origine et choisissez un chemin <code>--out</code> libre pour la prochaine génération."
+      ],
+      [
+        "Seeing an old response after an edit? Check the <code>rwf dev</code> log. It waits for successful compiler verdicts on both executables before replacing the running server.",
+        "Une ancienne réponse s’affiche après une modification ? Consultez la sortie de <code>rwf dev</code>. Le lanceur attend le feu vert du compilateur pour les deux exécutables avant de remplacer le serveur en cours."
+      ]
+    ]
+  },
+  "conception": {
+    "title": ["Why RWF builds two programs", "Pourquoi RWF compile deux programmes"],
+    "intro": [
+      "A column can disappear while every line of Rattle stays the same. RWF brings the database into the build so you can catch the mismatch before the first request.",
+      "Une colonne peut disparaître sans qu’une ligne de Rattle ait changé. RWF consulte la base pendant la compilation pour repérer ce décalage avant la première requête."
+    ],
+    "section": ["What the compiler needs to know", "Ce que le compilateur doit savoir"],
+    "lead": [
+      "Suppose an action reads <code>articles.slug</code>. PostgreSQL knows whether the column exists. Rattle can check how the action uses the value once it has a type for it. The first program, the generator, connects those two checks. To examine its work, run this from the repository root against Journal’s migrated database.",
+      "Imaginons une action qui lit <code>articles.slug</code>. PostgreSQL sait si la colonne existe. Rattle peut vérifier l’usage qu’en fait l’action dès qu’il connaît le type de la valeur. Le premier programme, le générateur, fait le lien entre les deux contrôles. Pour voir son travail, lancez ces commandes à la racine du dépôt sur la base de Journal déjà migrée."
+    ],
+    "detail": [
+      "The generator asks PostgreSQL to prepare the SQL and reads OpenAPI and the message catalog. Among its outputs, <code>generated.rt</code> supplies the types and bindings used by the second program. That native application handles HTTP, encodes and decodes JSON and talks to PostgreSQL itself. The price of checking SQL this early is that even a build needs access to a representative schema.",
+      "Le générateur demande à PostgreSQL de préparer les requêtes et lit le contrat OpenAPI et le catalogue de messages. Parmi les fichiers qu’il produit, <code>generated.rt</code> fournit les types et les liaisons au second programme. Cette application native traite les requêtes HTTP, lit et écrit le JSON et communique elle-même avec PostgreSQL. Vérifier le SQL si tôt a un coût. Même pour compiler, il faut pouvoir joindre une base dont le schéma est à jour."
+    ],
+    "tips": [
+      [
+        "Generation alone stops short of checking the application. Use <code>rwf check</code> for both compiler verdicts. If a rebuild fails, <code>rwf dev</code> keeps the last verified program running.",
+        "La génération s’arrête avant la vérification de l’application. Utilisez <code>rwf check</code> pour obtenir les deux verdicts du compilateur. En cas d’échec, <code>rwf dev</code> garde en service la dernière version vérifiée."
+      ],
+      [
+        "A fix made in a generated module disappears on the next build. Follow <code>sources.json</code> back to the source file.",
+        "Une correction faite dans un module généré se perd dès la compilation suivante. Remontez au fichier source à l’aide de <code>sources.json</code>."
+      ]
+    ]
+  }
+}

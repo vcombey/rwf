@@ -1,0 +1,118 @@
+{
+  "atelier": {
+    "title": ["Make a proof fail on purpose", "Faire échouer une preuve exprès"],
+    "intro": [
+      "Journal serves ten articles at a time. How far could you let someone page through the feed before the offset stopped fitting in an integer?",
+      "Journal affiche dix articles par page. Jusqu’où pourrait-on feuilleter le journal avant que le nombre d’articles à sauter ne tienne plus dans un entier ?"
+    ],
+    "section": ["Get a clean run first", "Partir d’une version qui passe les contrôles"],
+    "lead": [
+      "Start at the repository root. You can run the first three commands on the host. For the last one, use your isolated Rattle environment with Journal’s schema installed in PostgreSQL.",
+      "Placez-vous à la racine du dépôt. Les trois premières commandes peuvent tourner sur votre machine habituelle. Pour la dernière, retrouvez l’environnement Rattle isolé et la base PostgreSQL où vous avez installé le schéma de Journal."
+    ],
+    "detail": [
+      "The launcher test stands in for the compiler and simulates both success and failure. The next two commands exercise the formatter and check the actual files. Only the last one asks Rattle to verify Journal. Keep its result as a baseline.",
+      "Le test du lanceur remplace le compilateur par un programme qui simule tour à tour un succès et un échec. Les deux commandes suivantes testent le formateur puis contrôlent les fichiers du projet. Seule la dernière demande à Rattle de vérifier Journal. Gardez son résultat comme point de comparaison."
+    ],
+    "steps": [
+      {
+        "id": "bounds",
+        "title": ["Try page 214,748,365 on paper", "Faire le calcul pour la page 214 748 365"],
+        "lead": [
+          "Read the multiplication first. The page index starts at zero. Page 2 skips 20 articles. Now multiply 214,748,365 by ten. The answer is three more than the largest signed 32-bit integer.",
+          "Lisez d’abord la multiplication. Les pages sont numérotées à partir de zéro. Pour la page 2, on saute donc 20 articles. Multipliez maintenant 214 748 365 par dix. Vous dépassez de trois unités le plus grand entier signé sur 32 bits."
+        ],
+        "detail": [
+          "Look up <code>PageNumber</code> in <code>examples/journal/openapi.yaml</code>. Its maximum is 99,999. RWF carries the bounds into the generated type as ghost fields that Rattle can use in proofs. The largest offset is therefore 999,990. In <code>tests/pagination.sh</code>, look for <code>wide.json</code>. The test raises the maximum in a copy and checks that verification fails specifically in <code>page_offset</code>.",
+          "Cherchez <code>PageNumber</code> dans <code>examples/journal/openapi.yaml</code>. Le maximum retenu est de 99 999. RWF inscrit les bornes dans des champs dits « fantômes » du type généré. Rattle peut ainsi établir que le décalage vaut au plus 999 990. Dans <code>tests/pagination.sh</code>, repérez <code>wide.json</code>. Le test relève la limite dans une copie et vérifie que l’échec porte bien sur <code>page_offset</code>."
+        ]
+      },
+      {
+        "id": "laws",
+        "title": ["Predict which rule will break next", "Prévoir quelle règle cédera ensuite"],
+        "lead": [
+          "Suppose you lower <code>NewPassword.minLength</code> to six. Which of the two functions below will lose its proof? Read the conditions after <code>ensures</code> before you look at their bodies.",
+          "Supposons que vous rameniez <code>NewPassword.minLength</code> à six. Laquelle des deux fonctions ci-dessous perdra sa preuve ? Lisez les conditions après <code>ensures</code> avant de regarder le corps des fonctions."
+        ],
+        "detail": [
+          "A seven-character password now supplies a counterexample to the first law. The upper limit still holds. The script also removes <code>ArticleSlug.not</code> and lets an overlong title through a copy of the constructor. In each case it expects a particular failure. A valid title must contain 1 to 200 Unicode scalar values.",
+          "Un mot de passe de sept caractères suffit désormais à contredire la première loi. La limite supérieure tient toujours. Le script retire aussi <code>ArticleSlug.not</code> et laisse passer un titre trop long dans une copie du constructeur. Chaque fois, il attend un échec précis. Un titre valide doit compter entre 1 et 200 valeurs scalaires Unicode."
+        ]
+      },
+      {
+        "id": "proof",
+        "title": ["Change the expected answer", "Changer la réponse attendue"],
+        "lead": [
+          "Imagine an update that affects two rows. What status should the reader get? Run <code>bash tests/policies.sh</code> in the Rattle environment. This experiment needs neither a database nor a running server.",
+          "Imaginez qu’une mise à jour touche deux lignes. Quel statut doit recevoir le lecteur ? Lancez <code>bash tests/policies.sh</code> dans l’environnement Rattle. Cet essai se passe de base de données et de serveur."
+        ],
+        "detail": [
+          "Two rows give 500. One gives 303. Zero gives 404. Rattle checks every possible row count and draft size against <code>specs/lib.antt</code>. The script then alters each specification in turn and expects the proof to fail. A passing run includes those rejections. You still need a database test to find out how many rows the real query changes.",
+          "Deux lignes donnent 500, une seule donne 303 et aucune donne 404. Rattle compare chaque nombre de lignes et chaque taille de brouillon possibles aux règles de <code>specs/lib.antt</code>. Le script modifie ensuite chaque spécification à tour de rôle. Les échecs de preuve attendus font partie d’un test réussi. Pour savoir combien de lignes la requête modifie réellement, il reste à la tester en base."
+        ]
+      }
+    ],
+    "tips": [
+      ["If the formatter cannot start, set <code>CHROMIUM</code> to a local browser executable.", "Si le formateur ne démarre pas, indiquez le chemin de l’exécutable du navigateur dans <code>CHROMIUM</code>."],
+      ["For a second experiment, find <code>json_is_never_an_htmx_fragment</code> in <code>laws.rt</code>. Follow its call into <code>native/rules.rt</code>. Which argument tells RWF whether the browser expects HTML?", "Pour poursuivre l’expérience, cherchez <code>json_is_never_an_htmx_fragment</code> dans <code>laws.rt</code>. Suivez son appel dans <code>native/rules.rt</code>. Quel argument indique si le navigateur attend du HTML ?"]
+    ]
+  },
+  "conception": {
+    "title": ["What a passing build tells you", "Jusqu’où va la preuve ?"],
+    "intro": [
+      "A test can show that page 2 skips twenty articles. Journal makes a stronger promise about the arithmetic and a much narrower one about what the database will do.",
+      "Un test peut montrer qu’à la page 2 on saute vingt articles. Journal en dit bien plus sur le calcul du décalage, et beaucoup moins sur ce que fera la base."
+    ],
+    "section": ["Three different questions", "Trois questions à distinguer"],
+    "lead": [
+      "The launcher must keep serving the previous build when a compilation fails. The formatter must preserve significant spaces between links in the rendered page. And a function marked <code>#[total]</code> must meet its contract for every input it accepts. Each claim calls for different evidence.",
+      "Quand la compilation échoue, le lanceur doit continuer à servir la version précédente. Quand on reformate une vue, les espaces entre deux liens doivent survivre. Et quand une fonction porte <code>#[total]</code>, elle doit respecter son contrat pour toute entrée admise. Comment vérifier chacune de ces affirmations ?"
+    ],
+    "detail": [
+      "A stand-in compiler gives the launcher test control over the exact moment of failure. Formatting tests compare examples, then <code>fmt --check</code> checks the project sources. For the last command, Rattle needs an isolated environment with Journal’s PostgreSQL schema. That schema supplies information the generator needs before Rattle can reason about the application.",
+      "Un compilateur de substitution permet au test du lanceur de provoquer la panne au moment voulu. Le formateur se teste sur des exemples, puis <code>fmt --check</code> contrôle les sources du projet. La dernière commande exige l’environnement isolé de Rattle et le schéma PostgreSQL de Journal. Le générateur consulte ce schéma avant que Rattle puisse raisonner sur l’application."
+    ],
+    "steps": [
+      {
+        "id": "bounds",
+        "title": ["The multiplication starts in OpenAPI", "La multiplication commence dans OpenAPI"],
+        "lead": [
+          "Nothing in the body of this function checks for overflow. Its argument already carries the fact that makes multiplication safe.",
+          "Le corps de cette fonction ne vérifie jamais si le produit déborde. L’information qui justifie la multiplication est déjà dans le type de son argument."
+        ],
+        "detail": [
+          "The generated constructor for <code>PageNumber</code> accepts 0 through 99,999. Its postconditions and ghost fields make these bounds available to the verifier. Multiplying by ten gives at most 999,990, well within an <code>i32</code>. Widening a public API can therefore break a proof deep in a view component even if the Rattle source never changes.",
+          "Le constructeur de <code>PageNumber</code> accepte les valeurs de 0 à 99 999. Le générateur traduit ces bornes en postconditions et en champs fantômes que le vérificateur peut exploiter. Le produit par dix vaut au plus 999 990, ce qui tient largement dans un <code>i32</code>. Élargir une API publique peut donc invalider une preuve dans un composant de vue sans qu’on ait touché à son code Rattle."
+        ]
+      },
+      {
+        "id": "laws",
+        "title": ["Who chose the number eight?", "Qui a choisi le nombre huit ?"],
+        "lead": [
+          "If both the constructor and the expected password length came from the same schema, changing the minimum to six would change both sides of the comparison. You would lose the eight-character rule in silence.",
+          "Si le constructeur et la longueur attendue du mot de passe provenaient tous deux du même schéma, passer le minimum à six modifierait les deux termes de la comparaison. L’exigence des huit caractères disparaîtrait en silence."
+        ],
+        "detail": [
+          "Journal records that requirement independently in <code>laws.rt</code>. It is one of 41 application laws. Others rely on <code>native/rules.rt</code> for HTML escaping, URL encoding, secret fields, form and HTMX behaviour, loading, CSRF, OAuth and mail. In <code>tests/pagination.sh</code>, weakening <code>NewPassword.minLength</code> or removing <code>ArticleSlug.not</code> must break the corresponding proof. A separate invariant keeps titles within 1 to 200 Unicode scalar values.",
+          "Journal consigne cette exigence séparément dans <code>laws.rt</code>. C’est l’une des 41 lois de l’application. D’autres s’appuient sur les règles de <code>native/rules.rt</code> pour l’échappement HTML, les URL, les champs secrets, les formulaires, HTMX, le chargement, le CSRF, OAuth et le courrier. Dans <code>tests/pagination.sh</code>, abaisser <code>NewPassword.minLength</code> ou retirer <code>ArticleSlug.not</code> doit faire échouer la preuve correspondante. Un autre invariant borne les titres à une longueur de 1 à 200 valeurs scalaires Unicode."
+        ]
+      },
+      {
+        "id": "proof",
+        "title": ["Where SQL takes over", "Ce qui reste à vérifier en base"],
+        "lead": [
+          "The update policy takes a count. It knows nothing about the statement that produced it. That small choice is what lets Rattle consider the case where a query meant for one article updates two.",
+          "La règle de mise à jour reçoit un nombre de lignes. Elle ignore tout de la requête qui l’a produit. On peut ainsi étudier le cas où une commande censée modifier un seul article en touche deux."
+        ],
+        "detail": [
+          "For that count the policy returns 500. <code>bash tests/policies.sh</code> checks the update and draft decisions for all inputs and then deliberately falsifies each specification. Even a correct policy cannot tell you whether the one row you updated was the right article. That question belongs in a test against PostgreSQL.",
+          "Pour deux lignes, la règle renvoie 500. Le script <code>bash tests/policies.sh</code> vérifie les décisions de mise à jour et de validation du brouillon pour toutes les entrées, puis fausse chaque spécification à tour de rôle. Il reste une question, même si une seule ligne a changé. Était-ce le bon article ? C’est ce qu’il faut tester avec PostgreSQL."
+        ]
+      }
+    ],
+    "tips": [
+      ["If a proof breaks after a schema edit, compare the bounds with the first failing <code>ensures</code> clause before editing the function.", "Après une modification du schéma, confrontez les nouvelles bornes à la première clause <code>ensures</code> en échec avant de réécrire la fonction."],
+      ["If only formatting fails to start, check the browser path in <code>CHROMIUM</code>.", "Si seul le formateur refuse de démarrer, vérifiez le chemin du navigateur dans <code>CHROMIUM</code>."]
+    ]
+  }
+}

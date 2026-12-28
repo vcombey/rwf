@@ -1,0 +1,43 @@
+openapi: 3.2.1
+info:
+  title: RWF website
+  version: 1.0.0
+paths:
+  /:
+    get:
+      operationId: landing
+      responses:
+        '200': {$ref: '#/components/responses/Document'}
+  /code/:
+    get:
+      operationId: explorer
+      responses:
+        '200': {$ref: '#/components/responses/Document'}
+  /guide/:
+    get:
+      operationId: guide
+      responses:
+        '200': {$ref: '#/components/responses/Document'}
+  /recherche/:
+    get:
+      operationId: search
+      responses:
+        '200': {$ref: '#/components/responses/Document'}
+  /chapitres/{slug}/:
+    get:
+      operationId: chapter
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '200': {$ref: '#/components/responses/Document'}
+        '404': {description: Unknown chapter}
+components:
+  responses:
+    Document:
+      description: Static HTML document
+      content:
+        text/html:
+          schema: {type: string}

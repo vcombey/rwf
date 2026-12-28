@@ -1,0 +1,158 @@
+{
+  "atelier": {
+    "title": ["Follow a comment through HTMX", "Suivre un commentaire avec HTMX"],
+    "intro": [
+      "Journal adds your comment to the discussion even though the POST response is empty. Open the Network panel to see how.",
+      "Journal ajoute votre commentaire à la discussion alors que la réponse au POST est vide. Le panneau Réseau permet de suivre le trajet."
+    ],
+    "section": ["One address, two requests", "Une adresse, deux requêtes"],
+    "lead": [
+      "Sign in, open the browser’s Network panel and load <code>/article/readable-fixtures</code>. Filter by <code>comments</code>. The first request is a GET. Find <code>id=\"comment-form\"</code> in its response. HTMX picks out that form and places it below the article. Now submit a few spaces, correct the error with a sentence and post again.",
+      "Connectez-vous, ouvrez le panneau Réseau du navigateur et chargez <code>/article/readable-fixtures</code>. Filtrez sur <code>comments</code>. La première requête est un GET. Repérez <code>id=\"comment-form\"</code> dans la réponse. HTMX en extrait ce formulaire et le place sous l’article. Envoyez quelques espaces, corrigez l’erreur en écrivant une phrase et publiez à nouveau."
+    ],
+    "detail": [
+      "The first attempt leaves your text available for editing. On success the POST returns 204. The address stays put because <code>hx-push-url</code> is false, and <code>hx-swap=\"none\"</code> leaves the article in place. RWF clears <code>body</code> if it still contains what you sent. To find the new discussion, remove the filter and inspect the WebSocket messages. Auto Refresh delivers the updated HTML there.",
+      "Après le premier essai, le texte reste dans le champ pour que vous puissiez le corriger. Une fois le commentaire enregistré, le POST renvoie 204. L’adresse reste la même grâce à <code>hx-push-url=\"false\"</code> et <code>hx-swap=\"none\"</code> laisse l’article en place. RWF vide <code>body</code> si le champ contient toujours le texte envoyé. Retirez le filtre et ouvrez les messages WebSocket. C’est par là qu’Auto Refresh fait parvenir le HTML de la discussion à jour."
+    ],
+    "tips": [
+      [
+        "To change the prompt, edit the named <code>label</code> argument of <code>Textarea</code>. The button caption belongs to <code>Submit</code>. Both tags call ordinary view functions.",
+        "Pour modifier l’invite, changez l’argument nommé <code>label</code> de <code>Textarea</code>. Le libellé du bouton appartient à <code>Submit</code>. Chacune de ces balises appelle une fonction de vue."
+      ],
+      [
+        "If a 204 clears the field but the comment only appears on reload, check the WebSocket and the database triggers before changing the POST action.",
+        "Si le champ se vide après une 204 et que le commentaire apparaît seulement au rechargement, vérifiez la connexion WebSocket et les déclencheurs en base avant de toucher à l’action POST."
+      ]
+    ]
+  },
+  "conception": {
+    "title": ["When HTMX needs HTML", "Quand HTMX a besoin de HTML"],
+    "intro": [
+      "Loading a comment form requires HTML. Saving a comment can succeed without returning a single character.",
+      "Il faut du HTML pour afficher le formulaire. L’enregistrement du commentaire peut réussir sans renvoyer un seul caractère."
+    ],
+    "section": ["The consumer decides what counts as a response", "À quoi va servir la réponse ?"],
+    "lead": [
+      "Imagine replacing the form with an API response. Even well-formed JSON can contain text that a browser interprets as markup. Journal’s article view uses <code>hx-get</code> and <code>hx-select=\"#comment-form\"</code> to fetch a piece of HTML. RWF checks that the operation declared for that typed URL can supply HTML. The form itself has a different use for the very same address.",
+      "Imaginez que le formulaire soit remplacé par la réponse d’une API. Même un JSON parfaitement valide peut contenir du texte que le navigateur interprétera comme du balisage. La vue de l’article utilise <code>hx-get</code> et <code>hx-select=\"#comment-form\"</code> pour extraire du HTML. RWF vérifie que l’opération déclarée pour cette URL typée peut en fournir. Le formulaire fait un autre usage de la même adresse."
+    ],
+    "detail": [
+      "The method comes from <code>method=\"post\"</code>. Repeating it inside <code>url!</code> would give the two declarations a chance to disagree. The named arguments on <code>Textarea</code> and <code>Submit</code> describe the controls. The form asks for no history entry and no swap, so a 204 is enough to acknowledge the write. Auto Refresh updates the discussion for every reader, including the writer.",
+      "C’est <code>method=\"post\"</code> qui fixe la méthode. La répéter dans <code>url!</code> donnerait deux indications susceptibles de se contredire. Les arguments nommés de <code>Textarea</code> et de <code>Submit</code> décrivent les contrôles. Le formulaire laisse en place le contenu de la page et ne modifie pas l’historique. Un statut 204 suffit donc à confirmer l’écriture. Auto Refresh actualise la discussion pour tous les lecteurs, y compris celui qui vient d’écrire."
+    ],
+    "tips": [
+      [
+        "Keep <code>method</code> and <code>action</code> on the form for automatic validation. An error leaves the draft editable. After a 204, RWF clears <code>body</code> only if the reader has not started typing something else.",
+        "Gardez <code>method</code> et <code>action</code> sur le formulaire pour bénéficier de la validation automatique. En cas d’erreur, le brouillon reste modifiable. Après une 204, RWF ne vide <code>body</code> que si le lecteur n’a rien changé depuis l’envoi."
+      ],
+      [
+        "The contract can rule out a JSON-only source. Check in the browser that the selected form is actually present. If the save succeeds but the list stays stale, inspect the WebSocket.",
+        "Le contrat permet d’écarter une route qui ne renvoie que du JSON. Vérifiez dans le navigateur que la réponse contient bien le formulaire attendu. Si la liste reste inchangée après une écriture réussie, inspectez la connexion WebSocket."
+      ]
+    ]
+  },
+  "reseau": {
+    "title": ["Post once, watch two tabs", "Un commentaire dans deux onglets"],
+    "intro": [
+      "When you post a comment in Journal, other readers see it while they’re still writing their own. You can try both sides of that exchange with one account and two tabs.",
+      "Dans Journal, un lecteur peut voir votre commentaire apparaître pendant qu’il rédige le sien. Un seul compte et deux onglets suffisent pour observer ce qui se passe de chaque côté."
+    ],
+    "section": ["Find the form in the response", "Retrouver le formulaire dans la réponse"],
+    "lead": [
+      "Sign in to your local copy of Journal and open the same article in two tabs. In each tab, open the Network panel in your browser’s developer tools and reload the page. In the first tab, look for a GET request whose path ends in <code>/comments</code>.",
+      "Connectez-vous à Journal en local et ouvrez le même article dans deux onglets. Dans chacun, ouvrez le panneau Réseau des outils de développement du navigateur, puis rechargez la page. Dans le premier onglet, repérez le GET dont l’adresse se termine par <code>/comments</code>."
+    ],
+    "file": "examples/journal/routes/article/[slug]/get.rt",
+    "lines": [91, 97],
+    "detail": [
+      "Open the response and look for <code>id=\"comment-form\"</code>. There’s a link back to the article just above the form. You won’t see that link below the article. When the page loads, <code>hx-trigger=\"load\"</code> starts the request and <code>hx-select</code> picks out just the form. That piece of the response is the HTMX fragment.",
+      "Ouvrez la réponse et cherchez <code>id=\"comment-form\"</code>. Juste au-dessus du formulaire se trouve un lien « Back to article ». Sous l’article, ce lien a disparu. Au chargement, <code>hx-trigger=\"load\"</code> déclenche la requête et <code>hx-select</code> ne retient que le formulaire. Ce morceau de la réponse, c’est le fragment HTMX."
+    ],
+    "steps": [
+      {
+        "id": "post",
+        "title": ["Publish in the first tab", "Publier dans le premier onglet"],
+        "lead": [
+          "Start a comment in the second tab and leave it unfinished. In the first tab, type a different sentence and click <code>Post comment</code>. Find the POST to the same address. Its status is <code>204 No Content</code>. The response body is empty.",
+          "Dans le second onglet, commencez un commentaire sans l’envoyer. Revenez au premier, écrivez une autre phrase et cliquez sur <code>Post comment</code>. Repérez le POST à la même adresse. Le serveur a répondu <code>204 No Content</code>. Le corps de la réponse est vide."
+        ],
+        "file": "examples/journal/routes/article/[slug]/comments/get.rt",
+        "lines": [11, 20],
+        "detail": [
+          "The form tells HTMX to leave the page in place with <code>hx-swap=\"none\"</code>. RWF clears the <code>body</code> field on a 204 if it still holds the text you sent. Check that the box is empty, then switch to the second tab. Your sentence has joined the discussion there too, and your draft is still in the box.",
+          "Avec <code>hx-swap=\"none\"</code>, le formulaire indique à HTMX de ne rien remplacer dans la page. À réception du 204, RWF vide le champ <code>body</code> s’il contient encore le texte envoyé. Vérifiez que le champ est vide, puis passez au second onglet. Votre phrase a rejoint la discussion là aussi, et votre brouillon est toujours dans le champ."
+        ]
+      },
+      {
+        "id": "refresh",
+        "title": ["Trace the update", "Retrouver le texte publié"],
+        "lead": [
+          "In the second tab, open the messages for the <code>/_rwf/live</code> WebSocket in the Network panel. Look for your sentence in the HTML received over this connection.",
+          "Dans le panneau Réseau du second onglet, ouvrez les messages de la connexion WebSocket <code>/_rwf/live</code>. Cherchez votre phrase dans le HTML reçu par cette connexion."
+        ],
+        "file": "examples/journal/routes/article/[slug]/get.rt",
+        "lines": [215, 217],
+        "detail": [
+          "Journal checks which article the new comment belongs to. When <code>c.article_id</code> matches the article on screen, Auto Refresh renders the article again and sends the updated HTML to both tabs. Look back at <code>hx-preserve</code> in the first excerpt. It keeps the form in place during the update, which is why your draft survives.",
+          "Journal vérifie à quel article appartient le nouveau commentaire. Quand <code>c.article_id</code> correspond à l’article affiché, Auto Refresh produit une nouvelle version HTML de l’article et l’envoie aux deux onglets. Revenez au premier extrait. L’attribut <code>hx-preserve</code> protège le formulaire pendant cette mise à jour. C’est pour cela que vous avez retrouvé votre brouillon intact."
+        ]
+      }
+    ],
+    "tips": [[
+      "If you got a 204 but the comment is missing, reload the first tab before posting again. If the comment appears, the save worked. Check the <code>/_rwf/live</code> connection.",
+      "Si le commentaire reste invisible après un 204, rechargez le premier onglet avant de publier à nouveau. S’il apparaît, l’enregistrement a réussi. Vérifiez alors la connexion <code>/_rwf/live</code>."
+    ]]
+  },
+  "typage": {
+    "title": ["One URL, two response types", "Une adresse, deux réponses"],
+    "intro": [
+      "In Journal, the form for writing a comment comes from the same address that receives the comment. The browser needs HTML to display the form. Once the server saves the comment, an empty response will do.",
+      "Dans Journal, le navigateur va chercher le formulaire de commentaire à l’adresse même où il enverra le texte. Pour afficher le formulaire, il lui faut du HTML. Une fois le commentaire enregistré, une réponse vide suffit."
+    ],
+    "section": ["What the link expects", "Ce que le lien attend"],
+    "lead": [
+      "For a signed-in reader, the article starts with a link where the form will go. When the page loads, HTMX fetches the form without leaving the article.",
+      "Quand le lecteur est connecté, Journal place d’abord un lien à l’endroit prévu pour le formulaire. Dès le chargement de la page, HTMX récupère le formulaire sans quitter l’article."
+    ],
+    "file": "examples/journal/routes/article/[slug]/get.rt",
+    "lines": [92, 101],
+    "detail": [
+      "HTMX replaces the link with the element whose ID is <code>comment-form</code>. Suppose you change the GET operation in the API contract to return only JSON. The address still exists and still accepts GET, yet HTMX has no HTML to select from. RWF rejects this use of the URL at compile time.",
+      "HTMX remplace le lien par l’élément dont l’identifiant est <code>comment-form</code>. Imaginez maintenant que le contrat de l’API ne prévoie plus que du JSON pour ce GET. L’adresse existe toujours, le GET reste possible, mais HTMX n’a plus de HTML où chercher le formulaire. RWF refuse cet usage de l’URL à la compilation."
+    ],
+    "steps": [
+      {
+        "id": "post",
+        "title": ["What the form expects", "Ce que le formulaire attend"],
+        "lead": [
+          "Here’s the opening tag of the form HTMX just found. Compare its <code>action</code> with the link’s <code>hx-get</code>.",
+          "Voici la balise ouvrante du formulaire qu’HTMX vient d’extraire. Comparez son attribut <code>action</code> au <code>hx-get</code> du lien."
+        ],
+        "file": "examples/journal/routes/article/[slug]/comments/get.rt",
+        "lines": [11, 20],
+        "detail": [
+          "Both use the same <code>url!</code> expression. RWF checks the path and method together against the API contract. The link’s <code>hx-get</code> specifies GET. Here <code>method=\"post\"</code> specifies POST. If you also had to write the method inside <code>url!</code>, changing the form would mean keeping two declarations in sync. RWF reads the method where you’ve already written it.",
+          "RWF vérifie le couple chemin et méthode dans le contrat de l’API. Le chemin vient de la même expression <code>url!</code> dans les deux cas. Pour la méthode, RWF lit <code>hx-get</code> sur le lien et <code>method=\"post\"</code> sur le formulaire. En la précisant aussi dans <code>url!</code>, on risquerait de déclarer un GET dans un formulaire qui envoie un POST."
+        ]
+      },
+      {
+        "id": "response",
+        "title": ["Why the POST can return 204", "Pourquoi le POST peut répondre 204"],
+        "lead": [
+          "With <code>hx-swap=\"none\"</code>, HTMX has nothing to replace. After the database write, the handler can end here.",
+          "Avec <code>hx-swap=\"none\"</code>, HTMX n’a rien à remplacer. Après l’écriture en base, le traitement du POST peut donc s’arrêter ici."
+        ],
+        "file": "examples/journal/routes/article/[slug]/comments/post.rt",
+        "lines": [11, 16],
+        "detail": [
+          "The 204 confirms the save. Auto Refresh sends the updated discussion over a WebSocket to everyone reading the article, including the author of the comment. Returning the discussion in the POST as well would give the author two ways to receive the same update.",
+          "Le 204 confirme l’enregistrement. Auto Refresh envoie la discussion à jour par WebSocket à tous les lecteurs de l’article, y compris à l’auteur du commentaire. Si le POST renvoyait aussi la discussion, l’auteur recevrait deux fois la même mise à jour."
+        ]
+      }
+    ],
+    "tips": [[
+      "For a literal selector like <code>#comment-form</code> and a direct <code>url!</code> call, RWF also looks for the ID in the source. A conditional branch can still leave it out of the response. Check the HTML returned by the GET if the link stays on screen.",
+      "Avec un sélecteur littéral comme <code>#comment-form</code> et un appel direct à <code>url!</code>, RWF cherche aussi l’identifiant dans les sources. Une condition peut toutefois empêcher l’affichage du formulaire. Si le lien reste à l’écran, vérifiez le HTML renvoyé par le GET."
+    ]]
+  }
+}

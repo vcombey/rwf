@@ -1,0 +1,46 @@
+{
+  "atelier": {
+    "title": ["Read the same article as two people", "Les favoris de Camille vus par un autre lecteur"],
+    "intro": [
+      "Camille sees a filled heart. A visitor sees an outline. Both see the number three. One query accounts for all three details.",
+      "Camille voit un cœur plein. Une personne de passage voit un cœur vide. Toutes deux lisent le chiffre trois. Une requête explique ces trois détails."
+    ],
+    "section": ["Find the reader in the query", "Où le lecteur intervient-il dans la requête ?"],
+    "lead": [
+      "With fresh Journal fixtures, open <code>/article/the-evening-balcony</code> as Camille, then open it in a private window without signing in. Find both references to <code>article_favorites</code> below. Which one would give the same answer if you removed the session cookie?",
+      "Avec les données de démonstration intactes, ouvrez <code>/article/the-evening-balcony</code> avec le compte de Camille, puis dans une fenêtre privée sans vous connecter. Repérez les deux occurrences de <code>article_favorites</code>. Laquelle donnerait le même résultat si vous retiriez le cookie de session ?"
+    ],
+    "detail": [
+      "The count uses only the article ID. Three readers saved this article. The second subquery asks whether the current reader is among them, so <code>EXISTS</code> also checks <code>user_id</code>. A similar test on <code>follows</code> asks whether Camille follows Ines. Try removing the favorite as Camille and reload both windows. The count drops to two for everyone.",
+      "Le comptage ne dépend que de l’article. Trois personnes l’ont ajouté à leurs favoris. La seconde sous-requête demande si le lecteur en fait partie. Le test <code>EXISTS</code> porte donc aussi sur <code>user_id</code>. Sur la table <code>follows</code>, le même procédé permet de savoir si Camille suit Ines. Avec le compte de Camille, retirez l’article des favoris et rechargez les deux fenêtres. Le compteur passe à deux pour tout le monde."
+    ],
+    "tips": [
+      [
+        "For an anonymous reader, <code>{user}</code> is SQL <code>NULL</code>. No row matches <code>user_id = NULL</code>, so <code>EXISTS</code> yields false. The direct author comparison can itself yield null. That is why <code>owner</code> uses <code>coalesce</code>.",
+        "Pour un visiteur anonyme, <code>{user}</code> vaut <code>NULL</code> en SQL. Aucune ligne ne satisfait <code>user_id = NULL</code>, donc <code>EXISTS</code> vaut faux. La comparaison directe avec l’auteur peut, elle, produire une valeur nulle. D’où le <code>coalesce</code> de <code>owner</code>."
+      ]
+    ]
+  },
+  "conception": {
+    "title": ["SQL relationships without duplicate articles", "Interroger les relations sans dupliquer l’article"],
+    "intro": [
+      "Join an article to its three favorites and you get three rows. The page needs one article and two answers about its readers.",
+      "Joignez un article à ses trois favoris et vous obtenez trois lignes. La page attend un seul article et deux renseignements sur ses lecteurs."
+    ],
+    "section": ["What belongs in one row?", "Que mettre dans une ligne ?"],
+    "lead": [
+      "Journal needs the author’s name, so it joins <code>users</code> by primary key. For favorites the questions are different. How many readers saved the article? Is the current reader one of them? A join followed by <code>LIMIT 1</code> would throw away the very rows needed to answer those questions.",
+      "Pour obtenir le nom de l’auteur, Journal fait une jointure sur la clé primaire de <code>users</code>. Pour les favoris, deux questions se posent. Combien de personnes ont retenu cet article ? Le lecteur en fait-il partie ? Une jointure suivie de <code>LIMIT 1</code> écarterait précisément les lignes dont on a besoin pour répondre."
+    ],
+    "detail": [
+      "Each subquery contributes one value. The count covers all readers. <code>EXISTS</code> tests membership for this particular viewer, once for favorites and once for follows. The dotted aliases place those answers inside <code>ArticleDetails</code>. The route keeps the IDs and <code>owner</code> in its own <code>ArticleView</code>, so the HTML page can decide which controls to show without adding those fields to the public JSON.",
+      "Chaque sous-requête fournit une valeur. Le compteur englobe tous les lecteurs. <code>EXISTS</code> vérifie, pour le lecteur courant, s’il a mis l’article en favori et s’il suit l’auteur. Les alias à points rangent ces réponses dans <code>ArticleDetails</code>. La route garde les identifiants et <code>owner</code> dans son propre type <code>ArticleView</code>. Elle peut ainsi choisir les boutons à afficher sans ajouter ces champs au JSON public."
+    ],
+    "tips": [
+      [
+        "Test with no session. <code>EXISTS</code> is false when no row matches. A direct comparison such as <code>a.author_id = {user}</code> can yield SQL <code>NULL</code>. Journal supplies <code>false</code> with <code>coalesce</code> so the view always receives a boolean.",
+        "Faites un essai sans session. <code>EXISTS</code> vaut faux en l’absence de ligne correspondante. L’expression <code>a.author_id = {user}</code> peut produire un <code>NULL</code> SQL. Avec <code>coalesce</code>, Journal lui donne la valeur de repli <code>false</code> pour que la vue reçoive toujours un booléen."
+      ]
+    ]
+  }
+}

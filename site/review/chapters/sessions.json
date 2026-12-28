@@ -1,0 +1,58 @@
+{
+  "atelier": {
+    "title": ["Watch a session end", "Observer la fin d’une session"],
+    "intro": [
+      "Open the editor in one tab and sign out in another. What happens to the page you left open?",
+      "Ouvrez l’éditeur dans un onglet et déconnectez-vous dans un autre. Que devient la page restée ouverte ?"
+    ],
+    "section": ["Reload the editor", "Recharger l’éditeur"],
+    "lead": [
+      "Sign in to Journal. Open <code>/editor</code> and leave the form empty. Open <code>/settings</code> in another tab of the same browser profile. Enable Preserve log in the Network panel, choose Sign out and inspect the response to <code>POST /logout</code>. This is the entire action that produced it.",
+      "Connectez-vous à Journal. Ouvrez <code>/editor</code> et laissez le formulaire vide. Dans un second onglet du même profil de navigateur, ouvrez <code>/settings</code>. Activez la conservation du journal dans le panneau Réseau, cliquez sur « Se déconnecter » et repérez la réponse à <code>POST /logout</code>. Voici toute l’action qui l’a produite."
+    ],
+    "detail": [
+      "Look for <code>Max-Age=0</code> on the <code>rwf_session</code> cookie. <code>Redirect::SignOut</code> tells the browser to discard it and return home. The first tab may still show the editor. Reload it and Journal sends you to <code>/login</code>. The two tabs share cookies, even when they display different pages.",
+      "Repérez <code>Max-Age=0</code> sur le cookie <code>rwf_session</code>. Avec <code>Redirect::SignOut</code>, le navigateur reçoit l’ordre de supprimer ce cookie et de revenir à l’accueil. L’éditeur peut encore être visible dans le premier onglet. Rechargez-le et Journal vous renvoie à <code>/login</code>. Les onglets partagent leurs cookies même s’ils affichent des pages différentes."
+    ],
+    "tips": [
+      [
+        "Seeing <code>200</code> where the action says <code>303</code>? For an HTMX request, RWF sends <code>HX-Redirect</code> so the browser reloads the whole page under the new session.",
+        "Vous voyez un statut <code>200</code> alors que l’action annonce <code>303</code> ? Pour une requête HTMX, RWF envoie <code>HX-Redirect</code> afin que le navigateur recharge la page entière avec la nouvelle session."
+      ],
+      [
+        "Sign back in. <code>Redirect::SignIn</code> issues a new cookie with a fresh CSRF token. If an old form fails, reload it and submit it from the same browser profile.",
+        "Reconnectez-vous. <code>Redirect::SignIn</code> fournit un nouveau cookie avec un nouveau jeton CSRF. Si un ancien formulaire échoue, rechargez-le et envoyez-le depuis le même profil de navigateur."
+      ],
+      [
+        "RWF encrypts and authenticates the cookie with ChaCha20-Poly1305. It can check the session without a database query. Local runs keep a random key in <code>.rwf_session_key</code>. Set <code>RWF_SESSION_KEY</code> on every instance when you deploy.",
+        "RWF chiffre et authentifie le cookie avec ChaCha20-Poly1305. Il peut vérifier la session sans interroger la base. En local, il conserve une clé aléatoire dans <code>.rwf_session_key</code>. Au déploiement, définissez <code>RWF_SESSION_KEY</code> sur chaque instance."
+      ]
+    ]
+  },
+  "conception": {
+    "title": ["A session without a session table", "Une session sans table de sessions"],
+    "intro": [
+      "Journal can recognize a returning reader before it queries PostgreSQL. That choice also determines what signing out can do.",
+      "Journal peut reconnaître un lecteur avant la première requête PostgreSQL. Ce choix détermine aussi ce que la déconnexion peut garantir."
+    ],
+    "section": ["Which copy does sign-out erase?", "Quelle copie la déconnexion supprime-t-elle ?"],
+    "lead": [
+      "If every session had a database row, signing out could delete it. In RWF the browser holds the session itself. The <code>rwf_session</code> cookie carries an account ID when signed in, a CSRF token and an expiry time. ChaCha20-Poly1305 encrypts and authenticates these values. The server needs its key and the current time to check them.",
+      "Si chaque session occupait une ligne en base, la déconnexion pourrait supprimer cette ligne. Dans RWF, le navigateur conserve la session elle-même. Le cookie <code>rwf_session</code> contient un jeton CSRF, une date d’expiration et, après connexion, l’identifiant du compte. ChaCha20-Poly1305 chiffre et authentifie ces données. La clé du serveur et l’heure courante suffisent à les vérifier."
+    ],
+    "detail": [
+      "That explains the short action. <code>Redirect::SignOut</code> expires the browser’s cookie. A subsequent <code>Redirect::SignIn</code> issues a new one with a fresh CSRF token. The server keeps no list of revoked sessions. If another copy of the old cookie exists, it can remain valid until it expires or the server key changes. Changing the key affects every reader.",
+      "D’où la brièveté de l’action. <code>Redirect::SignOut</code> fait expirer le cookie dans le navigateur. À la prochaine connexion, <code>Redirect::SignIn</code> en fournit un autre avec un nouveau jeton CSRF. Le serveur ne tient aucun registre des sessions révoquées. Une copie de l’ancien cookie peut donc rester valable jusqu’à son expiration ou au changement de clé du serveur. Un changement de clé concerne tous les lecteurs."
+    ],
+    "tips": [
+      [
+        "If sign-in seems to come and go between requests, check that all instances share the same <code>RWF_SESSION_KEY</code>. In development a random key persists in <code>.rwf_session_key</code> across restarts.",
+        "Si la connexion semble se perdre d’une requête à l’autre, vérifiez que les instances partagent la même clé <code>RWF_SESSION_KEY</code>. En développement, le fichier <code>.rwf_session_key</code> conserve une clé aléatoire entre deux redémarrages."
+      ],
+      [
+        "Test with one browser profile so the form and cookie belong to the same session. After signing out, open <code>/editor</code> again. Journal should redirect you to <code>/login</code>.",
+        "Faites l’essai dans un seul profil de navigateur pour que le formulaire et le cookie appartiennent à la même session. Après déconnexion, ouvrez à nouveau <code>/editor</code>. Journal doit vous rediriger vers <code>/login</code>."
+      ]
+    ]
+  }
+}

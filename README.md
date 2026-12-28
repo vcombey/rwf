@@ -108,28 +108,38 @@ A reusable component can accept `action: RouteUrl<R>` with `R: Supports<method::
 ## Start a project
 
 ```sh
-git clone https://github.com/vcombey/rwf.git
-cd rwf
-export PATH="$PWD:$PATH"
-rwf new --out ../hello
-cd ../hello
+curl -fsS https://vcombey.github.io/rwf/cli/install.sh | bash
 ```
 
-Creating the starter requires Bash. To run it, prepare a writable [Rattle workspace at 3237c14](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle) with its compiler and Bazel. Install jq, either yaml2json (Haskell yaml) or Mike Farah’s yq v4, curl, tar and OpenSSL. The formatter also uses Chrome or Chromium. Set `CHROMIUM` to its executable if needed.
+The installer checks the download and installs `rwf` in `~/.local/bin` on Linux or macOS (x86-64 or ARM64). If the installer prints a PATH command, run it and add it to your shell profile. Use `rwf update` for subsequent releases.
 
-The starter runs without a database. SQL statements and database schema references require PostgreSQL. Use a disposable local PostgreSQL 14+ instance with a dedicated role and database. Give the generation role permission to create temporary objects. The driver supports local connections without a password or TLS. Leave authentication on existing instances unchanged.
+Start Docker or Podman, then run the following in a new directory. If you already have an app, run just `rwf start` inside it.
 
 ```sh
-export RATTLE_ROOT=/opt/rattle/rattle
-rwf fmt --check
-rwf dev --port 8000
+rwf new hello
+cd hello
+rwf start
 ```
 
-RWF maps each OpenAPI path parameter to a folder in square brackets. For example, `GET /posts/{id}/comments/{comment}` maps to `routes/posts/[id]/comments/[comment]/get.rt`. Keep braces in OpenAPI and `url!` expressions.
+When RWF prints its address, press Enter to open the app in your default browser. Follow “Say hello” or visit [the greeting](http://127.0.0.1:8000/hello/Ada). Edit `routes/hello/[name]/get.rt` and reload after verification. The server keeps the last verified build running if a change fails. Stop with Ctrl+C.
+
+For [Journal](examples/journal/README.md), use `rwf new journal --journal`, then `cd journal` and `rwf start`. When `migrations/*.sql` or `fixtures.sql` exist, RWF creates a temporary PostgreSQL cluster on loopback, applies the migrations in filename order, loads fixtures and installs Auto Refresh. **Stopping the server discards database changes.** Restart to pick up SQL file changes. Use `rwf dev` with an explicitly configured database for persistence.
+
+Rattle requires Linux x86-64 with AVX2. On ARM, the container runtime must support these instructions under emulation. The first container build downloads several GB and may take several minutes. The project is mounted read-only and HTTP is published on loopback. The starter needs no database.
+
+### Native toolchain
+
+On Linux x86-64, `rwf start` detects `rattle` on PATH or uses `RATTLE_ROOT`. For a native setup, prepare a writable [Rattle workspace at 3237c14](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle) with its compiler and pinned Bazel version. Install jq, either yaml2json (Haskell yaml) or Mike Farah’s yq v4, curl, tar and OpenSSL. Install PostgreSQL 14+ for SQL apps, plus libcurl and OpenSSL development headers for Journal. The formatter also uses Chrome or Chromium. Set `CHROMIUM` to its executable if needed.
+
+For `rwf dev`, `check`, `generate`, `sync` and `build`, set `RATTLE_ROOT` to the directory containing `MODULE.bazel` and `build/rattle`. For SQL, use a dedicated local role and database with temporary object privileges. The driver requires passwordless loopback connections. Leave authentication on existing instances unchanged.
+
+### Application filenames
+
+Use lowercase names for application files and directories. Separate words with underscores, as in `routes/not_found.rt` and `migrations/000_journal_schema.sql`. Route folders preserve the spelling of the OpenAPI path. For example, `GET /posts/{id}/comments/{comment}` maps to `routes/posts/[id]/comments/[comment]/get.rt`. Keep braces in OpenAPI and `url!` expressions.
+
+When upgrading, rename `Migrations/` to `migrations/`, `Fixtures.sql` to `fixtures.sql` and any `specs/Lib.antt` and `proofs/Lib.antt` to `specs/lib.antt` and `proofs/lib.antt`. RWF restores Rattle’s required capitalization during the build. In `openapi.yaml`, change `./Gen/Db.openapi.yaml#` to `./gen/db.openapi.yaml#` in database references. Keep schema names such as `ArticleTitle` unchanged.
 
 **Upgrading an existing app** — Rename dynamic folders before running `rwf sync`, for example `mv routes/hello/_name 'routes/hello/[name]'`. Quote paths with brackets in the shell. Leave literal segments such as `/_status` unchanged. The sync command creates missing actions and leaves existing files in place.
-
-Visit [the greeting](http://127.0.0.1:8000/hello/Ada) and edit `routes/hello/[name]/get.rt`. The development server keeps the last verified build available during a rebuild. A failed check leaves it running.
 
 Within one `rwf dev` session, the generator reuses unchanged view expansions and route code. Changing a module path or function signature invalidates the view cache. Each build still checks every distinct prepared SQL query against PostgreSQL, checks each call's projection, and requires both Bazel verdicts. The cache lives in the private development directory and disappears when the session ends. See the [compilation benchmarks](benchmarks/compilation/README.md).
 
@@ -190,6 +200,9 @@ Actions and validation hooks use `pub async fn`. A `sql!` invocation produces a 
 
 | Command | Result |
 | --- | --- |
+| `rwf new DIR [--journal]` | Create the starter or Journal in a fresh directory. `rwf new --out DIR` still works. |
+| `rwf start` | Verify and watch the current project with a disposable database when needed. Use `--port PORT` to choose a port. |
+| `rwf update` | Download and verify the latest CLI, then replace the installed binary. |
 | `rwf fmt` | Format embedded HTML and SQL in place. Add `--check` to keep files unchanged. |
 | `rwf generate --out ../modules` | Verify the generator and emit Rattle modules, OpenAPI JSON and a source map. |
 | `rwf sync` | Add missing route actions with typed signatures and a 501 response. Existing files remain untouched. |
@@ -203,10 +216,13 @@ Use a fresh output directory for each build. Pass `--app DIR` to choose an appli
 
 ## Development
 
+Build the CLI from a checkout with Go, Git and Bash using `bash cli/build.sh build/cli`. Pass `--all` for all four targets. Run `bash tests/install.sh build/cli` to test installation and updates offline. The Pages workflow publishes the installer, checksums and binaries together.
+
 - [compiler](compiler) generates the routing, bindings and types. [src](src), [host](host) and [native](native) implement the framework, HTTP server and PostgreSQL protocol in Rattle.
 - [browser](browser) contains browser modules. Downloads are [pinned by checksum](tools/archives.json).
 - Run `bash tests/openapi.sh` for the [OpenAPI compatibility corpus](tests/openapi/README.md). It covers selected GitHub operations and Stripe data models, including inline records, typed dictionaries and nullable payloads.
 - Run `bash tests/cli.sh` and `bash tests/formatting.sh` for the launcher and formatter. See [Journal](examples/journal/README.md) for database and browser tests.
-- Build the bilingual site with `bash site/build.sh`, then run `bash site/check.sh`. The default path is `/rwf/`. Set `PAGES_BASE_PATH=''` for a root deployment. The site reads examples directly from the source tree.
+- The [bilingual website](site/app) is an RWF application. Run `bash site/build.sh` then `bash site/check.sh` with a fresh `dist/`. The static export uses `yq` v4 or `yaml2json` and a Linux x86-64 Rattle workspace or Docker/Podman. It compiles the generator and app without proofs, renders each GET route offline in both languages and writes HTML and assets to `dist/` for GitHub Pages. No database or running server is required. The default prefix is `/rwf/`. Export `PAGES_BASE_PATH=''` before both commands for a root deployment.
+- To [compare guide drafts](site/review/README.md), run `node site/review/build.mjs` and open `build/relecture.html`. The review stays local.
 
 [MIT license](LICENSE) · [Space Grotesk](site/assets/space-grotesk.OFL.txt) · [Instrument Serif](site/assets/instrument-serif.OFL.txt)

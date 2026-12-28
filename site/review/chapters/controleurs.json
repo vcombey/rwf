@@ -1,0 +1,54 @@
+{
+  "atelier": {
+    "title": ["Read a two-letter response", "Lire une réponse de deux lettres"],
+    "intro": [
+      "Journal replies to GET /healthz with “ok”. Match each part of that HTTP exchange to the shortest action in the application.",
+      "À la requête GET /healthz, Journal répond « ok ». Retrouvez chaque élément de cet échange HTTP dans une action de quelques lignes."
+    ],
+    "section": ["Trace the status and the body", "Retrouver le statut et le corps"],
+    "lead": [
+      "With Journal running, type <code>curl -i http://127.0.0.1:8000/healthz</code>. The first line contains 200. After the headers comes a blank line and then <code>ok</code>. Where do those two pieces appear in the action?",
+      "Une fois Journal lancé, tapez <code>curl -i http://127.0.0.1:8000/healthz</code>. La première ligne contient 200. Après les en-têtes viennent une ligne vide, puis <code>ok</code>. Où retrouvez-vous ces deux éléments dans l’action ?"
+    ],
+    "detail": [
+      "The variant <code>Status200</code> selects the status. The string it carries becomes the plain-text body. Look up <code>/healthz</code> in <code>openapi.yaml</code> to find the operation ID <code>health</code> behind the name <code>HealthResponse</code>. Try opening <code>/healthz</code> in a private browser window. The action takes a <code>Config</code> and needs no signed-in user.",
+      "La variante <code>Status200</code> choisit le statut. La chaîne qu’elle contient devient le corps de la réponse en texte brut. Cherchez <code>/healthz</code> dans <code>openapi.yaml</code>. Vous y trouverez l’identifiant d’opération <code>health</code> qui a donné son nom à <code>HealthResponse</code>. Essayez aussi d’ouvrir <code>/healthz</code> en navigation privée. L’action reçoit une <code>Config</code> et se passe de session."
+    ],
+    "tips": [
+      [
+        "Unknown response type? Compare its name with the operation’s <code>operationId</code>, which can differ from the last path segment.",
+        "Type de réponse inconnu ? Comparez son nom à l’<code>operationId</code>, qui peut différer du dernier segment du chemin."
+      ],
+      [
+        "If a status variant is missing, check the operation’s <code>responses</code> before changing the action.",
+        "Si une variante manque, vérifiez les statuts sous <code>responses</code> avant de modifier l’action."
+      ]
+    ]
+  },
+  "conception": {
+    "title": ["Reading an action’s signature", "Lire la signature d’une action"],
+    "intro": [
+      "Journal may answer “ok” while an article query is failing. The signature of its health check helps explain what that answer is worth.",
+      "Journal peut répondre « ok » alors qu’une requête sur les articles échoue. La signature de l’action aide à comprendre ce que vaut ce diagnostic."
+    ],
+    "section": ["A small contract for GET /healthz", "Un contrat minimal pour GET /healthz"],
+    "lead": [
+      "If a server stops answering, you need to know whether a request can reach an action at all. Asking that action to load a reader’s session or fetch an article would make a failure harder to interpret. Journal gives it only a <code>Config</code>.",
+      "Quand un serveur cesse de répondre, on aimerait d’abord savoir si une requête arrive jusqu’à une action. Lui demander de charger une session ou de lire un article compliquerait l’interprétation d’un échec. Journal se contente de lui passer une <code>Config</code>."
+    ],
+    "detail": [
+      "Read the return type from the inside out. RWF derives <code>HealthResponse</code> from the OpenAPI operation ID <code>health</code>. Its <code>Status200</code> variant carries a plain-text body. The outer <code>Ok</code> says the action completed successfully. Nothing in that exchange tests a database connection. A check for database availability would need its own query and a way to report failure.",
+      "Lisez le type de retour de l’intérieur vers l’extérieur. RWF tire <code>HealthResponse</code> de l’identifiant OpenAPI <code>health</code>. Sa variante <code>Status200</code> contient le texte brut de la réponse. L’appel à <code>Ok</code> indique que l’action a abouti. À aucun moment cet échange ne teste la connexion à la base. Pour vérifier la disponibilité de PostgreSQL, il faudrait une requête et de quoi signaler son échec."
+    ],
+    "tips": [
+      [
+        "Renaming <code>operationId</code> changes the generated response type even when the URL stays the same. Update callers of the old type.",
+        "Renommer <code>operationId</code> change le type de réponse généré, même si l’URL reste identique. Mettez à jour les références à l’ancien type."
+      ],
+      [
+        "Declaring another status under <code>responses</code> makes a new variant available. A status documented only in a comment cannot be selected this way.",
+        "Déclarer un autre statut sous <code>responses</code> rend une nouvelle variante disponible. Une mention dans un commentaire ne suffit pas."
+      ]
+    ]
+  }
+}

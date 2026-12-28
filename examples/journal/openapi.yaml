@@ -519,19 +519,19 @@ components:
           schema: {$ref: '#/components/schemas/EmptyForm'}
   schemas:
     ArticleTitle:
-      $ref: './Gen/Db.openapi.yaml#/components/schemas/ArticleTitle'
+      $ref: './gen/db.openapi.yaml#/components/schemas/ArticleTitle'
     ArticleBody:
-      $ref: './Gen/Db.openapi.yaml#/components/schemas/ArticleBody'
+      $ref: './gen/db.openapi.yaml#/components/schemas/ArticleBody'
     ArticleDescription:
-      $ref: './Gen/Db.openapi.yaml#/components/schemas/ArticleDescription'
+      $ref: './gen/db.openapi.yaml#/components/schemas/ArticleDescription'
     ArticleCommentBody:
-      $ref: './Gen/Db.openapi.yaml#/components/schemas/ArticleCommentBody'
+      $ref: './gen/db.openapi.yaml#/components/schemas/ArticleCommentBody'
     UserEmail:
-      $ref: './Gen/Db.openapi.yaml#/components/schemas/UserEmail'
+      $ref: './gen/db.openapi.yaml#/components/schemas/UserEmail'
     UserBio:
-      $ref: './Gen/Db.openapi.yaml#/components/schemas/UserBio'
+      $ref: './gen/db.openapi.yaml#/components/schemas/UserBio'
     UserImage:
-      $ref: './Gen/Db.openapi.yaml#/components/schemas/UserImage'
+      $ref: './gen/db.openapi.yaml#/components/schemas/UserImage'
     ArticleFormTitle:
       $ref: '#/components/schemas/ArticleTitle'
       minLength: 1
@@ -578,7 +578,7 @@ components:
       type: integer
       description: Total number of readers who favorited the article.
     CommentId:
-      $ref: './Gen/Db.openapi.yaml#/components/schemas/ArticleCommentId'
+      $ref: './gen/db.openapi.yaml#/components/schemas/ArticleCommentId'
       minimum: 1
       description: Comment identifier used by the delete action.
     ArticleSearch:
@@ -622,14 +622,14 @@ components:
       additionalProperties: false
     ArticleSlug:
       description: Public identifier used in the article URL. The path segments `.` and `..` are reserved.
-      $ref: './Gen/Db.openapi.yaml#/components/schemas/ArticleSlug'
+      $ref: './gen/db.openapi.yaml#/components/schemas/ArticleSlug'
       minLength: 1
       not:
         type: string
         enum: [., ..]
     Username:
       description: Nonempty public account name. The path segments `.` and `..` are reserved.
-      $ref: './Gen/Db.openapi.yaml#/components/schemas/Username'
+      $ref: './gen/db.openapi.yaml#/components/schemas/Username'
       minLength: 1
       not:
         type: string

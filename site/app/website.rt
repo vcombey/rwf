@@ -1,0 +1,63 @@
+#![dialect(Rust)]
+use crate::rwf::*;
+use crate::json::{Value, contract};
+
+pub struct Site {
+    pub data: Value,
+    pub base: String,
+    pub locale: String,
+}
+
+impl Site {
+    pub fn load() -> Self {
+        let data = contract(&std::fs::read_to_string("site.json").unwrap()).unwrap();
+        let base = data.get("base").unwrap().text().unwrap().to_string();
+        let locale = data.get("locale").unwrap().text().unwrap().to_string();
+        Self { data, base, locale }
+    }
+
+    pub fn tr<'a>(&self, en: &'a str, fr: &'a str) -> &'a str {
+        if self.locale == "fr" { fr } else { en }
+    }
+
+    pub fn asset(&self, file: &str) -> String {
+        format!("{}/assets/{file}", self.base)
+    }
+
+    pub fn root(&self, path: &str) -> Url {
+        Url::from_route(format!("{}{path}", self.base), Vec::new(), "")
+    }
+
+    pub fn link(&self, route: Url) -> Url {
+        self.root(&format!("{}{}", self.tr("", "/fr"), route.as_str()))
+    }
+
+    pub fn chapter(&self, slug: &str) -> Url {
+        self.link(url!(/chapitres/{slug.to_string()}/))
+    }
+
+    pub fn source(&self, file: &str) -> Url {
+        let explorer = self.link(url!(/code/));
+        Url::from_route(format!("{}#{file}", explorer.as_str()), Vec::new(), "")
+    }
+}
+
+// A complete static document owns its head and scripts, including the Pages prefix.
+pub fn document(page: Html) -> Html {
+    let mut result = Html::trusted("<!DOCTYPE html>\n".to_string());
+    result.append(page);
+    result
+}
+
+pub fn scripts(site: &Site) -> Html {
+    html! {
+      <meta
+        name="htmx-config"
+        content="{\"historyRestoreAsHxRequest\":false,\"allowScriptTags\":false,\"defaultSettleDelay\":0}"
+      />
+      <script defer="defer" src={site.asset("htmx.min.js")}></script>
+      <script type="module" src={site.asset("rwf-htmx.mjs")}></script>
+      <script type="module" src={site.asset("posthog.mjs")}></script>
+      <script type="module" src={site.asset("site.js")}></script>
+    }
+}

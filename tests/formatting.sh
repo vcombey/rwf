@@ -34,8 +34,8 @@ async fn example() {
 }
 SAMPLE
 cp original routes/get.rt
-for dir in generated vendor .cache node_modules dist build Gen; do
-    mkdir "$dir"
+for dir in generated vendor .cache node_modules dist build gen Gen; do
+    mkdir -p "$dir"
     echo 'html! { <oops> }' >"$dir/broken.rt"
 done
 ln -s generated/broken.rt skip.rt

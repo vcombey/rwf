@@ -42,14 +42,14 @@ CREATE INDEX queue ON tickets(board,id);
 
 def fixture(app, n, distinct=False):
     app.mkdir()
-    for folder in ("routes", "components", "Migrations"):
+    for folder in ("routes", "components", "migrations"):
         (app / folder).mkdir()
     for folder in ("specs", "proofs"):
         shutil.copytree(ROOT / "examples/journal" / folder, app / folder)
     shutil.copy(ROOT / "starter/routes/layout.rt", app / "routes")
     (app / "components/board.rt").write_text(CARD)
-    (app / "Migrations/001.sql").write_text(DDL)
-    (app / "Fixtures.sql").write_text(f"""INSERT INTO groups_list VALUES (1,'Support');
+    (app / "migrations/001.sql").write_text(DDL)
+    (app / "fixtures.sql").write_text(f"""INSERT INTO groups_list VALUES (1,'Support');
 INSERT INTO tickets SELECT i,1,i,'Ticket ' || i FROM generate_series(1,{n}) i;
 """)
     paths = {}

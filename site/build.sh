@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 if [[ -f .env ]]; then set -a; source .env; set +a; fi
 base=${PAGES_BASE_PATH-/rwf}
 out=${1:-dist}
+guide=${2:-site/guide.json}
 [[ $base =~ ^(/[a-zA-Z0-9_-]+)*$ ]] || exit 1
 [[ ! -e $out ]] || { echo "Choose a new output directory" >&2; exit 1; }
 mkdir -p "$out"
@@ -47,8 +48,13 @@ read_sources() {
 )
 unlink "$out/journal.list"
 
+# Keep the compiler, editorial data and HTTP headers
+# outside the public directory even on a failed build.
+work=$(mktemp -d)
+work=$(cd "$work" && pwd -P)
+trap 'rm -r "$work"' EXIT
 # Keep source excerpts for other guide chapters out of the public Journal index.
-jq -r '.. | objects | .file // empty' site/guide.json | LC_ALL=C sort -u | read_sources > "$out/guide-sources.json"
+jq -r '.. | objects | .file // empty' "$guide" | LC_ALL=C sort -u | read_sources > "$work/guide-sources.json"
 repo="https://github.com/vcombey/rwf/blob/$(git rev-parse HEAD)"
 # Link calls to the framework API on GitHub without bundling the runtime.
 {
@@ -61,15 +67,40 @@ repo="https://github.com/vcombey/rwf/blob/$(git rev-parse HEAD)"
     }' src/rwf.rt | jq -Rsc 'split("\n") | map(select(length > 0) | split(" ") | [.[0], (.[1]|tonumber)])'
     echo ')'
 } > "$out/assets/framework.mjs"
+bash tools/stage.sh generator "$work/gen"
+bash tools/stage.sh app "$work/app" "$PWD/site/app" "$PWD/site/app"
+cp tests/compile.sh site/render.sh "$work/"
+# Expand the chapter path from the same contract as url! and the GET actions.
+jq -er --slurpfile guide "$guide" '
+    .paths | to_entries[] | select(.value.get) | .key |
+    if contains("{slug}") then
+        . as $route | $guide[0][].pages[].slug |
+        if test("^[a-z0-9-]+$") then . as $slug | $route | sub("[{]slug[}]"; $slug)
+        else error("Invalid chapter slug") end
+    else . end
+' "$work/app/openapi.input.json" >"$work/routes"
 for locale in en fr; do
-    jq -c --arg lang "$locale" '[.[].pages[] | {slug, title:.title[if $lang=="fr" then 1 else 0 end], intro:.intro[if $lang=="fr" then 1 else 0 end]}]' site/guide.json >"$out/assets/$locale.json"
-    jq -cn --rawfile shell site/templates/document.html --rawfile landing site/templates/index.html \
-        --rawfile explorer site/templates/code.html --arg repo "$repo" --slurpfile files "$out/guide-sources.json" \
-        --arg locale "$locale" --arg base "$base" --argjson groups "$(cat site/guide.json)" -f site/pages.jq |
-    while IFS= read -r page; do
-        path=$(jq -r .path <<<"$page")
-        mkdir -p "$out/${path%/*}"
-        jq -r .body <<<"$page" >"$out/$path"
-    done
+    mkdir "$work/$locale"
+    jq -ce --arg locale "$locale" --arg base "$base" --arg repo "$repo" --slurpfile files "$work/guide-sources.json" \
+        -f site/data.jq "$guide" >"$work/$locale/site.json"
+    jq -c '[.groups[].pages[] | {slug,title,intro}]' "$work/$locale/site.json" >"$out/assets/$locale.json"
 done
-unlink "$out/guide-sources.json"
+if [[ -z ${RATTLE_ROOT:-} ]] && command -v rattle >/dev/null; then
+    compiler=$(readlink -f "$(command -v rattle)")
+    export RATTLE_ROOT=${compiler%/build/rattle}
+fi
+if [[ $(uname -sm) == 'Linux x86_64' && -x ${RATTLE_ROOT:-}/build/rattle ]]; then
+    (cd "$work" && bash render.sh)
+else
+    engine=docker
+    user=(--user "$(id -u):$(id -g)")
+    if ! docker info >/dev/null 2>&1 && command -v podman >/dev/null; then
+        engine=podman
+        user=(--userns=keep-id)
+    fi
+    "$engine" run --rm --network none --platform linux/amd64 --entrypoint /bin/bash \
+        "${user[@]}" -v "$work:/work" -w /opt/rattle/rattle \
+        ghcr.io/ngomes82/rattle-toolchain@sha256:501c5389f850cc1356c63205587d2d76e04bedc8c134a5a1dbdc0458b72d5972 \
+        -ec 'sha256sum -c ../binaries.sha256; export RATTLE_ROOT=$PWD; cd /work; bash render.sh'
+fi
+cp -R "$work/pages/." "$out/"

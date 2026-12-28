@@ -4,7 +4,19 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 out=$2
 mkdir -p "$out"
+# Rattle expects the root module of each AnTT library to be named Lib.antt.
+stage_policy() {
+    local app=$1 file
+    for file in specs/policy.rt specs/lib.antt proofs/lib.antt; do
+        [[ -s $app/$file ]] || { echo "Missing application verification source $file" >&2; exit 1; }
+    done
+    cp "$app/specs/policy.rt" "$out/"
+    mkdir -p "$out/specs" "$out/proofs"
+    cp "$app/specs/lib.antt" "$out/specs/Lib.antt"
+    cp "$app/proofs/lib.antt" "$out/proofs/Lib.antt"
+}
 case $1 in
+    policy) stage_policy "$3"; exit ;;
     generator)
         cp "$root"/compiler/*.rt "$root"/src/{encoding,json,pattern}.rt "$out/"
         ;;
@@ -32,7 +44,7 @@ case $1 in
                 done
                 if (( i )); then jq -nc "${args[@]}" "{$fields}"; fi
             }
-            find . -type d ! -name . \( -name '.*' -o -name build -o -name generated -o -name Gen -o -name vendor -o -name node_modules -o -name dist -o -name static -o -name tests -o -name proofs -o -name specs \) -prune -o -type f -name '*.rt' -print0 |
+            find . -type d ! -name . \( -name '.*' -o -name build -o -name generated -o -name gen -o -name Gen -o -name vendor -o -name node_modules -o -name dist -o -name static -o -name tests -o -name proofs -o -name specs \) -prune -o -type f -name '*.rt' -print0 |
             pack
         ) | jq -sc 'add // {}' > "$out/source.json"
         if command -v yaml2json >/dev/null; then
@@ -79,13 +91,7 @@ if [[ $1 == app && ( -e $3/specs || -e $3/proofs ) ]]; then
             exit 1
         fi
     done
-    for file in specs/policy.rt specs/Lib.antt proofs/Lib.antt; do
-        [[ -s $3/$file ]] || { echo "Missing application verification source $file" >&2; exit 1; }
-    done
-    cp "$3/specs/policy.rt" "$out/"
-    mkdir -p "$out/specs" "$out/proofs"
-    cp "$3/specs/Lib.antt" "$out/specs/"
-    cp "$3/proofs/Lib.antt" "$out/proofs/"
+    stage_policy "$app"
     cat > "$out/BUILD.bazel" <<'BUILD'
 load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_library")
 rattle_library(name = "policy", root = "policy.rt", srcs = ["policy.rt"], uses_core = False)

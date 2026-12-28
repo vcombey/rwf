@@ -1,0 +1,90 @@
+{
+  "atelier": {
+    "title": ["Install RWF and greet Ada", "Installer RWF et saluer Ada"],
+    "intro": [
+      "Put a first name in the URL. The same action will greet you in the browser and return the name as JSON in your terminal.",
+      "Saisissez un prénom dans l’URL. La même action va vous répondre en HTML dans le navigateur et en JSON dans le terminal."
+    ],
+    "section": ["Create a project next to RWF", "Créer un projet à côté de RWF"],
+    "lead": [
+      "Start in a directory where both <code>rwf</code> and <code>hello</code> are free names. Once Git has downloaded the repository, Bash is enough to run <code>rwf new</code>. You can stop there to explore the project.",
+      "Partez d’un répertoire où les noms <code>rwf</code> et <code>hello</code> sont libres. Une fois le dépôt récupéré avec Git, Bash suffit pour lancer <code>rwf new</code>. Vous pouvez déjà vous arrêter là pour explorer le projet."
+    ],
+    "detail": [
+      "Look in <code>../hello</code> for <code>openapi.yaml</code> and the <code>routes</code> directory. The last command checks formatting without changing the files. It needs jq, curl, tar, OpenSSL and Chrome or Chromium. Set <code>CHROMIUM</code> to the browser executable if necessary. The first run downloads the formatting tools and checks their digests.",
+      "Dans <code>../hello</code>, repérez le fichier <code>openapi.yaml</code> et le dossier <code>routes</code>. La dernière commande vérifie la mise en forme sans toucher aux fichiers. Elle nécessite jq, curl, tar, OpenSSL et Chrome ou Chromium. Au besoin, indiquez le chemin de l’exécutable dans <code>CHROMIUM</code>. Au premier lancement, RWF télécharge les outils de formatage et vérifie leurs empreintes."
+    ],
+    "steps": [
+      {
+        "id": "prerequisites",
+        "title": ["Ask for two versions of the greeting", "Obtenir les deux versions du message"],
+        "lead": [
+          "For this experimental release, work in an isolated Linux x86-64 environment with AVX2. Build <a href=\"https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle\">Rattle 3237c14</a> with the Bazel version in <code>.bazelversion</code>. Install the command-line tools above and either yaml2json or Mike Farah’s yq v4. From the RWF checkout, adjust the first line to your workspace.",
+          "Pour cette version expérimentale, travaillez dans un environnement Linux x86-64 isolé avec AVX2. Compilez <a href=\"https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle\">Rattle 3237c14</a> avec la version de Bazel indiquée dans <code>.bazelversion</code>. Installez les outils en ligne de commande cités plus haut ainsi que yaml2json ou yq v4 de Mike Farah. Depuis le dépôt RWF, adaptez la première ligne à votre installation."
+        ],
+        "detail": [
+          "Open <code>http://127.0.0.1:8000/hello/Ada</code>. You should see “Hello, Ada!” In another terminal, run <code>curl -H 'Accept: application/json' http://127.0.0.1:8000/hello/Ada</code>. The JSON object contains the name alone. Look for <code>F::respond</code> in <code>../hello/routes/hello/[name]/get.rt</code> to see where the page adds the greeting.",
+          "Ouvrez <code>http://127.0.0.1:8000/hello/Ada</code>. Vous devriez lire « Hello, Ada! ». Dans un autre terminal, lancez <code>curl -H 'Accept: application/json' http://127.0.0.1:8000/hello/Ada</code>. L’objet JSON ne contient que le prénom. Cherchez <code>F::respond</code> dans <code>../hello/routes/hello/[name]/get.rt</code> pour voir où la page ajoute la salutation."
+        ]
+      }
+    ],
+    "tips": [
+      [
+        "If the compiler is missing, point <code>RATTLE_ROOT</code> at the writable directory containing both <code>MODULE.bazel</code> and <code>build/rattle</code>.",
+        "Si le compilateur reste introuvable, faites pointer <code>RATTLE_ROOT</code> vers le dossier qui contient <code>MODULE.bazel</code> et <code>build/rattle</code>. Vérifiez que vous pouvez y écrire."
+      ],
+      [
+        "Each <code>--out</code> needs a new path. To keep working on an existing project, use <code>--app</code>.",
+        "Donnez à <code>--out</code> un chemin encore libre. Pour reprendre un projet existant, utilisez <code>--app</code>."
+      ],
+      [
+        "The starter runs without a database. Once you add SQL or a database schema reference, use a disposable PostgreSQL instance on loopback.",
+        "Le projet de départ fonctionne sans base. Dès que vous ajoutez du SQL ou une référence au schéma d’une base, prévoyez une instance PostgreSQL jetable sur l’interface de bouclage."
+      ]
+    ]
+  },
+  "conception": {
+    "title": ["What an RWF installation needs", "De quoi RWF a-t-il besoin pour démarrer ?"],
+    "intro": [
+      "You can read and format a complete RWF project before you have a compiler. Starting its first HTTP server asks more of your machine.",
+      "On peut lire et mettre en forme un projet RWF complet avant même de disposer du compilateur. C’est au démarrage du serveur HTTP que les exigences changent."
+    ],
+    "section": ["What the launcher copies", "Ce que copie le lanceur"],
+    "lead": [
+      "After the fourth command you will have two directories. Keep <code>rwf</code> on your PATH for its Bash launcher. Work in <code>hello</code>. The launcher copied the contents of <code>starter</code> there, so you can change the routes without touching the framework.",
+      "Après la quatrième commande, vous aurez deux dossiers. Gardez <code>rwf</code> dans votre PATH pour son lanceur Bash. C’est dans <code>hello</code> que vous travaillerez. Le lanceur y a copié le contenu de <code>starter</code>. Vous pouvez donc modifier les routes sans toucher au framework."
+    ],
+    "detail": [
+      "The first download after the Git clone may come as a surprise. It belongs to <code>fmt</code>, which uses a browser to format Rattle source and checks the tools it downloads against recorded digests. With <code>RATTLE_ROOT</code> unset, jq, curl, tar, OpenSSL and Chrome or Chromium suffice. <code>--check</code> leaves your copy intact.",
+      "Un téléchargement juste après le clonage Git peut surprendre. C’est <code>fmt</code> qui le déclenche. RWF vérifie les empreintes des outils téléchargés, puis confie la mise en forme du code Rattle à un navigateur. Tant que <code>RATTLE_ROOT</code> reste indéfini, jq, curl, tar, OpenSSL et Chrome ou Chromium suffisent. L’option <code>--check</code> laisse votre copie intacte."
+    ],
+    "steps": [
+      {
+        "id": "prerequisites",
+        "title": ["When the compiler takes over", "Quand le compilateur prend la main"],
+        "lead": [
+          "Serving a request means running a native application. This preview requires an isolated Linux x86-64 machine with AVX2. Build <a href=\"https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle\">Rattle 3237c14</a> with its pinned Bazel version. Keep jq, curl, tar and OpenSSL available and add yaml2json or Mike Farah’s yq v4 to read the contract.",
+          "Pour répondre à une requête, RWF doit exécuter une application native. Cette version expérimentale demande une machine Linux x86-64 isolée avec AVX2. Compilez <a href=\"https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle\">Rattle 3237c14</a> avec la version de Bazel prescrite. Gardez jq, curl, tar et OpenSSL à disposition et ajoutez yaml2json ou yq v4 de Mike Farah pour lire le contrat."
+        ],
+        "detail": [
+          "Here <code>--app</code> locates your sources and <code>RATTLE_ROOT</code> supplies the writable workspace where Bazel builds them. <code>check</code> verifies the build and exits. <code>dev</code> also starts a server. Try <code>http://127.0.0.1:8000/hello/Ada</code>. The name comes straight from the path. Only SQL and references to the database schema bring PostgreSQL into generation. Use a disposable instance on loopback when you reach that point.",
+          "Ici, <code>--app</code> désigne vos sources et <code>RATTLE_ROOT</code> le répertoire où Bazel doit pouvoir écrire pour les compiler. La commande <code>check</code> s’arrête après vérification. La commande <code>dev</code> lance aussi le serveur. Essayez <code>http://127.0.0.1:8000/hello/Ada</code>. Le prénom vient tout droit de l’URL. La génération n’a besoin de PostgreSQL que si votre code contient du SQL ou fait référence au schéma de la base. Utilisez alors une instance temporaire sur <code>127.0.0.1</code>."
+        ]
+      }
+    ],
+    "tips": [
+      [
+        "If creation fails, check whether the <code>--out</code> directory already exists. The launcher refuses to overwrite it.",
+        "Si la création échoue, vérifiez si le dossier passé à <code>--out</code> existe déjà. Le lanceur refuse de l’écraser."
+      ],
+      [
+        "If only formatting fails, try setting <code>CHROMIUM</code> to the path of your browser executable.",
+        "Si seul le formatage échoue, indiquez dans <code>CHROMIUM</code> le chemin de l’exécutable du navigateur."
+      ],
+      [
+        "The example path assumes that <code>MODULE.bazel</code> and <code>build/rattle</code> are both under <code>/opt/rattle/rattle</code>. Change <code>RATTLE_ROOT</code> to match your installation.",
+        "L’exemple suppose que <code>MODULE.bazel</code> et <code>build/rattle</code> se trouvent sous <code>/opt/rattle/rattle</code>. Ajustez <code>RATTLE_ROOT</code> à votre installation."
+      ]
+    ]
+  }
+}

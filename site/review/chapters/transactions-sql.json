@@ -1,0 +1,54 @@
+{
+  "atelier": {
+    "title": ["Post a comment to a missing article", "Commenter un article qui n’existe plus"],
+    "intro": [
+      "Journal can display the comment form for an article it cannot find. What stops it from saving the comment?",
+      "Journal peut afficher le formulaire d’un article introuvable. Qu’est-ce qui l’empêche alors de publier le commentaire ?"
+    ],
+    "section": ["Try the same form at two addresses", "Essayer le formulaire à deux adresses"],
+    "lead": [
+      "Sign in to a local Journal with fresh fixtures. Open <code>/article/readable-fixtures/comments</code> and submit a short sentence. Check the POST status in the Network panel. Now repeat at <code>/article/article-disparu/comments</code>. The GET can draw either form from the slug alone. Look for the first line that actually needs a row in <code>articles</code>.",
+      "Connectez-vous à Journal en local avec les données de démonstration. Ouvrez <code>/article/readable-fixtures/comments</code> et envoyez une phrase. Relevez le statut du POST dans le panneau Réseau. Recommencez à l’adresse <code>/article/article-disparu/comments</code>. Le slug suffit au GET pour afficher les deux formulaires. Cherchez la première ligne qui a vraiment besoin d’un article en base."
+    ],
+    "detail": [
+      "Read the <code>SELECT</code> first. Each row it finds supplies one comment to <code>INSERT</code>. The slug is unique, so the first request inserts one row, gets its ID back and returns 204. The second finds nothing. With nothing to insert, <code>RETURNING id</code> has no row to give back. The <code>?</code> propagates that absence and RWF uses the 404 declared for this operation.",
+      "Lisez d’abord le <code>SELECT</code>. Chaque ligne trouvée fournit un commentaire à l’<code>INSERT</code>. Comme le slug est unique, la première requête insère une ligne, récupère son identifiant et renvoie 204. La seconde ne trouve rien. Sans insertion, <code>RETURNING id</code> n’a aucune ligne à renvoyer. Le <code>?</code> propage cette absence et RWF utilise la 404 déclarée pour l’opération."
+    ],
+    "tips": [
+      [
+        "A 422 means the submission failed validation before the write. Try a sentence with at least one visible character.",
+        "Une 422 indique que la validation a arrêté l’envoi avant l’écriture. Réessayez avec une phrase qui contient au moins un caractère visible."
+      ],
+      [
+        "The lookup and insert succeed or fail together because they form one SQL statement. If a second write must succeed too, put both calls inside <code>transaction(async { … }).await</code>.",
+        "La recherche et l’insertion forment une seule instruction SQL, d’où leur atomicité. Si une seconde écriture doit réussir elle aussi, regroupez les deux appels dans <code>transaction(async { … }).await</code>."
+      ]
+    ]
+  },
+  "conception": {
+    "title": ["Where a SQL transaction begins", "Où commence la transaction SQL ?"],
+    "intro": [
+      "An author can delete an article while someone is writing a comment. A check made when the form opened is already out of date.",
+      "L’auteur peut supprimer un article pendant qu’un lecteur rédige un commentaire. La vérification faite à l’ouverture du formulaire ne vaut alors plus rien."
+    ],
+    "section": ["Make the write depend on the lookup", "Faire dépendre l’écriture de la lecture"],
+    "lead": [
+      "Suppose the action looks up the article, takes its ID and sends a second query to insert the comment. The article could disappear between the two calls. The foreign key would still protect the database, but the action would have to interpret a failed insert. Journal can express the condition for writing directly in SQL.",
+      "Supposons que l’action cherche l’article, en tire l’identifiant puis envoie une seconde requête pour insérer le commentaire. L’article peut disparaître entre les deux appels. La clé étrangère protégerait toujours la base, mais l’action devrait interpréter un échec d’insertion. Journal peut exprimer directement en SQL la condition qui autorise l’écriture."
+    ],
+    "detail": [
+      "The unique slug limits the <code>SELECT</code> to at most one row. If the article is already gone when the statement reads it, <code>INSERT</code> gets zero rows and writes nothing. Requiring the result of <code>RETURNING id</code> with <code>.await?</code> turns that absence into the operation’s declared 404. One statement covers the lookup and the write. Concurrent changes still obey PostgreSQL’s constraints.",
+      "L’unicité du slug limite le <code>SELECT</code> à une ligne au plus. Si l’article a déjà disparu au moment de la lecture, l’<code>INSERT</code> ne reçoit aucune ligne et n’écrit rien. En exigeant le résultat de <code>RETURNING id</code> avec <code>.await?</code>, l’action fait de cette absence la 404 prévue au contrat. Une seule instruction couvre la lecture et l’écriture. Les contraintes de PostgreSQL restent en vigueur en cas de modifications concurrentes."
+    ],
+    "tips": [
+      [
+        "Sharing a connection does not make two calls atomic. By default each statement has its own commit. For several changes that must stand or fall together, use <code>transaction(async { … }).await</code>. Success commits the group and failure rolls it back.",
+        "Deux appels sur une même connexion peuvent être validés séparément. C’est le fonctionnement par défaut. Pour plusieurs changements qui doivent tous réussir ensemble, utilisez <code>transaction(async { … }).await</code>. Un succès valide l’ensemble et un échec l’annule."
+      ],
+      [
+        "Keep the transaction short. A reader can spend minutes composing a comment. Open the transaction when you’re ready to write.",
+        "Le lecteur peut passer plusieurs minutes à rédiger son commentaire. Pour que la transaction reste brève, attendez le moment d’écrire en base pour l’ouvrir."
+      ]
+    ]
+  }
+}

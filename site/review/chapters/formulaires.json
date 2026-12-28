@@ -1,0 +1,54 @@
+{
+  "atelier": {
+    "title": ["Try a failed sign-in", "Relire le formulaire après un échec de connexion"],
+    "intro": [
+      "Give Journal a valid email address and a deliberately wrong password. Inspect the HTML that comes back to see which parts of your attempt the server kept.",
+      "Donnez à Journal une adresse valide et un mot de passe volontairement faux. Examinez le HTML renvoyé pour voir ce que le serveur a retenu de cet essai."
+    ],
+    "section": ["Look for the two values in the response", "Chercher les deux valeurs dans la réponse"],
+    "lead": [
+      "Open <code>/login</code> in your local Journal. In the Network panel, watch the POST sent when you submit <code>camille@example.test</code> and a made-up password. Read the body of the 422 response. A password manager can fill in the visible form on its own.",
+      "Ouvrez <code>/login</code> dans votre copie locale de Journal. Dans le panneau Réseau, repérez le POST envoyé quand vous validez <code>camille@example.test</code> et un mot de passe inventé. Lisez le corps de la réponse 422. Un gestionnaire de mots de passe pourrait remplir de lui-même le formulaire à l’écran."
+    ],
+    "detail": [
+      "The email field gets its text from <code>form.email</code>. The password you typed is absent. Despite its name, <code>form.secret_password</code> carries only feedback such as the field name and the error. RWF can call this GET action again with a <code>LoginView</code> built from the failed POST. The typed <code>url!(/login)</code> and <code>method=\"post\"</code> point the next attempt to the same operation.",
+      "Le champ d’adresse retrouve son texte grâce à <code>form.email</code>. Le mot de passe saisi est absent. Malgré son nom, <code>form.secret_password</code> ne fournit que des indications comme le nom du champ et l’erreur. RWF peut rappeler cette action GET avec une <code>LoginView</code> construite à partir du POST refusé. L’URL typée <code>url!(/login)</code> et <code>method=\"post\"</code> dirigent la prochaine tentative vers la même opération."
+    ],
+    "tips": [
+      [
+        "Look for <code>_csrf</code> in the rendered form. RWF adds this token to protected forms. If a stale token causes a 403, reload the page before trying again.",
+        "Cherchez <code>_csrf</code> dans le formulaire rendu. RWF ajoute ce jeton aux formulaires protégés. Si un jeton périmé entraîne une réponse 403, rechargez la page avant de réessayer."
+      ],
+      [
+        "If a field is reported missing, compare the input’s <code>name</code> with the property in the request schema. The visible label can change with the language.",
+        "Si un champ est signalé comme manquant, comparez son attribut <code>name</code> avec la propriété du schéma de requête. Le libellé visible peut varier selon la langue."
+      ]
+    ]
+  },
+  "conception": {
+    "title": ["A form that forgets your password", "Un formulaire qui oublie le mot de passe"],
+    "intro": [
+      "A mistyped password should cost the reader one correction. How can the sign-in page restore the email address without ever seeing the submitted password?",
+      "Après une faute de frappe dans le mot de passe, il serait dommage de devoir ressaisir son adresse. Comment la page peut-elle rétablir l’adresse sans jamais recevoir le mot de passe saisi ?"
+    ],
+    "section": ["Give the view its own type", "Donner son propre type à la vue"],
+    "lead": [
+      "To verify credentials, the POST action needs both fields. Passing those same credentials back to the page would make every template responsible for keeping the password out of its HTML. Instead, the GET action accepts a separate type, <code>LoginView</code>. Compare the arguments of <code>AccountField</code> and <code>Password</code>.",
+      "Pour vérifier les identifiants, l’action POST a besoin des deux champs. Si elle les rendait tels quels à la page, chaque vue aurait la charge de garder le mot de passe hors du HTML. L’action GET reçoit donc un type distinct, <code>LoginView</code>. Comparez les arguments de <code>AccountField</code> et de <code>Password</code>."
+    ],
+    "detail": [
+      "The generated view gives the email control both text and feedback. For the password it exposes feedback alone through <code>secret_password</code>. The same GET can draw an empty form or show the result of a failed submission. On the way back, <code>url!(/login)</code> names a destination and the form specifies POST. RWF checks that combination and adds a CSRF token to protected forms when it has the final session.",
+      "La vue générée fournit le texte et les erreurs pour l’adresse. Pour le mot de passe, <code>secret_password</code> ne donne accès qu’aux indications sur le champ. La même action GET peut dessiner le formulaire vierge ou le réafficher après un échec. Au retour, <code>url!(/login)</code> désigne la destination et le formulaire précise POST. RWF vérifie cette combinaison puis ajoute aux formulaires protégés un jeton CSRF lié à la session définitive."
+    ],
+    "tips": [
+      [
+        "After a session change, a form left open can carry an old token. Reload it if the server responds with 403.",
+        "Après un changement de session, un formulaire resté ouvert peut conserver un ancien jeton. Rechargez-le si le serveur répond 403."
+      ],
+      [
+        "For a custom control, take its <code>name</code> from the generated field metadata so submitted keys stay aligned with the request schema.",
+        "Pour un champ personnalisé, reprenez le <code>name</code> fourni par le code généré. La clé envoyée restera conforme au schéma de requête."
+      ]
+    ]
+  }
+}

@@ -1,6 +1,8 @@
 #![dialect(Rust)]
 use crate::*;
 
+pub const DB_REF: &str = "./gen/db.openapi.yaml#";
+
 pub fn checked(name: &str) -> &str {
     assert!(
         !name.is_empty()
@@ -235,7 +237,7 @@ impl Contract {
             return v.copy();
         }
         let mut dest =
-            if let Some(part) = key.strip_prefix("./Gen/Db.openapi.yaml#/components/schemas/") {
+            if let Some(part) = key.strip_prefix(DB_REF).and_then(|path| path.strip_prefix("/components/schemas/")) {
                 self.db
                     .get(&pointer(part))
                     .expect("unknown database column")
@@ -604,7 +606,7 @@ impl Contract {
         let s = self.resolve(raw);
         !s.has("oneOf") && !s.has("anyOf") && !s.has("allOf") &&
             !s.yes("nullable")
-            && !raw.s("$ref").starts_with("./Gen/Db.openapi.yaml#")
+            && !raw.s("$ref").starts_with(DB_REF)
             && !self.domains.values().any(|n| n == key)
             && match s.s("type") {
                 "integer" | "string" | "boolean" | "number" =>
@@ -626,7 +628,7 @@ impl Contract {
                 return false;
             }
             let r = raw_item.s("$ref");
-            if r.starts_with("./Gen/Db.openapi.yaml#") { return true; }
+            if r.starts_with(DB_REF) { return true; }
             if let Some(part) = r.strip_prefix("#/components/schemas/") {
                 let key = pointer(part);
                 if let Some(target) = self.schemas().get(&key) {
@@ -798,7 +800,7 @@ impl Contract {
                 assert_eq!(spec.s("origin"), origin, "components/schemas/{domain} collides with {origin}");
             }
             for (key, raw) in self.schemas().entries() {
-                if key != domain && raw.s("$ref").starts_with("./Gen/Db.openapi.yaml#") {
+                if key != domain && raw.s("$ref").starts_with(DB_REF) {
                     let common = self.schema(raw);
                     if common.s("origin") == origin {
                         for (rule, value) in common.entries() {
@@ -856,7 +858,7 @@ impl Contract {
         self.clean(&self.document)
     }
     pub fn clean(&self, v: &Value) -> Value {
-        if v.s("$ref").starts_with("./Gen/Db.openapi.yaml#") {
+        if v.s("$ref").starts_with(DB_REF) {
             return self.clean(&self.resolve(v));
         }
         match v {

@@ -1,5 +1,15 @@
 [
   {
+    "overview": {
+      "title": [
+        "RWF Guide",
+        "Guide RWF"
+      ],
+      "intro": [
+        "RWF is a full-stack web framework for Rattle. Follow the learning path below to build your first app, then jump into any feature guide for design details and reference.",
+        "RWF est un framework web full-stack pour Rattle. Suivez le parcours ci-dessous pour créer votre première application, puis consultez les guides thématiques pour les choix de conception et la documentation de référence."
+      ]
+    },
     "name": [
       "Getting Started",
       "Premiers pas"
@@ -12,40 +22,40 @@
           "Installer RWF"
         ],
         "intro": [
-          "Create a local project with the rwf command. Running an application requires an isolated Linux x86-64 environment.",
-          "Créez un projet avec la commande rwf. L’exécution demande un environnement Linux x86-64 isolé."
+          "Already in an RWF project? Run rwf start. For a first project, install the command once on Linux or macOS.",
+          "Déjà dans un projet RWF ? Lancez rwf start. Pour un premier projet, installez la commande une fois sur Linux ou macOS."
         ],
         "section": [
-          "Get the source",
-          "Récupérer le code"
+          "Install the command",
+          "Installer la commande"
         ],
-        "sample": "git clone https://github.com/vcombey/rwf.git\ncd rwf\nexport PATH=\"$PWD:$PATH\"\nrwf new --out ../hello\nrwf fmt --check --app ../hello",
+        "sample": "curl -fsS https://vcombey.github.io/rwf/cli/install.sh | bash",
         "detail": [
-          "Creating the starter only requires Bash. Formatting also needs jq, curl, tar, OpenSSL and Chrome or Chromium. Set <code>CHROMIUM</code> to the browser executable if needed. The first run downloads checksum-pinned tooling.",
-          "Le projet de départ nécessite seulement Bash. Le formatage utilise aussi jq, curl, tar, OpenSSL et Chrome ou Chromium. La variable <code>CHROMIUM</code> permet de préciser le chemin du navigateur. Le premier lancement télécharge les outils et vérifie leurs empreintes."
+          "The installer checks the download and puts <code>rwf</code> in <code>~/.local/bin</code>. If it prints a PATH command, run it and add it to your shell profile. Use <code>rwf update</code> to upgrade.",
+          "L’installateur vérifie le téléchargement et place <code>rwf</code> dans <code>~/.local/bin</code>. S’il affiche une commande pour le PATH, exécutez-la et ajoutez-la au profil de votre shell. Pour les mises à jour, lancez <code>rwf update</code>."
         ],
         "steps": [
           {
             "id": "prerequisites",
             "title": [
-              "Compiler and database",
-              "Compilateur et base de données"
+              "Start a project",
+              "Lancer un projet"
             ],
-            "sample": "export RATTLE_ROOT=/opt/rattle/rattle\nrwf check --app ../hello\nrwf dev --app ../hello --port 8000",
+            "sample": "rwf new hello\ncd hello\nrwf start",
             "detail": [
-              "Build <a href=\"https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle\">Rattle 3237c14</a> with its pinned Bazel version. Install jq and either yaml2json or Mike Farah’s yq v4. The starter needs no database. For SQL or database schema references use an isolated PostgreSQL instance on loopback. Open <code>http://127.0.0.1:8000/hello/Ada</code>.",
-              "Compilez <a href=\"https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle\">Rattle 3237c14</a> avec sa version de Bazel. Installez jq et yaml2json ou yq v4 de Mike Farah. Le projet de départ fonctionne sans base. Pour du SQL ou des références au catalogue, utilisez une instance PostgreSQL locale isolée. Ouvrez <code>http://127.0.0.1:8000/hello/Ada</code>."
+              "Start Docker or Podman first. Rattle needs Linux x86-64 with AVX2, including under emulation on ARM. The first run downloads several GB and can take several minutes. When the URL appears, press Enter to open the app in your default browser. Try <code>/hello/Ada</code>. Press Ctrl+C to stop.",
+              "Démarrez d’abord Docker ou Podman. Rattle exige Linux x86-64 avec AVX2, y compris en émulation sur ARM. Le premier lancement télécharge plusieurs Go et peut prendre plusieurs minutes. Quand l’adresse apparaît, appuyez sur Entrée pour ouvrir l’application dans votre navigateur par défaut. Essayez ensuite <code>/hello/Ada</code>. Pour arrêter le serveur, tapez Ctrl+C."
             ]
           }
         ],
         "tips": [
           [
-            "Missing compiler? Set <code>RATTLE_ROOT</code> to the directory containing <code>MODULE.bazel</code> and <code>build/rattle</code>.",
-            "Compilateur absent ? Pointez <code>RATTLE_ROOT</code> vers le dossier contenant <code>MODULE.bazel</code> et <code>build/rattle</code>."
+            "If you already have a Linux x86-64 Rattle workspace, put its <code>build/rattle</code> on PATH or set <code>RATTLE_ROOT</code>. See the <a href=\"https://github.com/vcombey/rwf#native-toolchain\">native prerequisites</a>.",
+            "Si vous avez déjà un environnement Rattle sous Linux x86-64, rendez <code>build/rattle</code> accessible dans le PATH ou définissez <code>RATTLE_ROOT</code>. Consultez les <a href=\"https://github.com/vcombey/rwf#native-toolchain\">prérequis natifs</a>."
           ],
           [
-            "An existing output directory is refused. Choose a fresh path for each build.",
-            "Un dossier de sortie existant est refusé. Choisissez un nouveau chemin à chaque compilation."
+            "Port 8000 busy? Run <code>rwf start --port 8001</code>.",
+            "Le port 8000 est occupé ? Lancez <code>rwf start --port 8001</code>."
           ]
         ]
       },
@@ -60,13 +70,13 @@
           "Lancez Journal, publiez un article et suivez un commentaire du navigateur à PostgreSQL."
         ],
         "section": [
-          "Load the demo data",
-          "Charger les données de démonstration"
+          "Start Journal",
+          "Lancer Journal"
         ],
-        "sample": "cd examples/journal\nexport PGHOST=127.0.0.1 PGUSER=journal PGDATABASE=journal\nrwf db check\npsql -X -v ON_ERROR_STOP=1 -1 \\\n  -f Migrations/000_journal_schema.sql \\\n  -f Fixtures.sql\nrwf install-refresh\nrwf dev --port 8000",
+        "sample": "rwf new journal --journal\ncd journal\nrwf start",
         "detail": [
-          "Try the <a data-journal-demo=\"\" data-journal-demo-eu=\"https://rwf-journal-eu.onrender.com/\" data-journal-demo-us=\"https://rwf-journal-us.onrender.com/\" href=\"https://rwf-journal-eu.onrender.com/\" target=\"_blank\" rel=\"noopener\">hosted Journal demo</a> directly, or start at the repository root after installation with a fresh database and open <code>http://127.0.0.1:8000</code>. Sign in with the public fixture <code>camille@example.test</code> and its demonstration password <code>journal-demo</code>.",
-          "Essayez directement la <a data-journal-demo=\"\" data-journal-demo-eu=\"https://rwf-journal-eu.onrender.com/\" data-journal-demo-us=\"https://rwf-journal-us.onrender.com/\" href=\"https://rwf-journal-eu.onrender.com/\" target=\"_blank\" rel=\"noopener\">démo hébergée de Journal</a>, ou lancez-la en local depuis la racine du dépôt après installation sur une base vierge et ouvrez <code>http://127.0.0.1:8000</code>. Connectez-vous avec le compte public <code>camille@example.test</code> et son mot de passe de démonstration <code>journal-demo</code>."
+          "Try the <a data-journal-demo=\"\" data-journal-demo-eu=\"https://rwf-journal-eu.onrender.com/\" data-journal-demo-us=\"https://rwf-journal-us.onrender.com/\" href=\"https://rwf-journal-eu.onrender.com/\" target=\"_blank\" rel=\"noopener\">hosted Journal demo</a>. Already have Journal? Just run <code>rwf start</code> inside its directory. RWF loads the schema and fixtures into a temporary PostgreSQL database and sets up Auto Refresh. Stopping the server discards your changes. Press Enter to open Journal and sign in with <code>camille@example.test</code> and <code>journal-demo</code>.",
+          "Essayez directement la <a data-journal-demo=\"\" data-journal-demo-eu=\"https://rwf-journal-eu.onrender.com/\" data-journal-demo-us=\"https://rwf-journal-us.onrender.com/\" href=\"https://rwf-journal-eu.onrender.com/\" target=\"_blank\" rel=\"noopener\">démo hébergée de Journal</a>. Si vous avez déjà Journal, lancez simplement <code>rwf start</code> dans son dossier. RWF prépare une base PostgreSQL temporaire, charge les données de démonstration et active le rafraîchissement automatique. Vos modifications disparaissent à l’arrêt du serveur. Appuyez sur Entrée pour ouvrir Journal et connectez-vous avec <code>camille@example.test</code> et <code>journal-demo</code>."
         ],
         "steps": [
           {
@@ -112,12 +122,12 @@
         ],
         "tips": [
           [
-            "A missing relation means the migration ran against another database or was skipped.",
-            "Une relation manquante indique une migration absente ou appliquée sur une autre base."
+            "To keep your data between runs, follow the <a href=\"https://github.com/vcombey/rwf/tree/main/examples/journal#run-locally\">manual database setup</a> and use <code>rwf dev</code>.",
+            "Pour conserver vos données d’un lancement à l’autre, suivez la <a href=\"https://github.com/vcombey/rwf/tree/main/examples/journal#run-locally\">configuration manuelle</a> et utilisez <code>rwf dev</code>."
           ],
           [
-            "If changes appear only on reload, check that <code>rwf install-refresh</code> ran and the WebSocket connected.",
-            "Si les changements ne sont visibles qu’après rechargement, vérifiez que <code>rwf install-refresh</code> a été exécuté et que la WebSocket est connectée."
+            "If comments only appear after reloading, check the WebSocket connection.",
+            "Si les commentaires n’apparaissent qu’après rechargement, vérifiez la connexion WebSocket."
           ]
         ]
       },
@@ -167,14 +177,14 @@
           "Base et migrations"
         ],
         "intro": [
-          "The generator checks SQL against a live schema. Apply the migration before generating routes.",
-          "Le générateur vérifie le SQL sur un schéma réel. Appliquez la migration avant la génération des routes."
+          "Use lowercase names for application files and folders. Separate words with underscores, as in <code>migrations/000_journal_schema.sql</code>. The generator checks SQL against a live schema. Apply the migration before generating routes.",
+          "Nommez les fichiers et dossiers de l’application en minuscules. Séparez les mots par un trait de soulignement, comme dans <code>migrations/000_journal_schema.sql</code>. Le générateur vérifie le SQL sur un schéma réel. Appliquez la migration avant de générer les routes."
         ],
         "section": [
           "Create Journal tables",
           "Créer les tables de Journal"
         ],
-        "sample": "cd examples/journal\npsql -X -v ON_ERROR_STOP=1 -1 -f Migrations/000_journal_schema.sql\nrwf install-refresh",
+        "sample": "cd examples/journal\npsql -X -v ON_ERROR_STOP=1 -1 -f migrations/000_journal_schema.sql\nrwf install-refresh",
         "detail": [
           "The migration creates users, external login links, articles, comments and relationships on an empty database; sessions live in encrypted cookies rather than a database table. The second command installs notification triggers.",
           "La migration crée les comptes, les liaisons d’identité externe, les articles, les commentaires et les relations sur une base vide ; les sessions résident dans des cookies chiffrés plutôt que dans une table. La seconde commande installe les déclencheurs de notification."
@@ -186,10 +196,10 @@
               "Demo accounts",
               "Comptes de démonstration"
             ],
-            "sample": "psql -X -v ON_ERROR_STOP=1 -1 -f Fixtures.sql",
+            "sample": "psql -X -v ON_ERROR_STOP=1 -1 -f fixtures.sql",
             "detail": [
-              "Run once on the new schema. The script inserts fixed identifiers.",
-              "Exécutez cette commande une seule fois sur le nouveau schéma. Le script insère des identifiants fixes."
+              "Run this command once on the new schema. Both <code>rwf start</code> and <code>rwf db check</code> run the SQL files in <code>migrations/</code> in filename order, then load <code>fixtures.sql</code> from the project root if present.",
+              "Exécutez cette commande une seule fois sur le nouveau schéma. Les commandes <code>rwf start</code> et <code>rwf db check</code> exécutent les fichiers SQL de <code>migrations/</code> dans l’ordre alphabétique, puis chargent <code>fixtures.sql</code> à la racine du projet s’il existe."
             ]
           }
         ],
@@ -1150,6 +1160,10 @@
           "Depuis la racine du dépôt, conservez les variables PostgreSQL de l’installation. Gardez le serveur et la base sur la boucle locale. Cette version expérimentale est inadaptée à la production."
         ],
         "tips": [
+          [
+            "To build this documentation for GitHub Pages, run <code>bash site/build.sh</code> and <code>bash site/check.sh</code> from the repository root. RWF renders the GET routes in <code>site/app</code> for both languages. Publish the contents of <code>dist/</code>.",
+            "Pour générer cette documentation pour GitHub Pages, lancez <code>bash site/build.sh</code> puis <code>bash site/check.sh</code> à la racine du dépôt. RWF produit les pages des routes GET de <code>site/app</code> dans les deux langues. Publiez le contenu de <code>dist/</code>."
+          ],
           [
             "Transfer the entire output directory, including static files and openapi.json.",
             "Transférez tout le répertoire de sortie, avec les fichiers statiques et openapi.json."

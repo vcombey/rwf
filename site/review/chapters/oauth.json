@@ -1,0 +1,114 @@
+{
+  "atelier": {
+    "title": ["Try an OpenID Connect sign-in offline", "Essayer la connexion OpenID Connect en local"],
+    "intro": [
+      "A provider vouches for Camille and Journal signs her in. Now have the same provider vouch for a stranger. Where does the browser land?",
+      "Un fournisseur confirme l’identité de Camille et Journal lui ouvre une session. Où revient le navigateur si le même fournisseur identifie une personne inconnue ?"
+    ],
+    "section": ["Find the outbound request", "Repérer la redirection vers le fournisseur"],
+    "lead": [
+      "Point your Rattle environment at a disposable Journal database with the fixtures loaded. Run <code>bash tests/oauth.sh</code> from the repository root. The test starts an HTTPS provider on your machine and adds routes to a temporary copy of Journal. To follow the same steps in the application, find <code>POST /auth/google</code> and <code>GET /auth/google/callback</code> in <code>openapi.yaml</code>. Journal chose both paths.",
+      "Dans votre environnement Rattle, choisissez une base de test jetable avec les données de démonstration de Journal. Lancez <code>bash tests/oauth.sh</code> à la racine du dépôt. Le test démarre un fournisseur HTTPS sur votre machine et ajoute des routes à une copie temporaire de Journal. Pour suivre le même trajet dans l’application, cherchez <code>POST /auth/google</code> et <code>GET /auth/google/callback</code> dans <code>openapi.yaml</code>. C’est Journal qui choisit ces deux chemins."
+    ],
+    "detail": [
+      "Before sending the browser away, <code>oauth::begin</code> reads the provider’s metadata over verified HTTPS. It prepares a PKCE S256 challenge, a <code>state</code> value and a nonce. The encrypted <code>rwf_oauth</code> cookie keeps the verifier and the details of this attempt for five minutes. In <code>tests/oauth.sh</code>, find the checks for <code>303</code> and <code>Set-Cookie</code> after the POST to <code>/auth/local</code>. The destination comes from a checked <code>Redirect::External</code>.",
+      "Avant de rediriger le navigateur, <code>oauth::begin</code> lit les métadonnées du fournisseur en HTTPS avec vérification du certificat. La fonction prépare un défi PKCE S256, une valeur <code>state</code> et un nonce. Le cookie chiffré <code>rwf_oauth</code> conserve le vérificateur et les détails de cette tentative pendant cinq minutes. Dans <code>tests/oauth.sh</code>, repérez les vérifications du statut <code>303</code> et de l’en-tête <code>Set-Cookie</code> après le POST sur <code>/auth/local</code>. L’adresse de destination provient d’un <code>Redirect::External</code> vérifié."
+    ],
+    "steps": [
+      {
+        "id": "callback",
+        "title": ["Compare the two return trips", "Comparer les deux retours"],
+        "lead": [
+          "Find <code>reader-42</code> (Camille) and <code>stranger-99</code> in the script. Both reach the callback with an authorization code. In the action below, which function can tell whether a Journal account exists?",
+          "Cherchez <code>reader-42</code> (Camille) puis <code>stranger-99</code> dans le script. Dans les deux cas, le navigateur revient avec un code d’autorisation. Laquelle des fonctions ci-dessous peut savoir si le compte Journal existe ?"
+        ],
+        "detail": [
+          "<code>oauth::login</code> checks the callback path, <code>state</code> and the session’s CSRF token against the saved attempt. It exchanges the code and verifies the ID token’s RS256 signature and claims. Now <code>sign_in_identity</code> looks up the exact <code>(issuer, subject)</code> pair in <code>journal_logins</code>. Camille returns to <code>/</code> with a new session. The stranger returns to <code>/login</code>. A matching email address alone would not give the stranger access to Camille’s account.",
+          "<code>oauth::login</code> compare le chemin de retour, <code>state</code> et le jeton CSRF de la session aux valeurs conservées dans le cookie. La fonction échange le code, puis vérifie la signature RS256 et le contenu du jeton d’identité. C’est ensuite <code>sign_in_identity</code> qui cherche le couple exact <code>(issuer, subject)</code> dans <code>journal_logins</code>. Camille retrouve l’accueil avec une nouvelle session. La personne inconnue revient sur <code>/login</code>. Une adresse e-mail identique ne suffit jamais à lui donner accès au compte de Camille."
+        ]
+      },
+      {
+        "id": "buttons",
+        "title": ["Make the Google button appear", "Faire apparaître le bouton Google"],
+        "lead": [
+          "Open Journal’s <code>/login</code> with no provider configured. To try the button locally without contacting Google, restart Journal with <code>RWF_OAUTH_ORIGIN=http://127.0.0.1:8000</code> and nonempty test values for <code>RWF_GOOGLE_ID</code> and <code>RWF_GOOGLE_SECRET</code>. Reload the page. Stop here before submitting the form.",
+          "Ouvrez <code>/login</code> sans configurer de fournisseur. Pour voir le bouton sans contacter Google, relancez Journal avec <code>RWF_OAUTH_ORIGIN=http://127.0.0.1:8000</code> et des valeurs fictives non vides pour <code>RWF_GOOGLE_ID</code> et <code>RWF_GOOGLE_SECRET</code>. Rechargez la page. Pour cet essai, arrêtez-vous avant d’envoyer le formulaire."
+        ],
+        "detail": [
+          "<code>oauth::configured</code> checks local settings. Seeing the button tells you that the settings passed that check. A real sign-in also needs a registered client and an exact callback URL at the provider. The form uses <code>hx-boost=\"false\"</code> so the browser follows the external redirect itself.",
+          "<code>oauth::configured</code> examine la configuration locale. La présence du bouton indique que cette vérification a réussi. Une véritable connexion exige aussi un client enregistré auprès du fournisseur avec l’URL exacte de retour. Le formulaire précise <code>hx-boost=\"false\"</code> pour laisser le navigateur suivre lui-même la redirection externe."
+        ]
+      }
+    ],
+    "tips": [
+      [
+        "For Microsoft, keep the same origin and set <code>RWF_MICROSOFT_ID</code>, <code>RWF_MICROSOFT_SECRET</code> and <code>RWF_MICROSOFT_TENANT</code>. The last value must be the lowercase UUID of one tenant.",
+        "Pour Microsoft, gardez la même origine et définissez <code>RWF_MICROSOFT_ID</code>, <code>RWF_MICROSOFT_SECRET</code> et <code>RWF_MICROSOFT_TENANT</code>. Cette dernière variable attend l’UUID en minuscules d’un seul locataire."
+      ],
+      [
+        "To see an already signed-in user grant access to an API, follow the <code>oauth::delegate</code> case in the same script. It also exercises <code>oauth::renew</code> for offline access.",
+        "Pour voir un utilisateur déjà connecté autoriser l’accès à une API, suivez le cas <code>oauth::delegate</code> dans le même script. Il couvre aussi le renouvellement des jetons avec <code>oauth::renew</code> pour l’accès hors ligne."
+      ],
+      [
+        "Run <code>bash tests/oidc.sh</code> to study the OIDC model offline. Applications using <code>oauth::</code> link <code>libcurl</code> with the OpenSSL backend and OpenSSL 3’s <code>libcrypto</code>. Applications using neither OAuth nor mail stay in pure Rattle.",
+        "Lancez <code>bash tests/oidc.sh</code> pour étudier le modèle OIDC hors ligne. Les applications qui utilisent <code>oauth::</code> lient <code>libcurl</code> avec OpenSSL et la bibliothèque <code>libcrypto</code> d’OpenSSL 3. Sans OAuth ni envoi de courriels, une application reste entièrement en Rattle."
+      ]
+    ]
+  },
+  "conception": {
+    "title": ["Who owns the account after an OIDC sign-in?", "À qui appartient le compte après une connexion OIDC ?"],
+    "intro": [
+      "Imagine Camille leaves a company and her work address goes to the next employee. What should happen to the articles she wrote?",
+      "Camille quitte son entreprise. Son adresse professionnelle passe à la personne qui la remplace. Que deviennent les articles qu’elle a écrits ?"
+    ],
+    "section": ["Remember which sign-in the browser started", "À quelle demande cette réponse correspond-elle ?"],
+    "lead": [
+      "There are two decisions here. First, does the reply belong to the sign-in this browser started? Then, which Journal account may the visitor use? The application declares both ends of the trip in <code>openapi.yaml</code>. The first action already names the route that will deal with the reply.",
+      "Deux questions se posent. La réponse du fournisseur correspond-elle à la demande de ce navigateur ? Et quel compte Journal cette personne peut-elle utiliser ? L’application déclare les deux routes dans <code>openapi.yaml</code>. Dès le départ, l’action désigne celle qui recevra la réponse."
+    ],
+    "detail": [
+      "<code>oauth::begin</code> discovers the provider’s endpoints over verified HTTPS and returns a validated <code>Redirect::External</code>. The browser takes an encrypted <code>rwf_oauth</code> cookie with it. For five minutes, that cookie ties the PKCE S256 verifier, <code>state</code> and nonce to this provider, the exact callback path and the session’s CSRF token. A reply arriving in another session will fail the check.",
+      "<code>oauth::begin</code> découvre les adresses du fournisseur en HTTPS avec vérification du certificat, puis renvoie un <code>Redirect::External</code> validé. Le navigateur conserve un cookie chiffré <code>rwf_oauth</code> pendant cinq minutes. Il associe le vérificateur PKCE S256, <code>state</code> et le nonce au fournisseur choisi, au chemin exact de retour et au jeton CSRF de la session. Si la réponse arrive dans une autre session, la vérification échoue."
+    ],
+    "steps": [
+      {
+        "id": "callback",
+        "title": ["An identity has an issuer", "Une identité n’a de sens que chez son émetteur"],
+        "lead": [
+          "An OpenID Connect provider assigns a subject identifier to a person. Two providers can both issue the identifier <code>42</code> to different people. Keep an eye on the point where Journal receives the verified identity.",
+          "Un fournisseur OpenID Connect attribue un identifiant à chaque sujet. Deux fournisseurs peuvent très bien attribuer le numéro <code>42</code> à deux personnes différentes. Repérez le moment où Journal prend la main sur l’identité vérifiée."
+        ],
+        "detail": [
+          "<code>oauth::login</code> checks the saved attempt, exchanges the code and verifies the ID token’s RS256 signature, issuer, audience, nonce and time limits. Journal’s <code>sign_in_identity</code> then looks for an explicit <code>(issuer, subject)</code> binding in <code>journal_logins</code>. An employee who inherits Camille’s address but has a different subject goes back to <code>/login</code>. Camille keeps her articles.",
+          "<code>oauth::login</code> vérifie la tentative enregistrée, échange le code et contrôle la signature RS256 du jeton d’identité, son émetteur, son destinataire, le nonce et les dates de validité. La fonction <code>sign_in_identity</code> de Journal cherche ensuite une association explicite du couple <code>(issuer, subject)</code> dans <code>journal_logins</code>. Si la personne qui reprend l’adresse de Camille a un autre identifiant, elle revient sur <code>/login</code>. Camille garde ses articles."
+        ]
+      },
+      {
+        "id": "buttons",
+        "title": ["Why the browser leaves the page", "Pourquoi le navigateur quitte la page"],
+        "lead": [
+          "During sign-in the provider takes over the whole tab. Journal can express that choice on the form itself because it owns the route and the markup.",
+          "Pour poursuivre la connexion, la page du fournisseur doit occuper tout l’onglet. Journal définit la route et le formulaire. L’application peut donc préciser ce comportement directement dans la vue."
+        ],
+        "detail": [
+          "<code>oauth::configured</code> checks the origin and provider settings before Journal offers the button. A plain HTML <code>POST</code> with <code>hx-boost=\"false\"</code> leaves the redirect to the browser. RWF rejects an HTMX request to <code>oauth::begin</code>.",
+          "Avant d’afficher le bouton, Journal vérifie l’origine et les paramètres du fournisseur avec <code>oauth::configured</code>. Un formulaire HTML en <code>POST</code> avec <code>hx-boost=\"false\"</code> laisse le navigateur suivre la redirection. RWF refuse une requête HTMX adressée à <code>oauth::begin</code>."
+        ]
+      }
+    ],
+    "tips": [
+      [
+        "Set <code>RWF_OAUTH_ORIGIN</code> without a trailing slash. Register that origin plus the exact callback path. For Google, set <code>RWF_GOOGLE_ID</code> and <code>RWF_GOOGLE_SECRET</code>. Microsoft uses <code>RWF_MICROSOFT_ID</code>, <code>RWF_MICROSOFT_SECRET</code> and a lowercase tenant UUID in <code>RWF_MICROSOFT_TENANT</code>.",
+        "Définissez <code>RWF_OAUTH_ORIGIN</code> sans barre oblique finale. Enregistrez cette origine suivie du chemin exact de retour. Pour Google, renseignez <code>RWF_GOOGLE_ID</code> et <code>RWF_GOOGLE_SECRET</code>. Pour Microsoft, renseignez <code>RWF_MICROSOFT_ID</code>, <code>RWF_MICROSOFT_SECRET</code> et l’UUID du locataire en minuscules dans <code>RWF_MICROSOFT_TENANT</code>."
+      ],
+      [
+        "Permission to call an API on Camille’s behalf is another decision. A signed-in route can use <code>oauth::delegate</code> for that grant and <code>oauth::renew</code> to refresh offline access.",
+        "Appeler une API au nom de Camille exige une autorisation distincte. Une route réservée aux utilisateurs connectés peut employer <code>oauth::delegate</code> pour cette délégation et <code>oauth::renew</code> pour renouveler l’accès hors ligne."
+      ],
+      [
+        "The OAuth client uses <code>libcurl</code> with OpenSSL for HTTPS and OpenSSL 3’s <code>libcrypto</code> for RS256. Without OAuth or mail, the application stays in pure Rattle. Run <code>bash tests/oidc.sh</code> for the offline model. For <code>bash tests/oauth.sh</code>, use a disposable Journal database with the fixtures loaded. The script changes identity bindings.",
+        "Le client OAuth utilise <code>libcurl</code> avec OpenSSL pour HTTPS et <code>libcrypto</code> d’OpenSSL 3 pour RS256. Sans OAuth ni envoi de courriels, l’application reste entièrement en Rattle. Lancez <code>bash tests/oidc.sh</code> pour le modèle hors ligne. Pour <code>bash tests/oauth.sh</code>, utilisez une base de test jetable avec les données de démonstration de Journal. Le script modifie les associations entre comptes et identités."
+      ]
+    ]
+  }
+}

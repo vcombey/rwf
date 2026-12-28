@@ -38,9 +38,25 @@ form input { width: 13.5rem; min-width: 0; padding: .42rem .7rem; border: 0; bac
 form input::placeholder { color: var(--muted); opacity: 1; }
 form button { background: var(--accent-surface); color: var(--accent); border: 0; border-left: 1px solid var(--line); cursor: pointer; padding-inline: .8rem; font-weight: 600; }
 
-.spread { display: grid; grid-template-columns: minmax(11.5rem, 14.5rem) minmax(0, 48rem) minmax(10rem, 13.5rem); gap: clamp(1.5rem, 3.5vw, 3.8rem); align-items: start; padding-block: 2.25rem 5rem; }
+.spread {
+  --guide-inset: 2.25rem;
+  display: grid;
+  grid-template-columns: minmax(11.5rem, 14.5rem) minmax(0, 48rem) minmax(10rem, 13.5rem);
+  gap: clamp(1.5rem, 3.5vw, 3.8rem);
+  align-items: start;
+  padding-block: var(--guide-inset) 1.25rem;
+}
 #guide-page { display: contents; }
-.library, .outline { font-size: .85rem; position: sticky; top: calc(var(--mast-height) + 1.25rem); max-height: calc(100vh - var(--mast-height) - 2.5rem); overflow-y: auto; scrollbar-width: thin; }
+/* Start at the sticky offset and leave room for the grid's bottom padding. */
+.library, .outline {
+  font-size: .85rem;
+  position: sticky;
+  top: calc(var(--mast-height) + var(--guide-inset));
+  max-height: calc(100dvh - var(--mast-height) - 2 * var(--guide-inset));
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.library:has(details[open]) { overscroll-behavior-y: contain; }
 .library summary, .outline h2 { color: var(--muted); font: 650 .72rem/1.5 var(--ui); letter-spacing: .06em; text-transform: uppercase; }
 .library summary { cursor: pointer; margin-bottom: .75rem; }
 .library a, .outline a { display: block; color: var(--muted); text-decoration: none; padding: .2rem .55rem; border-radius: .2rem; line-height: 1.45; }
@@ -131,6 +147,7 @@ main tr:last-child td { border-bottom: 0; }
 
 @media (max-width: 68rem) {
   .spread { grid-template-columns: 13rem minmax(0, 1fr); }
+  .library { grid-row: 1 / span 2; }
   .outline { grid-column: 2; position: static; max-height: none; border-left: 0; border-top: 1px solid var(--line); padding: 1rem 0 0; }
 }
 @media (max-width: 48rem) {

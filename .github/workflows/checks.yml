@@ -3,6 +3,19 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
+  installation:
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install and update the native CLI offline
+        run: |
+          bash cli/build.sh build/cli
+          bash tests/install.sh build/cli
   cli:
     runs-on: ubuntu-24.04
     steps:
@@ -14,7 +27,9 @@ jobs:
       - name: Check shared layouts in Chromium
         run: bash tests/layouts.sh
       - name: Test migrations and fixtures on a private socket
-        run: bash tests/db.sh
+        run: |
+          bash tests/db.sh
+          bash tests/start.sh
       - name: Test the formatter
         env:
           CHROMIUM: /usr/bin/google-chrome
@@ -105,8 +120,8 @@ jobs:
                  for suite in oauth native; do
                    createdb "$suite"
                    export PGDATABASE=$suite
-                   psql -X -v ON_ERROR_STOP=1 -1 -f /repo/examples/journal/Migrations/000_journal_schema.sql \
-                     -f /repo/examples/journal/Fixtures.sql -f /repo/src/refresh.sql
+                   psql -X -v ON_ERROR_STOP=1 -1 -f /repo/examples/journal/migrations/000_journal_schema.sql \
+                     -f /repo/examples/journal/fixtures.sql -f /repo/src/refresh.sql
                    bash "/repo/tests/$suite.sh"
                  done'
   journal-policies:
@@ -126,7 +141,7 @@ jobs:
           bash tests/streaming.sh --prepare "$tmp/streaming"
           chmod 755 "$tmp"
           until docker exec "$db" pg_isready -h 127.0.0.1 -U postgres; do sleep 1; done
-          docker exec -i "$db" psql -X -v ON_ERROR_STOP=1 -U postgres <examples/journal/Migrations/000_journal_schema.sql
+          docker exec -i "$db" psql -X -v ON_ERROR_STOP=1 -U postgres <examples/journal/migrations/000_journal_schema.sql
           docker run --rm --user 0 --platform linux/amd64 --entrypoint /bin/bash \
             --network "container:$db" -e PGUSER=postgres -v "$tmp:/inputs:ro" \
             -v "$PWD:/repo:ro" -w /opt/rattle/rattle \

@@ -1,0 +1,54 @@
+{
+  "atelier": {
+    "title": ["Signing in to Journal", "Se connecter à Journal"],
+    "intro": [
+      "Try a wrong password for Camille, then an address that nobody uses. Can you tell the two failures apart?",
+      "Essayez un mauvais mot de passe pour Camille, puis une adresse inconnue. Le message vous permet-il de distinguer les deux cas ?"
+    ],
+    "section": ["Two attempts, one message", "Deux essais, un seul message"],
+    "lead": [
+      "Load the Journal fixtures in a fresh local database. At <code>/login</code>, enter <code>camille@example.test</code> and a made-up password. Try again with <code>nobody@example.test</code> and the same password. Both addresses are well formed, so both submissions reach <code>action</code>. Follow each one through the two nested tests.",
+      "Chargez les données de démonstration de Journal dans une base locale vierge. Sur <code>/login</code>, saisissez <code>camille@example.test</code> et un mot de passe inventé. Recommencez avec <code>nobody@example.test</code> et le même mot de passe. Les deux adresses ont un format valide. Suivez chaque essai dans les deux conditions imbriquées de la fonction <code>action</code>."
+    ],
+    "detail": [
+      "For Camille, the query finds a row and <code>verify_password</code> fails. For the other address, <code>.optional()</code> yields <code>None</code> and the password check never runs. Both paths reach <code>InvalidCredentials</code>. Journal translates it as “Incorrect email or password.” The wording gives no clue about which addresses have accounts.",
+      "Pour Camille, la requête trouve une ligne et <code>verify_password</code> échoue. Pour l’autre adresse, <code>.optional()</code> renvoie <code>None</code> et Journal saute la vérification du mot de passe. Les deux chemins aboutissent à <code>InvalidCredentials</code>. Journal traduit cette erreur par « Adresse e-mail ou mot de passe incorrect. » Le message ne révèle donc pas quelles adresses ont un compte."
+    ],
+    "tips": [
+      [
+        "Now use the public password from the Journal tutorial and spell the address <code>CAMILLE@example.test</code>. The query trims the address and folds it to lowercase. <code>Redirect::SignIn</code> starts a session with Camille’s ID and sends the browser to <code>/</code>.",
+        "Reprenez le mot de passe public du tutoriel Journal et écrivez <code>CAMILLE@example.test</code>. La requête retire les espaces aux extrémités de l’adresse et la passe en minuscules. <code>Redirect::SignIn</code> ouvre une session avec l’identifiant de Camille et renvoie le navigateur à l’accueil."
+      ],
+      [
+        "An empty password takes a shorter path. The form can flag a missing field before Journal looks up an account.",
+        "Laissez le mot de passe vide pour observer un troisième cas. Le formulaire peut signaler le champ manquant avant que Journal cherche le compte."
+      ]
+    ]
+  },
+  "conception": {
+    "title": ["What a sign-in form can tell you", "Ce que révèle un formulaire de connexion"],
+    "intro": [
+      "“Unknown address” sounds helpful. It also lets a visitor find out whether Camille has an account. Journal draws a line between two kinds of feedback.",
+      "« Adresse inconnue » semble un message utile. Il permet aussi à un visiteur de savoir si Camille a un compte. Jusqu’où faut-il préciser l’erreur ?"
+    ],
+    "section": ["When the answer depends on a database row", "Quand la réponse dépend d’une ligne en base"],
+    "lead": [
+      "A missing password is a fact about the form. Anyone looking at the fields can see it. A wrong password is a judgment about a pair of credentials, and making that judgment requires access to the account. Notice which of the two functions below can make it.",
+      "Un mot de passe absent se voit à l’œil nu. Pour savoir si le mot de passe saisi correspond à l’adresse, il faut en revanche consulter le compte. Regardez laquelle des deux fonctions ci-dessous dispose de cette information."
+    ],
+    "detail": [
+      "The form can call <code>validate</code> when the reader leaves the email field after changing it. Only a submission reaches the lookup in <code>action</code>. SQL trims and lowercases the address, then returns an ID and a password hash if the account exists. Only a match yields <code>Redirect::SignIn</code>. The ID goes into the session and the browser goes to <code>/</code>. Either failure yields the same translated rejection, attached to the password field so the reader knows where to try again.",
+      "Le formulaire peut appeler <code>validate</code> dès que le lecteur quitte le champ d’adresse après l’avoir modifié. Seul l’envoi du formulaire déclenche la recherche dans <code>action</code>. SQL retire les espaces autour de l’adresse, la passe en minuscules et renvoie, si le compte existe, son identifiant et l’empreinte du mot de passe. Si la vérification réussit, <code>Redirect::SignIn</code> place l’identifiant dans la session et ramène le lecteur à l’accueil. Les deux motifs de refus donnent le même message traduit, à côté du champ où le lecteur peut refaire une tentative."
+    ],
+    "tips": [
+      [
+        "A successful validation preview says nothing about whether the password matches. Compare it with the <code>422</code> response to an incorrect submission in <code>tests/native_host.sh</code>.",
+        "Une validation réussie en cours de saisie ne garantit rien sur le mot de passe. Dans <code>tests/native_host.sh</code>, comparez cette réponse au statut <code>422</code> obtenu à l’envoi d’identifiants incorrects."
+      ],
+      [
+        "Use Camille’s public account from the Journal tutorial on a freshly seeded database. A malformed address exercises the field rules before the query runs.",
+        "Utilisez le compte public de Camille présenté dans le tutoriel Journal sur une base tout juste initialisée. Une adresse mal formée déclenche les règles du champ avant la requête."
+      ]
+    ]
+  }
+}

@@ -1,0 +1,83 @@
+[
+  {
+    "file": "0001-view-component-calls.md",
+    "pages": ["vues-html", "formulaires", "htmx", "mail"],
+    "title": ["One function, two ways to call it", "Une fonction, deux façons de l’appeler"],
+    "why": [
+      "A tag names the arguments, which helps when two inputs have the same type. A regular call lets an action prepare the fragment ahead of time. Both use the same signature. Renaming a parameter therefore changes the tag’s public interface.",
+      "Une balise nomme les arguments, un avantage quand deux paramètres ont le même type. Un appel ordinaire permet à l’action de préparer le fragment à l’avance. Les deux partagent la même signature. Renommer un paramètre change donc aussi la façon d’écrire la balise."
+    ]
+  },
+  {
+    "file": "0002-route-loading-scope.md",
+    "pages": ["vues-html", "traductions", "auto-refresh"],
+    "title": ["Which loading view belongs to this URL?", "Quelle vue d’attente pour cette adresse ?"],
+    "why": [
+      "A link in a feed and a bookmark should lead to the same waiting screen. The nearest loading.rt on the destination path wins. It can depend on the language. A form submission or a refresh of the comment list leaves that screen alone.",
+      "Un favori et un lien du fil doivent conduire au même écran d’attente. RWF remonte depuis la route de destination jusqu’au premier fichier loading.rt. La vue peut dépendre de la langue. Envoyer un formulaire ou actualiser la liste des commentaires ne la déclenche pas."
+    ]
+  },
+  {
+    "file": "0003-route-loading-delivery.md",
+    "pages": ["vues-html", "htmx", "http-streaming", "depannage"],
+    "title": ["What changes after 150 ms", "Ce qui change au bout de 150 ms"],
+    "why": [
+      "The request starts immediately. A short wait spares fast pages a flash. On a direct visit, sending the first HTML commits the HTTP status. A later error can replace the content, so check both status and action_status in the log. HTMX navigation can display its own waiting screen and keep the real response status.",
+      "La requête part aussitôt. Le délai évite un clignotement sur les pages rapides. En accès direct, envoyer les premiers octets de HTML fixe le statut HTTP. Une erreur tardive peut encore remplacer le contenu. Il faut donc lire status et action_status dans le journal. En navigation interne, HTMX peut afficher l’attente côté navigateur et conserver le vrai statut de la réponse."
+    ]
+  },
+  {
+    "file": "0004-shared-layout-navigation.md",
+    "pages": ["vues-html", "htmx", "pagination", "sessions", "assets"],
+    "title": ["What stays on screen between pages", "Ce qui reste à l’écran quand la page change"],
+    "why": [
+      "Two tabs on Alice’s profile can share a header. Moving to Bob’s profile must rebuild it. RWF compares the layout chains and path segments. A sign-in changes the session even at the same address, so it warrants a full reload.",
+      "Deux onglets du profil d’Alice peuvent partager un en-tête. En passant chez Bob, il faut le reconstruire. RWF compare les chaînes de gabarits et les segments du chemin. Une connexion change la session même si l’adresse reste identique, d’où le rechargement complet."
+    ]
+  },
+  {
+    "file": "0005-infer-url-method.md",
+    "pages": ["routage", "formulaires", "htmx", "oauth", "vues-html"],
+    "title": ["Why the URL leaves out the verb", "Pourquoi l’URL omet le verbe HTTP"],
+    "why": [
+      "A link opens the login form. A POST form submits credentials to the same address. Repeating the method in url! would allow two answers to the same question. RWF checks the operation where a link or form actually uses the URL.",
+      "Un lien ouvre le formulaire de connexion. Le formulaire envoie les identifiants en POST à la même adresse. Répéter la méthode dans url! permettrait aux deux indications de se contredire. RWF vérifie l’opération là où le lien ou le formulaire emploie l’URL."
+    ]
+  },
+  {
+    "file": "0006-check-html-representations.md",
+    "pages": ["controleurs", "json", "htmx", "validation", "routage", "vues-html"],
+    "title": ["When a response needs HTML", "Quand une réponse doit contenir du HTML"],
+    "why": [
+      "An operation that returns valid JSON can still be the wrong source for a fragment. RWF checks the representation the swap consumes. A write with hx-swap set to “none” can legitimately answer 204.",
+      "Une opération peut renvoyer du JSON valide et rester impropre à remplacer un fragment. RWF vérifie la représentation attendue par HTMX. Quand hx-swap vaut « none », une écriture peut tout à fait répondre 204."
+    ]
+  },
+  {
+    "file": "0007-oauth-client.md",
+    "pages": ["authentification", "sessions", "oauth", "deploiement"],
+    "title": ["Where a remote identity meets a local account", "Comment rattacher une identité à un compte local"],
+    "why": [
+      "The session travels in a sealed cookie, so opening a page needs no session lookup. The application declares its own OAuth routes and decides who owns the account. Journal binds an issuer and subject explicitly. An email match alone could hand someone else your articles.",
+      "La session voyage dans un cookie chiffré et authentifié, ce qui économise une lecture en base. L’application déclare ses routes OAuth et décide à qui appartient le compte. Journal associe explicitement un émetteur et un sujet. Une simple égalité d’adresses e-mail risquerait de confier vos articles à quelqu’un d’autre."
+    ]
+  },
+  {
+    "file": "0008-http-streaming-boundary.md",
+    "pages": ["http-streaming", "json"],
+    "title": ["Where a stream becomes a protocol", "À quel moment un flux devient-il un protocole ?"],
+    "why": [
+      "HTTP can deliver a sequence of bytes without knowing where an event ends. RWF exposes headers, writes and flushes. The code that understands the protocol owns the event boundaries and the rules for resuming after a disconnect.",
+      "HTTP peut transporter une suite d’octets sans connaître la fin d’un événement. RWF donne accès aux en-têtes, aux écritures et à flush. C’est le code qui connaît le protocole qui délimite les événements et décide comment reprendre après une coupure."
+    ]
+  },
+  {
+    "file": "0009-mail-client.md",
+    "pages": ["mail", "deploiement"],
+    "title": ["Composing a message and sending it", "Composer un message et l’envoyer"],
+    "why": [
+      "A view can render a welcome message without opening a connection. Sending it might fail after the account exists. The route chooses how to handle that failure. Only applications that use the mail helpers need the native mail transport.",
+      "Une vue peut préparer un message de bienvenue sans ouvrir de connexion. L’envoi peut échouer alors que le compte existe déjà. C’est la route qui décide de la suite. Seules les applications qui utilisent les fonctions de courrier ont besoin du transport natif associé."
+    ]
+  }
+]

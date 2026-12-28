@@ -55,7 +55,7 @@ Un essai local complémentaire a compilé un sous-ensemble de Journal avec ses v
 
 ## Preuves et navigateur
 
-[Le compilateur de test](../tests/compile.sh) emploie `build --unproved`. Une erreur de typage ou une assertion de rendu ne constitue pas un théorème AnTT. Les [spécifications de Journal](../examples/journal/specs/Lib.antt) décrivent les résultats de `status`, `update` et `draft` selon un nombre de lignes ou une taille. La présence d’un attribut HTMX ne change pas ces énoncés. Ils ne relient pas un clic, la requête émise et le DOM après échange.
+[Le compilateur de test](../tests/compile.sh) emploie `build --unproved`. Une erreur de typage ou une assertion de rendu ne constitue pas un théorème AnTT. Les [spécifications de Journal](../examples/journal/specs/lib.antt) décrivent les résultats de `status`, `update` et `draft` selon un nombre de lignes ou une taille. La présence d’un attribut HTMX ne change pas ces énoncés. Ils ne relient pas un clic, la requête émise et le DOM après échange.
 
 ## Vérifications dans Chrome
 

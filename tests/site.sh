@@ -125,7 +125,7 @@ evaluate "$(cat <<'JS'
     assert(find('[aria-current]').getClientRects().length, 'Active file hidden')
     assert(find('pre .syntax-keyword') && find('pre .syntax-tag'), 'Missing highlighting')
     assert(!Array.from(document.querySelectorAll('pre .syntax-type')).some(el => el.textContent === 'Popular'), 'HTML text tokenized as Rust type')
-    assert(token('articles')?.hash.includes('Migrations/000_journal_schema.sql:'), 'Missing table')
+    assert(token('articles')?.hash.includes('migrations/000_journal_schema.sql:'), 'Missing table')
     await next(() => token('url').click())
     assert(text().trim() === '/:', 'Wrong path for URL macro')
     assert(find('.selected button.syntax-attribute')?.textContent === '/', 'YAML path lost attribute class')
@@ -177,17 +177,41 @@ evaluate "document.querySelector('.source-toggle').click()"
 wait_for "document.querySelector('aside').offsetWidth"
 evaluate "document.querySelector('[data-path=\"routes/articles/post.rt\"]').click()"
 wait_for "document.querySelector('pre .syntax-parameter') && !document.querySelector('aside').offsetWidth && document.querySelector('pre').scrollWidth <= innerWidth+1"
+wait_for "document.querySelector('.source-home img')?.naturalWidth && !document.querySelector('.source-home').textContent.trim()"
+evaluate "document.querySelector('.source-home').click()"
+wait_for "location.href === '$base/' && document.querySelector('#hero-title')"
 
 visit /fr/chapitres/journal/
 wait_for "document.querySelector('#write') && document.body.scrollWidth <= innerWidth"
 visit /fr/guide/
 wait_for "document.querySelector('.library details:not([open])')"
-width 1280
-wait_for "document.querySelector('.library details[open]') && window.htmx"
+for viewport in 960 1280; do
+    width "$viewport"
+    wait_for "document.querySelector('.library details[open]') && window.htmx"
+    evaluate "$(cat <<'JS'
+(() => {
+    const library = document.querySelector('.library')
+    const top = () => library.getBoundingClientRect().top
+    const initial = top()
+    library.scrollTop = 100
+    if (library.scrollTop !== 100 || scrollY !== 0) throw Error('Cannot scroll chapters independently')
+    for (const y of [500, document.documentElement.scrollHeight, 0]) {
+        scrollTo(0, y)
+        if (y && !scrollY) throw Error('Guide did not scroll')
+        if (top() !== initial || library.scrollTop !== 100) throw Error('Reading moved the chapter list at ' + scrollY)
+    }
+    library.scrollTop = 0
+})()
+JS
+)"
+done
 evaluate "document.querySelector('.library a[href$=\"/journal/\"]').click()"
 wait_for "document.querySelector('#write') && document.querySelector('.guide-language').pathname.endsWith('/chapitres/journal/')"
 evaluate "document.querySelector('#write a').click()"
 wait_for "document.querySelector('[aria-current]')?.dataset.path==='routes/articles/post.rt'"
+wait_for "document.querySelector('.source-home img')?.naturalWidth && !document.querySelector('.source-home').textContent.trim()"
+evaluate "document.querySelector('.source-home').click()"
+wait_for "location.href === '$base/fr/' && document.querySelector('#hero-title')"
 if grep -q 'Runtime.exceptionThrown' "$tmp/events"; then
     jq -r 'select(.method=="Runtime.exceptionThrown") | .params.exceptionDetails.exception.description' "$tmp/events" >&2
     exit 1

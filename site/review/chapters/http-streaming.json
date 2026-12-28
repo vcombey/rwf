@@ -1,0 +1,62 @@
+{
+  "atelier": {
+    "title": ["Send one event over HTTP", "Envoyer un événement en HTTP"],
+    "intro": [
+      "An HTTP client sees thirteen bytes. A Server-Sent Events (SSE) client reads one word, “hello”.",
+      "Un client HTTP reçoit treize octets. Un lecteur d’événements SSE en tire un seul mot, « hello »."
+    ],
+    "section": ["Count the two line breaks", "Compter les deux sauts de ligne"],
+    "lead": [
+      "In a copy of the starter, put the action below in <code>routes/events/get.rt</code>. In <code>openapi.yaml</code>, give <code>GET /events</code> the operation ID <code>events</code>. On its 200 response, set <code>x-rwf-stream: true</code>, declare <code>Cache-Control</code> as a required string header and use <code>content: {text/event-stream: {}}</code>. You can copy the full declaration from <code>docs/streaming.md</code>.",
+      "Dans une copie du projet de départ, placez cette action dans <code>routes/events/get.rt</code>. Dans <code>openapi.yaml</code>, donnez à <code>GET /events</code> l’identifiant <code>events</code>. Sur la réponse 200, indiquez <code>x-rwf-stream: true</code>, déclarez l’en-tête obligatoire <code>Cache-Control</code> de type chaîne et ajoutez <code>content: {text/event-stream: {}}</code>. Vous trouverez la déclaration complète dans <code>docs/streaming.md</code>."
+    ],
+    "detail": [
+      "Start <code>rwf dev --port 8000</code> and run <code>curl --http1.1 -iN http://127.0.0.1:8000/events</code> in another terminal. Below the headers comes <code>data: hello</code>, then a blank line. The first newline ends the data field. The second tells an SSE reader to deliver the event. Both come from your string. Try writing a second event before <code>flush</code>. On each write, <code>.await</code> waits for the socket and <code>?</code> propagates any error.",
+      "Lancez <code>rwf dev --port 8000</code> puis, dans un autre terminal, <code>curl --http1.1 -iN http://127.0.0.1:8000/events</code>. Sous les en-têtes apparaît <code>data: hello</code>, suivi d’une ligne vide. Le premier saut de ligne termine le champ de données. Le second indique au lecteur SSE qu’il peut transmettre l’événement. Les deux figurent dans votre chaîne. Essayez d’écrire un second événement avant <code>flush</code>. À chaque écriture, <code>.await</code> attend que la connexion soit prête et <code>?</code> propage les erreurs éventuelles."
+    ],
+    "tips": [
+      [
+        "Repeat with <code>-H 'HX-Request: true'</code>. Expect 406. The stream needs a direct HTTP/1.1 request. HTMX, Auto Refresh and MCP work with complete responses.",
+        "Recommencez avec <code>-H 'HX-Request: true'</code>. Vous obtiendrez une 406. Le flux exige une requête HTTP/1.1 directe. HTMX, Auto Refresh et MCP travaillent sur des réponses complètes."
+      ],
+      [
+        "To read the stream in Rattle, pass a transport to <code>client::request</code>. Await <code>response.read(&amp;mut bytes)</code> with a nonempty buffer until it returns zero. One event may span several reads.",
+        "Pour lire le flux en Rattle, passez un transport à <code>client::request</code>. Appelez <code>response.read(&amp;mut bytes).await</code> avec un tampon non vide jusqu’à obtenir zéro. Un événement peut arriver en plusieurs lectures."
+      ],
+      [
+        "The supplied TCP adapter sends plaintext. HTTPS needs a transport that verifies the certificate and hostname.",
+        "L’adaptateur TCP fourni communique en clair. Pour HTTPS, choisissez un transport qui vérifie le certificat et le nom du serveur."
+      ]
+    ]
+  },
+  "conception": {
+    "title": ["What a streaming response can promise", "Ce que garantit une réponse HTTP progressive"],
+    "intro": [
+      "Once a client has read a 200 status, what happens if the producer fails halfway through the response?",
+      "Le client a déjà reçu le statut 200. Que peut encore lui dire le serveur si la production des données échoue à mi-chemin ?"
+    ],
+    "section": ["The point at which the status becomes final", "Quand le statut devient définitif"],
+    "lead": [
+      "Read this action from the bottom up. It returns a status, typed headers and a function that will write the body later. Up to that return, the action can still choose an ordinary error response. Check access here. By the time the writer runs, the headers are final and a slow reader may keep the connection open for quite a while.",
+      "Lisez cette action en partant de la dernière ligne. Elle renvoie un statut, des en-têtes typés et une fonction qui écrira le corps plus tard. Jusque-là, l’action peut encore choisir une réponse d’erreur ordinaire. C’est le moment de vérifier les droits d’accès. Quand la fonction d’écriture prend la main, les en-têtes sont définitifs et un lecteur lent peut occuper la connexion longtemps."
+    ],
+    "detail": [
+      "Each write waits for the socket. If it fails, <code>?</code> propagates the error and the connection closes without the final HTTP chunk. A client can tell that the response was cut short. Only the application knows which events the reader can replay. That is why the blank line that ends a server-sent event (SSE) appears in the action itself. You could use the same writer to send a file.",
+      "Chaque écriture attend que la connexion soit prête. Si elle échoue, <code>?</code> propage l’erreur et la connexion se ferme sans le dernier bloc HTTP. Le client peut déceler la coupure. Seule l’application sait quels événements le lecteur peut redemander. Voilà pourquoi la ligne vide qui termine un événement SSE figure dans l’action elle-même. Le même mécanisme d’écriture pourrait tout aussi bien servir à transmettre un fichier."
+    ],
+    "tips": [
+      [
+        "For <code>events</code>, put <code>x-rwf-stream: true</code>, a required string header named <code>Cache-Control</code> and <code>content: {text/event-stream: {}}</code> on response 200. The contract describes the envelope. Your code supplies the bytes.",
+        "Pour <code>events</code>, déclarez sur la réponse 200 <code>x-rwf-stream: true</code>, un en-tête texte obligatoire <code>Cache-Control</code> et <code>content: {text/event-stream: {}}</code>. Le contrat décrit l’enveloppe. Votre code fournit les octets."
+      ],
+      [
+        "Use direct HTTP/1.1. Give HTMX, Auto Refresh and MCP a separate operation that returns a complete response. A proxy may buffer a stream even after <code>flush</code>.",
+        "Utilisez HTTP/1.1 en accès direct. Prévoyez une opération distincte avec une réponse complète pour HTMX, Auto Refresh et MCP. Un proxy peut retenir les données même après <code>flush</code>."
+      ],
+      [
+        "On the receiving end, pass a transport to <code>client::request</code> and await <code>response.read(&amp;mut bytes)</code> until zero. Keep partial events between reads. The built-in TCP adapter uses plaintext. For HTTPS the transport must verify both certificate and hostname.",
+        "À la réception, passez un transport à <code>client::request</code> et répétez <code>response.read(&amp;mut bytes).await</code> jusqu’à obtenir zéro. Conservez les événements incomplets d’une lecture à l’autre. L’adaptateur TCP fourni communique en clair. En HTTPS, le transport doit vérifier le certificat et le nom du serveur."
+      ]
+    ]
+  }
+}

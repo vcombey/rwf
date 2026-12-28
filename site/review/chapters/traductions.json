@@ -1,0 +1,54 @@
+{
+  "atelier": {
+    "title": ["Read a sign-in error in two languages", "Lire une erreur de connexion en deux langues"],
+    "intro": [
+      "Give Journal a wrong password, then change the browser’s preferred language. Follow the sentence back to the catalog.",
+      "Saisissez un mauvais mot de passe, puis changez la langue préférée du navigateur. Remontez de la phrase affichée à sa clé dans le catalogue."
+    ],
+    "section": ["Find the two translations of invalid_credentials", "Une clé pour deux langues"],
+    "lead": [
+      "In your local Journal, open <code>/login</code> with English as your browser’s first language. Try <code>camille@example.test</code> with a deliberately incorrect password. When you see “Incorrect email or password.”, look for the matching line at the top of <code>messages.mf2.json</code>.",
+      "Sur votre copie de Journal, ouvrez <code>/login</code> avec l’anglais en tête des langues du navigateur. Essayez <code>camille@example.test</code> avec un mot de passe volontairement erroné. Quand « Incorrect email or password. » apparaît, cherchez la phrase au début de <code>messages.mf2.json</code>."
+    ],
+    "detail": [
+      "Put French first, reload and repeat with <code>nobody@example.test</code>. You should see “Adresse e-mail ou mot de passe incorrect.” Find it under <code>fr</code>. Both an unknown address and a wrong password lead to <code>Message::InvalidCredentials</code>. The generated <code>msg_invalid_credentials</code> function uses the locale from the request context to choose the wording.",
+      "Placez le français en tête, rechargez et recommencez avec <code>nobody@example.test</code>. Vous devriez lire « Adresse e-mail ou mot de passe incorrect. ». Retrouvez cette phrase sous <code>fr</code>. Une adresse inconnue et un mauvais mot de passe aboutissent tous deux à <code>Message::InvalidCredentials</code>. La fonction générée <code>msg_invalid_credentials</code> choisit la phrase selon la langue du contexte de requête."
+    ],
+    "tips": [
+      [
+        "If the page stays in English, check the request’s <code>Accept-Language</code> header. A quick test of the French form is <code>curl -H 'Accept-Language: fr' http://127.0.0.1:8000/login</code>. Look for “Se connecter”.",
+        "Si la page reste en anglais, vérifiez l’en-tête <code>Accept-Language</code> de la requête. Pour tester directement le formulaire en français, lancez <code>curl -H 'Accept-Language: fr' http://127.0.0.1:8000/login</code> et cherchez « Se connecter »."
+      ],
+      [
+        "When editing the catalog, keep keys and input variables aligned in every language. Run <code>rwf check</code> from the project to regenerate the functions and check their callers.",
+        "Quand vous modifiez le catalogue, gardez les mêmes clés et variables dans chaque langue. Depuis le projet, lancez <code>rwf check</code> pour régénérer les fonctions et vérifier les appels."
+      ]
+    ]
+  },
+  "conception": {
+    "title": ["Why a translation has a type", "Pourquoi une traduction a un type"],
+    "intro": [
+      "Two different sign-in failures deserve the same sentence. A password length error needs a number. Where should those choices live?",
+      "Deux échecs de connexion appellent la même phrase. Une erreur de longueur demande un nombre. Où faut-il faire ces choix ?"
+    ],
+    "section": ["Separate the reason from the wording", "Du motif de refus au choix des mots"],
+    "lead": [
+      "Journal gives the same answer when an address is unknown and when a password is wrong. A reader cannot tell from that sentence whether the account exists. The login action makes this decision once by returning <code>InvalidCredentials</code>. The form maps that reason to a message. The catalog supplies the words.",
+      "Journal répond de la même façon à une adresse inconnue et à un mot de passe erroné. La phrase affichée ne permet donc pas de savoir si le compte existe. L’action de connexion prend cette décision une fois, en renvoyant <code>InvalidCredentials</code>. Le formulaire associe un message à ce motif. Le catalogue fournit les mots."
+    ],
+    "detail": [
+      "RWF turns <code>invalid_credentials</code> into a function whose only argument is the request locale. Further down, <code>too_short</code> declares an integer named <code>minimum</code>. English and French can put that number in different places, but both must agree that it is an integer. The generator checks the agreement before a reader ever encounters the error.",
+      "RWF transforme <code>invalid_credentials</code> en une fonction dont le seul argument est la langue de la requête. Plus bas, <code>too_short</code> déclare un entier nommé <code>minimum</code>. L’anglais et le français peuvent placer ce nombre à des endroits différents. Les deux traductions doivent toutefois employer le même nom et le même type pour cette variable. Le générateur le vérifie dès que vous recompilez l’application."
+    ],
+    "tips": [
+      [
+        "A missing key or a renamed variable in a single locale breaks generation. Change the declarations together, regenerate and check callers with <code>rwf check</code>.",
+        "Une clé absente ou une variable renommée dans une seule langue bloque la génération. Modifiez les déclarations ensemble, puis régénérez le code et vérifiez les appels avec <code>rwf check</code>."
+      ],
+      [
+        "To trace a surprising translation, inspect <code>Accept-Language</code> and the locale in the request context. Journal falls back to English if none of its supported languages matches.",
+        "Si la langue vous surprend, examinez <code>Accept-Language</code> et la langue du contexte de requête. Journal revient à l’anglais quand aucune des langues proposées ne convient."
+      ]
+    ]
+  }
+}

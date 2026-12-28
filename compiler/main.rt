@@ -72,7 +72,7 @@ fn main() {
         let text = v.text().unwrap_or("");
         text.contains("auto_refresh(") || text.contains("watch!(") || text.contains("generated::db")
     });
-    let mut db = if uses_refresh || document.encode().contains("./Gen/Db.openapi.yaml#") {
+    let mut db = if uses_refresh || document.encode().contains(DB_REF) {
         Some(postgres::open().expect("database schema references require PostgreSQL"))
     } else { None };
     let database = db.is_some();
