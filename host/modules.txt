@@ -21,6 +21,7 @@ mod live;
 mod loading;
 mod streaming;
 mod http_client;
+mod coil_transport;
 pub mod rwf_client;
 mod offline;
 mod offline_plan;

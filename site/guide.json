@@ -346,10 +346,11 @@
               "Call a view component",
               "Appeler un composant de vue"
             ],
-            "file": "examples/journal/components/editor.rt",
+            "file": "examples/journal/components/fields.rt",
+            "lines": [57, 90],
             "detail": [
-              "The tag <code>&lt;EditorField /&gt;</code> calls <code>editor_field</code>. Attributes match the function parameters by name. Inside <code>&lt;Labeled&gt;</code>, the nested markup supplies the <code>children</code> argument. The shorthand <code>{label}</code> means <code>label={label}</code>. <code>rwf fmt</code> puts nested components on their own line unless they appear within text.",
-              "La balise <code>&lt;EditorField /&gt;</code> appelle <code>editor_field</code>. Les attributs portent les noms des paramètres de la fonction. Le contenu de <code>&lt;Labeled&gt;</code> fournit le paramètre <code>children</code>. Le raccourci <code>{label}</code> équivaut à <code>label={label}</code>. <code>rwf fmt</code> place les composants imbriqués sur leur propre ligne, sauf quand ils font partie du texte."
+              "In the editor, <code>&lt;ArticleTitle field={form.title} /&gt;</code> calls <code>article_title</code>. Its parameter requires <code>Control&lt;ArticleFormTitleField&gt;</code>. Passing <code>form.body</code> fails at compile time. The shared <code>editor_field</code> helper passes the input and hint to <code>&lt;Labeled&gt;</code> as <code>children</code>. The shorthand <code>{label}</code> means <code>label={label}</code>.",
+              "Dans l’éditeur, <code>&lt;ArticleTitle field={form.title} /&gt;</code> appelle <code>article_title</code>. Son paramètre exige un <code>Control&lt;ArticleFormTitleField&gt;</code>. Si vous passez <code>form.body</code>, la compilation échoue. La fonction commune <code>editor_field</code> transmet le champ et son indication à <code>&lt;Labeled&gt;</code> via <code>children</code>. Le raccourci <code>{label}</code> équivaut à <code>label={label}</code>."
             ]
           }
         ],
@@ -380,8 +381,8 @@
         ],
         "file": "examples/journal/routes/login/get.rt",
         "detail": [
-          "The password is absent from LoginView. The browser submits to the typed login URL, and the server decorates protected forms with a CSRF token.",
-          "Le mot de passe est absent de LoginView. Le navigateur soumet les données à l’URL typée et le serveur ajoute un jeton CSRF aux formulaires protégés."
+          "The generated view gives <code>form.email</code> the type <code>Control&lt;CredentialsEmailField&gt;</code>. Use <code>text()</code> for display and <code>feedback()</code> for messages. The password only exposes <code>Feedback</code>. RWF adds a CSRF token to protected forms.",
+          "Dans la vue générée, <code>form.email</code> est de type <code>Control&lt;CredentialsEmailField&gt;</code>. Utilisez <code>text()</code> pour l’affichage et <code>feedback()</code> pour les messages. Le mot de passe expose uniquement <code>Feedback</code>. RWF ajoute un jeton CSRF aux formulaires protégés."
         ],
         "tips": [
           [
@@ -389,8 +390,8 @@
             "Une 403 peut signaler un jeton périmé. Rechargez le formulaire."
           ],
           [
-            "Keep each field name aligned with the request schema.",
-            "Alignez les noms des champs sur le schéma de requête."
+            "Journal’s create form uses <code>form.title</code>. The edit form uses <code>form.title.or(a.title)</code> with an <code>ArticleTitle</code> from SQL. Clear the title and submit. The empty input and its error take precedence over the stored title.",
+            "Journal utilise <code>form.title</code> à la création et <code>form.title.or(a.title)</code> à l’édition. La requête SQL fournit un <code>ArticleTitle</code>. Effacez le titre et validez. Le champ reste vide avec son erreur, même si un titre existe en base."
           ]
         ]
       },

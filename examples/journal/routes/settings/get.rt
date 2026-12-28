@@ -17,25 +17,25 @@ pub async fn action(user: SignedIn, form: SaveSettingsView) -> Action<SettingsRe
           <section class="grid gap-4">
             <AccountField
               prefix="settings"
-              field={form.image.or(row.image.map(|v| v.into_inner()).unwrap_or_default())}
+              field={form.image.or(row.image)}
               label={&msg_profile_image(locale)}
               action={url!(/settings)}
             />
             <AccountField
               prefix="settings"
-              field={form.username.or(row.username.to_string())}
+              field={form.username.or(row.username)}
               label={&msg_username_label(locale)}
               action={url!(/settings)}
             />
             <Textarea
               prefix="settings"
-              field={form.bio.or(row.bio.map(|v| v.into_inner()).unwrap_or_default())}
+              field={form.bio.or(row.bio)}
               label={&msg_bio_label(locale)}
               rows="4"
             />
             <AccountField
               prefix="settings"
-              field={form.email.or(row.email.into_inner())}
+              field={form.email.or(row.email)}
               label={&msg_email_label(locale)}
               action={url!(/settings)}
             />

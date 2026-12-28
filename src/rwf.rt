@@ -371,21 +371,39 @@ impl Feedback {
         Self { name, error:views.get(&format!("{key}.error")).cloned(), hint:views.get(&format!("{key}.hint")).cloned() }
     }
 }
-pub struct Control {
-    pub feedback: Feedback,
-    pub value: Option<String>,
+pub trait FormField {
+    type Initial;
 }
-impl Control {
+
+// A rejected submission may be outside the field's domain, including "".
+// Only the renderer can read it. Never decode it as a validated value.
+enum DisplayValue<T> { Empty, Initial(T), Submitted(String) }
+
+pub struct Control<F: FormField> {
+    feedback: Feedback,
+    value: DisplayValue<F::Initial>,
+}
+impl<F: FormField> Control<F> {
     pub(crate) fn read(feedback: Feedback, key: &str, views: &crate::host::Map) -> Self {
-        Self { feedback, value:views.get(key).cloned() }
+        let value = match views.get(key) {
+            Some(raw) => DisplayValue::Submitted(raw.clone()),
+            None => DisplayValue::Empty,
+        };
+        Self { feedback, value }
     }
     #[total]
-    pub fn or(mut self, initial:String) -> Self {
-        if self.value.is_none() { self.value = Some(initial); }
+    pub fn feedback(&self) -> &Feedback { &self.feedback }
+    pub fn or(mut self, initial: F::Initial) -> Self {
+        if matches!(&self.value, DisplayValue::Empty) { self.value = DisplayValue::Initial(initial); }
         self
     }
-    #[total]
-    pub fn text(&self) -> &str { self.value.as_ref().map(|s| s.as_str()).unwrap_or("") }
+    pub fn text(&self) -> String where F::Initial: Encode {
+        match &self.value {
+            DisplayValue::Empty => String::new(),
+            DisplayValue::Initial(value) => if value.omitted() { String::new() } else { scalar_text(value) },
+            DisplayValue::Submitted(raw) => raw.clone(),
+        }
+    }
 }
 
 // C describes OpenAPI constraints for this particular field, E its business rules.

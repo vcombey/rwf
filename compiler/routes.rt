@@ -678,6 +678,7 @@ pub fn target(c:&Contract, routes:&Vec<Route>, src:&Value, files:&Strings, out:&
     let mut arms = String::new();
     let mut registry = String::new();
     let mut views = Strings::new();
+    let mut controls = Strings::new();
     let mut tools = String::new();
     let mut specs = String::new();
     let mut forms = Strings::new();
@@ -763,14 +764,32 @@ pub fn target(c:&Contract, routes:&Vec<Route>, src:&Value, files:&Strings, out:&
                 .expect("unknown form view");
             let mut props = String::new();
             reads.push_str(&format!("let v{i}={v}{{"));
-            for (k, prop) in c.schema(&form.body).at("properties").entries() {
-                let key = format!("{}.{k}",form.op.s("operationId"));
-                let feedback = format!("Feedback::read({k:?},{key:?},&input.views)");
+            let shape = c.resolve(&form.body);
+            let suffix = if source::functions(src.s(&form.file)).contains_key("validate") { "Form" } else { "Input" };
+            let record = c.emit_type(&form.body,&format!("{}{suffix}",title(&form.name)),&mut String::new());
+            for (key_name, prop) in c.schema(&form.body).at("properties").entries() {
+                let k = field_name(key_name);
+                let key = format!("{}.{key_name}",form.op.s("operationId"));
+                let feedback = format!("Feedback::read({key_name:?},{key:?},&input.views)");
                 if prop.yes("writeOnly") || prop.s("format") == "password" {
                     props.push_str(&format!("pub secret_{k}:Feedback,"));
                     reads.push_str(&format!("secret_{k}:{feedback},"));
                 } else {
-                    props.push_str(&format!("pub {k}:Control,"));
+                    let field = format!("{record}{}Field",title(&k));
+                    let identity = format!("{record}.{key_name}");
+                    if let Some(previous) = controls.get(&field) {
+                        assert_eq!(previous,&identity,"ambiguous form field {field}");
+                    } else {
+                        controls.insert(field.clone(),identity);
+                        // Prefill with the column's domain, before POST constraints apply.
+                        let initial = if let Some(domain) = c.domains.get(prop.s("origin")) {
+                            if shape.required(key_name) {domain.clone()} else {format!("Option<{domain}>")}
+                        } else {
+                            c.member_type(&record,&shape,key_name,shape.at("properties").at(key_name),&mut String::new())
+                        };
+                        out.push_str(&format!("pub struct {field}; impl FormField for {field}{{type Initial={initial};}}\n"));
+                    }
+                    props.push_str(&format!("pub {k}:Control<{field}>,"));
                     reads.push_str(&format!("{k}:Control::read({feedback},{key:?},&input.views),"));
                 }
             }

@@ -1,17 +1,77 @@
 #![dialect(Rattle)]
 use crate::rwf::*;
 use crate::generated::*;
-use crate::components::editor::editor;
+use crate::components::fields::{article_title, article_description, article_body, article_tags, submit};
+use crate::model::draft;
 
 pub async fn action(_user: SignedIn, form: CreateArticleView) -> Action<EditorResponse> {
     Ok(EditorResponse::Status200(html! {
-      <Editor
-        action={url!(/articles)}
-        heading="Write an article"
-        title={form.title}
-        description={form.description}
-        body={form.body}
-        tags={form.tags}
-      />
+      <head><title>{"Write an article"}</title></head>
+      <section class="mx-auto grid w-full max-w-xl gap-4">
+        <h1 class="text-3xl font-semibold">{"Write an article"}</h1>
+        <form method="post" action={url!(/articles)} data-rwf-form-error="journal-form-error">
+          <section class="grid gap-4">
+            <ArticleTitle field={form.title} />
+            <ArticleDescription field={form.description} />
+            <ArticleBody field={form.body} />
+            <ArticleTags field={form.tags} />
+            <Submit label="Save article" />
+          </section>
+        </form>
+      </section>
     }))
+}
+
+impl ArticleFormMessages for ArticleForm {
+    type Title = draft::Blank;
+    type Description = draft::Blank;
+    type Body = draft::Blank;
+    type Tags = Never;
+
+    #[total]
+    fn title_message(reason: Reason<ArticleFormTitleError, Self::Title>) -> Message {
+        match reason {
+            Reason::Broken(Problem::Missing) => Message::RequiredField,
+            Reason::Broken(Problem::Duplicate) => Message::DuplicateField,
+            Reason::Broken(Problem::Malformed) => Message::InvalidValue,
+            Reason::Broken(Problem::Constraint(ArticleFormTitleError::TooShort(_))) => Message::EnterTitle,
+            Reason::Broken(Problem::Constraint(ArticleFormTitleError::TooLong(n))) => Message::TooLong(n),
+            Reason::Denied(draft::Blank) => Message::EnterTitle,
+        }
+    }
+
+    #[total]
+    fn description_message(reason: Reason<ArticleFormDescriptionError, Self::Description>) -> Message {
+        match reason {
+            Reason::Broken(Problem::Missing) => Message::RequiredField,
+            Reason::Broken(Problem::Duplicate) => Message::DuplicateField,
+            Reason::Broken(Problem::Malformed) => Message::InvalidValue,
+            Reason::Broken(Problem::Constraint(ArticleFormDescriptionError::TooShort(_))) => Message::EnterDescription,
+            Reason::Broken(Problem::Constraint(ArticleFormDescriptionError::TooLong(n))) => Message::TooLong(n),
+            Reason::Denied(draft::Blank) => Message::EnterDescription,
+        }
+    }
+
+    #[total]
+    fn body_message(reason: Reason<ArticleFormBodyError, Self::Body>) -> Message {
+        match reason {
+            Reason::Broken(Problem::Missing) => Message::RequiredField,
+            Reason::Broken(Problem::Duplicate) => Message::DuplicateField,
+            Reason::Broken(Problem::Malformed) => Message::InvalidValue,
+            Reason::Broken(Problem::Constraint(ArticleFormBodyError::TooShort(_))) => Message::EnterBody,
+            Reason::Broken(Problem::Constraint(ArticleFormBodyError::TooLong(n))) => Message::TooLong(n),
+            Reason::Denied(draft::Blank) => Message::EnterBody,
+        }
+    }
+
+    #[total]
+    fn tags_message(reason: Reason<ArticleFormTagsError, Self::Tags>) -> Message {
+        match reason {
+            Reason::Broken(Problem::Missing) => Message::RequiredField,
+            Reason::Broken(Problem::Duplicate) => Message::DuplicateField,
+            Reason::Broken(Problem::Malformed) => Message::InvalidValue,
+            Reason::Broken(Problem::Constraint(ArticleFormTagsError::TooLong(n))) => Message::TooLong(n),
+            Reason::Denied(never) => match never {},
+        }
+    }
 }

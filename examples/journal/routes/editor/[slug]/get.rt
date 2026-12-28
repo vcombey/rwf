@@ -1,7 +1,7 @@
 #![dialect(Rattle)]
 use crate::rwf::*;
 use crate::generated::*;
-use crate::components::editor::editor;
+use crate::components::fields::{article_title, article_description, article_body, article_tags, submit};
 
 pub async fn action(user: SignedIn, slug: ArticleSlug, form: UpdateArticleView) -> Action<EditArticleResponse> {
     let a = sql!("
@@ -16,13 +16,18 @@ pub async fn action(user: SignedIn, slug: ArticleSlug, form: UpdateArticleView) 
     ").await?;
     Ok(EditArticleResponse::Status200(html! {
       <span hidden="hidden" data-rwf-version={a.version}></span>
-      <Editor
-        action={url!(/editor/{slug})}
-        heading="Edit article"
-        title={form.title.or(a.title.into_inner())}
-        description={form.description.or(a.description.into_inner())}
-        body={form.body.or(a.body.into_inner())}
-        tags={form.tags.or(a.tags.join(","))}
-      />
+      <head><title>{"Edit article"}</title></head>
+      <section class="mx-auto grid w-full max-w-xl gap-4">
+        <h1 class="text-3xl font-semibold">{"Edit article"}</h1>
+        <form method="post" action={url!(/editor/{slug})} data-rwf-form-error="journal-form-error">
+          <section class="grid gap-4">
+            <ArticleTitle field={form.title.or(a.title)} />
+            <ArticleDescription field={form.description.or(a.description)} />
+            <ArticleBody field={form.body.or(a.body)} />
+            <ArticleTags field={form.tags.or(Some(a.tags.join(",")))} />
+            <Submit label="Save article" />
+          </section>
+        </form>
+      </section>
     }))
 }

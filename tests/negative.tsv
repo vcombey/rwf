@@ -17,6 +17,13 @@ article	url!(/login)	url!(/?page={true})	bool
 article	url!(/login)	url!(/?page={1}&page={2})	page
 article	{post.title}	{post.unknown}	unknown
 account	form.email	form.password	password
+account	let locale =	let wrong: Control<RegistrationEmailField> = form.email; let locale =	RegistrationEmailField
+editor	article_title(form.title)	article_title(form.body)	ArticleFormTitleField
+editor	article_description(form.description)	article_description(form.title)	ArticleFormDescriptionField
+editArticle	form.title.or(a.title)	form.title.or(a.description)	associated type
+editArticle	form.title.or(a.title)	form.title.or(String::new())	ArticleTitle
+settings	form.email.or(row.email)	form.email.or(row.username)	associated type
+editor	article_title(form.title)	article_title(form.title.value)	value
 login	CredentialsDenial::Password	CredentialsDenial::Email	Never
 comment	draft::comment	draft::title	CommentFormBody
 comment	_user: SignedIn	_user: Context	SignedIn

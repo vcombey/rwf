@@ -11,6 +11,10 @@ hx='HX-Request: true'
 fail() { echo "Request $count ($method $path) failed: $*" >&2; exit 1; }
 header() { sed -n "s/^$1: //p" "$tmp/headers"; }
 contains() { grep -Fq "$1" "$tmp/body" || fail "missing $1"; }
+input_value() {
+    grep -o '<input [^>]*>' "$tmp/body" | grep -F " name=\"$1\"" | grep -Fq " value=\"$2\"" ||
+        fail "unexpected value for $1"
+}
 check() { jq -e "$@" "$tmp/body" >/dev/null || fail 'unexpected JSON'; }
 value() { jq -er "$1" "$tmp/body"; }
 request() {
@@ -156,6 +160,8 @@ check '.errors[0].code=="too_short" and (.errors[0].message|contains("8")) and (
 post /register 400 "$user" 'RWF-Validate: username'
 get /editor
 [[ -n $csrf ]]
+contains 'action="/articles"'
+input_value title ''
 request POST /articles 415 '' text/plain
 fields='description=A+%26+B&body=body+%3Cscript%3E&tags=one%2Ctwo'
 post /articles 422 "title=&$fields"
@@ -208,6 +214,19 @@ JSON
 request QUERY /articles 415 '' application/x-www-form-urlencoded
 api QUERY /articles 200 '{"tags":["a\tb","a,b","%09","\"","\\","NULL","{}\n"]}'
 get "/editor/$slug"
+contains "action=\"/editor/$slug\""
+input_value title "Native café $name"
+input_value description 'A &amp; B'
+input_value tags 'one,two'
+contains 'body &lt;script&gt;'
+post "/editor/$slug" 422 'title=&description=Edited&body=New+body&tags=' "$hx"
+contains 'data-rwf-error-for="title"'
+input_value title ''
+input_value description Edited
+contains 'New body'
+input_value tags ''
+get "/editor/$slug"
+input_value title "Native café $name"
 post "/editor/$slug" 303 "title=Updated&$fields"
 post "$article/favorite" 400 '' 'RWF-Validate: *'
 post "$article/favorite" 204

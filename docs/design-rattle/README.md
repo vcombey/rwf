@@ -2,7 +2,7 @@
 
 Revue de [DESIGN.md](../../DESIGN.md) sur `419d449`. Les numéros renvoient à ses décisions. Les essais sont des patches indépendants sur des copies de [Journal](../../examples/journal). Les constats ci-dessous décrivent cette révision historique. Les patchs conservent les noms de dossiers de cette révision. Dans la version actuelle, `_slug` est devenu `[slug]` et `_username` est devenu `[username]` pour les paramètres de chemin.
 
-**Intégration sur la base de `1164296`.** RWF reprend la correction MCP pour JSON, les contrôles d’existence SQL et les arguments nommés de l’éditeur. Le prototype de règles reste ici pour comparaison avec la [validation typée intégrée séparément](https://github.com/vcombey/rwf/pull/19). Depuis la revue, [le verbe est inféré au point d’utilisation](../adr/0005-infer-url-method.md). L’éditeur utilise donc `url!(/articles)` avec `RouteUrl<R>` et `Supports<method::POST>`. La recherche de Journal conserve son corps obligatoire. Le regroupement des paramètres demeure une expérience. Les mesures ci-dessous portent uniquement sur les essais historiques.
+**Intégration sur la base de `1164296`.** RWF reprend la correction MCP pour JSON, les contrôles d’existence SQL et les arguments nommés de l’éditeur. Le prototype de règles reste ici pour comparaison avec la [validation typée intégrée séparément](https://github.com/vcombey/rwf/pull/19). Depuis la revue, [le verbe est inféré au point d’utilisation](../adr/0005-infer-url-method.md). Depuis, les deux routes déclarent chacune leur formulaire et partagent [des champs typés](../../examples/journal/components/fields.rt). La recherche de Journal conserve son corps obligatoire. Le regroupement des paramètres demeure une expérience. Les mesures ci-dessous portent uniquement sur les essais historiques.
 
 ## Décisions proposées
 
@@ -108,7 +108,7 @@ Les quatre correspondances exhaustives deviennent deux. Les occurrences de `Ente
 
 ### Composants et liens — 13, 15, 24, 27, 34, 54–55
 
-[editor.patch](editor.patch) réutilise la fonction [editor](../../examples/journal/components/editor.rt) déjà présente. L'ordre de quatre valeurs de type `Control` mérite des noms.
+[editor.patch](editor.patch) réutilise la fonction `editor` de la révision historique. L'ordre de quatre valeurs de type `Control` mérite des noms.
 
 ```rust
 // Avant

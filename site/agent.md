@@ -98,6 +98,11 @@ created with `pg_ctl -D "$cluster" -m fast -w stop` after the preview is finishe
    Follow Journal’s comment POST for typed `input.fields` rules and the
    matching GET for the form’s Messages implementation. Use `fields_async`
    for database checks. Give each rule its schema type and business error.
+   In GET views, use `Control<ArticleFormTitleField>` for a specific field
+   or `Control<F>` with `F: FormField` and `where F::Initial: Encode` for
+   a reusable text renderer. Supply typed defaults with
+   `form.title.or(a.title)`. Read `field.text()` and
+   `field.feedback()` when rendering. Secret fields expose only `Feedback`.
    Always await database work explicitly, for example `sql!("SELECT 1 AS n").await?`.
    The first build downloads the pinned Coil runtime sources. Follow [Journal](https://github.com/vcombey/rwf/tree/main/examples/journal)
    for real examples of forms, validation, typed SQL and layouts. Read
