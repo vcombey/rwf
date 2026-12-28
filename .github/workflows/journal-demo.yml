@@ -39,7 +39,7 @@ jobs:
           db=$(docker run --rm -d -e POSTGRES_HOST_AUTH_METHOD=trust postgres:17-alpine -c listen_addresses=127.0.0.1)
           trap 'docker stop "$db" >/dev/null 2>&1 || true' EXIT
           until docker exec "$db" pg_isready -h 127.0.0.1 -U postgres; do sleep 1; done
-          for migration in examples/journal/Migrations/*.sql; do
+          for migration in examples/journal/migrations/*.sql; do
             docker exec -i "$db" psql -X -v ON_ERROR_STOP=1 -U postgres <"$migration"
           done
           rustup target add wasm32-unknown-unknown

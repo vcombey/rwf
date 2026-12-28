@@ -1,0 +1,134 @@
+{
+  "atelier": {
+    "title": ["Publish your first article in Journal", "Publier son premier article dans Journal"],
+    "intro": [
+      "Open one article in two tabs. Post a comment in the first and see how it reaches the second.",
+      "Ouvrez le même article dans deux onglets. Publiez un commentaire dans le premier et suivez son chemin jusqu’au second."
+    ],
+    "section": ["Sign in as Camille", "Se connecter avec le compte de Camille"],
+    "lead": [
+      "You can skip the commands and use the <a data-journal-demo=\"\" data-journal-demo-eu=\"https://rwf-journal-eu.onrender.com/\" data-journal-demo-us=\"https://rwf-journal-us.onrender.com/\" href=\"https://rwf-journal-eu.onrender.com/\" target=\"_blank\" rel=\"noopener\">hosted Journal demo</a>. For a local run, stop the starter and install development files for libcurl with OpenSSL and for OpenSSL 3. Use a disposable PostgreSQL 14+ instance on loopback without TLS or a password. Create a role and an empty database named <code>journal</code>. The role must be able to create temporary objects. From the repository root, run <code>unset DATABASE_URL</code> so the launcher uses the settings below.",
+      "Si vous optez pour la <a data-journal-demo=\"\" data-journal-demo-eu=\"https://rwf-journal-eu.onrender.com/\" data-journal-demo-us=\"https://rwf-journal-us.onrender.com/\" href=\"https://rwf-journal-eu.onrender.com/\" target=\"_blank\" rel=\"noopener\">démo en ligne de Journal</a>, passez directement à la connexion. En local, arrêtez le premier serveur et installez les fichiers de développement de libcurl avec OpenSSL et d’OpenSSL 3. Sur une instance jetable de PostgreSQL 14 ou plus récent, accessible en boucle locale sans TLS ni mot de passe, créez un rôle et une base vide nommés <code>journal</code>. Autorisez le rôle à créer des objets temporaires. À la racine du dépôt, lancez <code>unset DATABASE_URL</code> pour que le lanceur utilise les réglages ci-dessous."
+    ],
+    "detail": [
+      "Locally, open <code>http://127.0.0.1:8000</code>. Both versions include the same public demo account. Sign in with <code>camille@example.test</code> and the demo password <code>journal-demo</code>. Look for “Write” in the navigation.",
+      "En local, ouvrez <code>http://127.0.0.1:8000</code>. Les deux versions proposent le même compte de démonstration public. Connectez-vous avec <code>camille@example.test</code> et le mot de passe de démonstration <code>journal-demo</code>. Repérez le lien « Écrire » dans la barre de navigation."
+    ],
+    "steps": [
+      {
+        "id": "write",
+        "title": ["Find the title in the address bar", "Retrouver le titre dans la barre d’adresse"],
+        "lead": [
+          "Choose “Write” and call the article “A paper map”. Add a description and a few lines of text, then save. Where did the long string after <code>a-paper-map-</code> come from?",
+          "Cliquez sur « Écrire » et donnez à l’article le titre « Carte en papier ». Ajoutez une description et quelques lignes de texte, puis enregistrez. D’où vient la longue suite de caractères après <code>carte-en-papier-</code> ?"
+        ],
+        "detail": [
+          "PostgreSQL’s <code>journal_slug</code> appends a UUID so two articles can share a title. Follow the value from <code>RETURNING slug</code> to <code>url!</code>. The browser follows a redirect to this address. An API client asking for JSON receives the same slug.",
+          "Dans PostgreSQL, <code>journal_slug</code> ajoute un UUID pour que deux articles puissent porter le même titre. Suivez la valeur de <code>RETURNING slug</code> jusqu’à <code>url!</code>. Le navigateur suit la redirection vers cette adresse. Un client qui demande du JSON reçoit le même slug."
+        ]
+      },
+      {
+        "id": "comment",
+        "title": ["Inspect the empty reply", "Examiner la réponse vide"],
+        "lead": [
+          "Duplicate the article tab. In the first tab, open the Network panel, post a comment and find the POST request to <code>/comments</code>. What HTML did it bring back?",
+          "Dupliquez l’onglet de l’article. Dans le premier, ouvrez le panneau Réseau, publiez un commentaire et repérez la requête POST dont l’adresse se termine par <code>/comments</code>. Quel HTML a-t-elle rapporté ?"
+        ],
+        "detail": [
+          "The response is <code>204 No Content</code>. The action looks up the article by slug and gets the author’s ID from the signed-in user. It inserts one row. Even the ID returned by PostgreSQL stays on the server.",
+          "La réponse est <code>204 No Content</code>. L’action retrouve l’article par son slug et prend l’identifiant de l’auteur dans la session. Elle insère une ligne. Même l’identifiant renvoyé par PostgreSQL reste sur le serveur."
+        ]
+      },
+      {
+        "id": "live",
+        "title": ["Try a different article", "Faire le test avec un autre article"],
+        "lead": [
+          "The second tab now shows your comment. Leave it there and open another article in a third tab. Before posting again in the first tab, find the comparison that should spare the third one a refresh.",
+          "Le deuxième onglet affiche à présent votre commentaire. Gardez-le ouvert et affichez un autre article dans un troisième onglet. Avant de commenter de nouveau dans le premier, repérez la comparaison qui devrait épargner une mise à jour au troisième."
+        ],
+        "detail": [
+          "Once PostgreSQL commits the comment, Auto Refresh checks <code>c.article_id.same(id)</code>. The server sends both tabs a fresh rendering over WebSocket. The third keeps its own discussion.",
+          "Une fois la transaction validée par PostgreSQL, Auto Refresh teste <code>c.article_id.same(id)</code>. Les deux onglets ouverts sur votre article reçoivent un nouveau rendu par WebSocket. Le troisième garde sa propre discussion."
+        ]
+      }
+    ],
+    "tips": [
+      [
+        "If a relation is missing, check which database <code>psql</code> migrated. <code>rwf db check</code> uses a separate database and discards it.",
+        "Si une relation manque, vérifiez dans quelle base <code>psql</code> a appliqué la migration. La commande <code>rwf db check</code> travaille dans une base à part qu’elle supprime ensuite."
+      ],
+      [
+        "If the comment appears only on reload, check that <code>rwf install-refresh</code> ran after the migration and that the WebSocket is connected.",
+        "Si le commentaire n’apparaît qu’au rechargement, vérifiez que <code>rwf install-refresh</code> a bien suivi la migration et que la connexion WebSocket est ouverte."
+      ]
+    ]
+  },
+  "conception": {
+    "title": ["How Journal reaches a second reader", "Comment Journal prévient le deuxième lecteur"],
+    "intro": [
+      "When Camille posts a comment, the server sends her an empty reply. A reader who made no request sees the comment too. Where does that update come from?",
+      "Camille publie un commentaire et reçoit une réponse vide. Un lecteur qui n’a rien demandé voit aussi le commentaire. D’où vient cette mise à jour ?"
+    ],
+    "section": ["Two readers share a database", "Deux lecteurs, une même base"],
+    "lead": [
+      "An HTTP reply has a single recipient. PostgreSQL, on the other hand, sees every comment that makes it into the discussion. Journal installs triggers there. To follow along, use the <a data-journal-demo=\"\" data-journal-demo-eu=\"https://rwf-journal-eu.onrender.com/\" data-journal-demo-us=\"https://rwf-journal-us.onrender.com/\" href=\"https://rwf-journal-eu.onrender.com/\" target=\"_blank\" rel=\"noopener\">hosted demo</a> or use a disposable PostgreSQL 14+ instance on loopback without TLS or a password. Give the <code>journal</code> role permission to create temporary objects in an empty database of the same name. At the repository root, run <code>unset DATABASE_URL</code> first. That variable would override the settings below in RWF.",
+      "Une réponse HTTP n’a qu’un destinataire. PostgreSQL, lui, voit passer tous les commentaires qui rejoignent la discussion. C’est là que Journal installe ses déclencheurs. Pour suivre l’exemple, ouvrez la <a data-journal-demo=\"\" data-journal-demo-eu=\"https://rwf-journal-eu.onrender.com/\" data-journal-demo-us=\"https://rwf-journal-us.onrender.com/\" href=\"https://rwf-journal-eu.onrender.com/\" target=\"_blank\" rel=\"noopener\">démo en ligne</a> ou utilisez une instance jetable de PostgreSQL 14 ou plus récent, accessible en boucle locale sans TLS ni mot de passe. Le rôle <code>journal</code> doit pouvoir créer des objets temporaires dans une base vide du même nom. À la racine du dépôt, lancez d’abord <code>unset DATABASE_URL</code>. Cette variable aurait priorité sur les réglages ci-dessous dans RWF."
+    ],
+    "detail": [
+      "Only <code>psql</code> loads the demo data into your working database. <code>rwf db check</code> rehearses that step in a disposable cluster. Open <code>http://127.0.0.1:8000</code> locally or use the demo. Sign in as <code>camille@example.test</code> with the public demo password <code>journal-demo</code>.",
+      "C’est <code>psql</code> qui charge les données dans votre base de travail. La commande <code>rwf db check</code> fait un essai préalable dans une instance éphémère. Sur <code>http://127.0.0.1:8000</code> ou dans la démo, connectez-vous avec <code>camille@example.test</code> et le mot de passe de démonstration public <code>journal-demo</code>."
+    ],
+    "steps": [
+      {
+        "id": "write",
+        "title": ["When the writer needs an address", "Quand l’auteur a besoin d’une adresse"],
+        "lead": [
+          "Choose “Write”, enter a title, description and body, and save. For a new article, the browser needs to learn an address that did not exist when you filled out the form.",
+          "Choisissez « Écrire », renseignez le titre, la description et le corps, puis enregistrez. Le navigateur a besoin d’une adresse qui n’existait pas encore quand vous avez rempli le formulaire."
+        ],
+        "detail": [
+          "The database creates the slug and returns it in the same statement that inserts the article. <code>F::select</code> lets the browser follow a redirect and a JSON client read the slug directly. Neither client has to guess how Journal turns a title into a URL.",
+          "La base fabrique le slug et le renvoie avec l’instruction qui insère l’article. Avec <code>F::select</code>, le navigateur suit une redirection et le client JSON lit directement le slug. Les deux clients peuvent ignorer comment Journal transforme un titre en adresse."
+        ]
+      },
+      {
+        "id": "comment",
+        "title": ["When an acknowledgement will do", "Quand un accusé de réception suffit"],
+        "lead": [
+          "Now open that address in two tabs and comment in one. The reader already has the right page open. Returning a fresh copy of the discussion to the writer would still leave the other tab out of date.",
+          "Ouvrez maintenant cette adresse dans deux onglets et commentez dans l’un des deux. Le lecteur est déjà sur la bonne page. Renvoyer toute la discussion à l’auteur laisserait encore l’autre onglet avec une version périmée."
+        ],
+        "detail": [
+          "The POST takes the author from <code>SignedIn</code> and finds the article by its slug. After one successful insertion, a 204 acknowledges the write. The form’s <code>hx-swap=\"none\"</code> tells HTMX to leave the markup in place. The same update mechanism can now serve both readers.",
+          "Le POST tire l’identité de l’auteur de <code>SignedIn</code> et retrouve l’article par son slug. Après l’insertion d’une ligne, un statut 204 confirme l’écriture. L’attribut <code>hx-swap=\"none\"</code> du formulaire indique à HTMX de laisser le HTML en place. Le même mécanisme peut alors actualiser les deux pages."
+        ]
+      },
+      {
+        "id": "live",
+        "title": ["Which discussion has changed?", "Quelle discussion a changé ?"],
+        "lead": [
+          "A notification that the comments table changed would be enough to refresh every article on the site. That would make the busiest article everyone’s problem. Look at the information available to the route that reads an article.",
+          "Savoir que la table des commentaires a changé suffirait pour actualiser tous les articles du site. Chaque commentaire sous un article populaire obligerait alors le serveur à recalculer la page de tous les lecteurs du site. Regardez de quelles informations dispose la route qui lit un article."
+        ],
+        "detail": [
+          "At commit, Auto Refresh can compare the changed comment’s <code>article_id</code> with the ID of the article on screen. Each matching page receives a new rendering over WebSocket. Try commenting on another article. The original discussion stays put, even though the same table changed.",
+          "Après validation de la transaction, Auto Refresh peut comparer le champ <code>article_id</code> du commentaire à l’identifiant de l’article affiché. Chaque page concernée reçoit un nouveau rendu par WebSocket. Essayez de commenter un autre article. La discussion d’origine reste en place, bien que l’écriture touche la même table."
+        ]
+      }
+    ],
+    "tips": [
+      [
+        "Local builds of Journal need the development files for libcurl with OpenSSL and for OpenSSL 3, even if you leave OAuth and mail unconfigured.",
+        "Pour compiler Journal en local, installez les fichiers de développement de libcurl avec OpenSSL et d’OpenSSL 3, même si vous laissez OAuth et le courrier électronique désactivés."
+      ],
+      [
+        "For a missing table, compare the database used for the migration with the one used by <code>rwf dev</code>.",
+        "Si une table manque, comparez la base visée par la migration à celle qu’utilise <code>rwf dev</code>."
+      ],
+      [
+        "If reloading reveals the comment, the write succeeded. Check the triggers installed by <code>rwf install-refresh</code> and the WebSocket connection.",
+        "Si le commentaire apparaît au rechargement, l’écriture a réussi. Vérifiez les déclencheurs installés par <code>rwf install-refresh</code> et la connexion WebSocket."
+      ]
+    ]
+  }
+}

@@ -2,7 +2,7 @@
 
 **État expérimental.** Journal sert les pages depuis le serveur tant qu’il répond. Après une première visite en ligne, le navigateur peut exécuter 14 routes HTML avec WebAssembly et PGlite. Pour essayer le mode hors ligne, suivre [le guide de Journal](../examples/journal/README.md#run-locally) et attendre l’événement `rwf:offline-ready`.
 
-**Que reçoit le navigateur ?** [La configuration](../examples/journal/offline.rt) sélectionne les 50 articles les plus récents, les articles du visiteur, son profil et ses abonnements. Les 20 derniers slugs et les 20 derniers noms de profil visités ajoutent les articles correspondants et jusqu’à 30 articles par profil. Les commentaires, favoris et profils liés complètent cet ensemble. Les doublons sont éliminés par clé primaire. La limite de 50 ne borne donc ni le nombre total de lignes ni le nombre d’octets. La [migration](../examples/journal/Migrations/001_offline.sql) exclut les adresses électroniques et les empreintes des mots de passe et limite les abonnements au visiteur.
+**Que reçoit le navigateur ?** [La configuration](../examples/journal/offline.rt) sélectionne les 50 articles les plus récents, les articles du visiteur, son profil et ses abonnements. Les 20 derniers slugs et les 20 derniers noms de profil visités ajoutent les articles correspondants et jusqu’à 30 articles par profil. Les commentaires, favoris et profils liés complètent cet ensemble. Les doublons sont éliminés par clé primaire. La limite de 50 ne borne donc ni le nombre total de lignes ni le nombre d’octets. La [migration](../examples/journal/migrations/001_offline.sql) exclut les adresses électroniques et les empreintes des mots de passe et limite les abonnements au visiteur.
 
 **Limites actuelles.** Le serveur recalcule les fenêtres par visiteur à chaque synchronisation HTTP. La taille des requêtes est limitée à 1 Mio, y compris les clés et empreintes des lignes déjà reçues. Le runtime conserve les conflits et signale les erreurs par des événements DOM. Journal ne fournit pas encore d’interface de résolution. Les données remises au navigateur restent consultables par toute personne ayant accès à son profil, y compris hors connexion. Une révocation à distance ne peut effacer une copie déjà téléchargée.
 
@@ -112,7 +112,7 @@ Après modification, lancer `./rwf db check --app examples/journal` puis reconst
 
 ### 4.1 DDL PGlite généré depuis le catalogue PostgreSQL
 
-Le **Browser replica** n’exécute pas les fichiers `Migrations/*.sql` bruts (qui casseraient par exemple sur `users.password_hash text NOT NULL` sans valeur par défaut et exposeraient le schéma privé).
+Le **Browser replica** n’exécute pas les fichiers `migrations/*.sql` bruts (qui casseraient par exemple sur `users.password_hash text NOT NULL` sans valeur par défaut et exposeraient le schéma privé).
 
 À la génération, le compilateur interroge `pg_catalog` (comme [compiler/refresh.rt](../compiler/refresh.rt)) et émet le DDL PGlite contenant :
 - uniquement les tables et colonnes déclarées dans `sync_table!` ;
@@ -236,6 +236,6 @@ Un seul propriétaire détient l’instance PGlite, l’état de connectivité e
 ### 7.2 Code et validation
 
 - [Configuration des fenêtres et projections](../examples/journal/offline.rt)
-- [Rôle PostgreSQL, politiques RLS et fonctions partagées](../examples/journal/Migrations/001_offline.sql)
+- [Rôle PostgreSQL, politiques RLS et fonctions partagées](../examples/journal/migrations/001_offline.sql)
 - [Création avec identifiant stable](../examples/journal/routes/articles/post.rt) et [édition conditionnelle](../examples/journal/routes/editor/%5Bslug%5D/post.rt)
 - [Procédure de test sur une base jetable](../examples/journal/README.md#offline-browser-integration) et [scénarios Chromium](../tests/offline-browser.mjs)

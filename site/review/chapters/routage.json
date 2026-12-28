@@ -1,0 +1,86 @@
+{
+  "atelier": {
+    "title": ["Trace a URL to its action", "Remonter d’une URL à son action"],
+    "intro": [
+      "Start with /hello/Ada and find the file that receives Ada. Then ask the same route for JSON.",
+      "Partez de /hello/Ada et retrouvez le fichier qui reçoit le prénom. Puis demandez du JSON à la même adresse."
+    ],
+    "section": ["Find the file for GET /hello/Ada", "Trouver le fichier de GET /hello/Ada"],
+    "lead": [
+      "In the starter’s <code>openapi.yaml</code>, look for <code>/hello</code>. Imagine the next visitor is named Grace. Which part of the path changes, and which part picks the action?",
+      "Cherchez <code>/hello</code> dans le fichier <code>openapi.yaml</code> du projet de départ. Si la prochaine visiteuse s’appelle Grace, quelle partie du chemin va changer ? Comment retrouver le fichier qui traite les deux requêtes ?"
+    ],
+    "detail": [
+      "Open <code>routes/hello/[name]/get.rt</code>. The braces in OpenAPI become brackets in a directory name. The HTTP method gives you the filename. The action receives <code>name</code> as its second argument. Going the other way, <code>url!(/hello/{name})</code> encodes the whole name as one segment. Set <code>name</code> to “Ada Lovelace” in <code>routes/get.rt</code> and look for <code>%20</code> in the link’s HTML.",
+      "Ouvrez <code>routes/hello/[name]/get.rt</code>. Les accolades d’OpenAPI deviennent des crochets dans le nom du dossier. La méthode HTTP donne le nom du fichier. L’action reçoit <code>name</code> en deuxième argument. Dans l’autre sens, <code>url!(/hello/{name})</code> encode tout le prénom dans un seul segment. Donnez à <code>name</code> la valeur « Ada Lovelace » dans <code>routes/get.rt</code> et repérez <code>%20</code> dans le HTML."
+    ],
+    "steps": [
+      {
+        "id": "models",
+        "title": ["Follow the reference to Greeting", "Suivre la référence à Greeting"],
+        "lead": [
+          "With the starter running, try <code>curl -H 'Accept: application/json' http://127.0.0.1:8000/hello/Ada</code>. Compare the keys in the reply with the fields declared under <code>Greeting</code>.",
+          "Une fois le serveur lancé, essayez <code>curl -H 'Accept: application/json' http://127.0.0.1:8000/hello/Ada</code>. Comparez les clés de la réponse aux champs déclarés sous <code>Greeting</code>."
+        ],
+        "detail": [
+          "Only <code>name</code> appears. The schema requires it and closes the object to extra keys. RWF checks every named schema, even one no route uses. It gives inline records local Rattle names. To accept arbitrary keys with string values, declare string-valued <code>additionalProperties</code> on a dictionary. RWF generates a <code>Dictionary&lt;String&gt;</code>.",
+          "Seul <code>name</code> apparaît. Le schéma le rend obligatoire et interdit les clés supplémentaires. RWF contrôle tous les schémas nommés, même ceux qu’aucune route n’utilise. Les objets définis en ligne reçoivent un nom local en Rattle. Si vous voulez un dictionnaire à clés libres, déclarez des valeurs de type chaîne dans <code>additionalProperties</code>. Vous obtiendrez un <code>Dictionary&lt;String&gt;</code>."
+        ]
+      }
+    ],
+    "tips": [
+      [
+        "For a new operation, run <code>rwf sync</code> in the project. It creates missing files and leaves yours intact. Replace the initial 501 response with the action’s implementation.",
+        "Après avoir ajouté une opération, lancez <code>rwf sync</code> dans le projet. La commande crée les fichiers manquants et préserve les vôtres. Remplacez la réponse 501 initiale par le code de l’action."
+      ],
+      [
+        "Keep the exact parameter name in <code>[name]</code>. A directory called <code>_name</code> matches the literal path <code>/_name</code> at that level.",
+        "Reprenez le nom exact du paramètre dans <code>[name]</code>. À cet endroit, un dossier <code>_name</code> correspondrait au segment littéral <code>_name</code>."
+      ],
+      [
+        "For a 406, compare the request’s <code>Accept</code> header with the formats under <code>content</code>.",
+        "En cas de 406, comparez l’en-tête <code>Accept</code> de la requête aux formats indiqués sous <code>content</code>."
+      ]
+    ]
+  },
+  "conception": {
+    "title": ["How a path becomes an operation", "Quand un chemin devient une opération"],
+    "intro": [
+      "A link opens the login form and a form submits credentials. Both point to /login. Which one decides what the server will do?",
+      "Le lien de connexion et le formulaire qui envoie les identifiants pointent tous deux vers /login. Comment le serveur sait-il quelle action appeler ?"
+    ],
+    "section": ["The method belongs to the caller", "Qui choisit la méthode HTTP ?"],
+    "lead": [
+      "A link already implies GET. The login form specifies POST. Repeating that choice inside <code>url!(/login)</code> would give the two declarations a chance to disagree. RWF checks the destination where the view uses it. You can see the other half of the arrangement in the starter’s contract.",
+      "Un lien implique déjà un GET. Le formulaire de connexion indique POST. Si <code>url!(/login)</code> précisait aussi la méthode, les deux indications pourraient se contredire. RWF vérifie la destination à l’endroit où la vue l’utilise. Le contrat du projet de départ montre l’autre moitié du mécanisme."
+    ],
+    "detail": [
+      "Here <code>/hello/{name}</code> and GET together select <code>routes/hello/[name]/get.rt</code>. The second argument of the action carries the decoded name. The inverse operation, <code>url!(/hello/{name})</code>, encodes one path segment. A component can pass that destination along and still require that the eventual link supports GET.",
+      "Ici, le couple formé par <code>/hello/{name}</code> et GET désigne <code>routes/hello/[name]/get.rt</code>. Le deuxième argument de l’action contient le prénom décodé. L’opération inverse, <code>url!(/hello/{name})</code>, encode un seul segment du chemin. Même si la destination passe par un composant, RWF peut encore vérifier que le lien accepte GET."
+    ],
+    "steps": [
+      {
+        "id": "models",
+        "title": ["What can a caller do with the reply?", "Que peut faire le client de la réponse ?"],
+        "lead": [
+          "Finding an operation is only half the job for an HTMX link. If the browser expects to insert a piece of HTML, an operation that offers only JSON would give it the wrong material. Find the two representations of the 200 response in the first excerpt. Follow the <code>$ref</code> to <code>Greeting</code> below.",
+          "Pour un lien HTMX, retrouver l’opération ne suffit pas. Quand le navigateur attend un fragment HTML, RWF doit écarter les opérations qui fournissent uniquement du JSON. Repérez les deux représentations de la réponse 200 dans le premier extrait. Suivez ensuite le <code>$ref</code> vers <code>Greeting</code> ci-dessous."
+        ],
+        "detail": [
+          "An HTML swap can use the HTML representation. A JSON client gets a <code>Greeting</code>. RWF checks all named schemas, including unused ones, and assigns local Rattle names to inline records. Here the set of fields is closed. A dictionary with <code>additionalProperties</code> of type string would yield <code>Dictionary&lt;String&gt;</code> and allow keys chosen at runtime.",
+          "Une mise à jour HTMX peut utiliser la représentation HTML. Un client JSON reçoit un <code>Greeting</code>. RWF vérifie tous les schémas nommés, même inutilisés, et attribue des noms locaux aux objets définis en ligne. Ici, la liste des champs est fermée. Un dictionnaire dont les <code>additionalProperties</code> sont des chaînes donnerait un <code>Dictionary&lt;String&gt;</code> et laisserait le choix des clés à l’exécution."
+        ]
+      }
+    ],
+    "tips": [
+      [
+        "Use the same parameter name in braces in OpenAPI and brackets in the directory. A leading underscore is literal. Run <code>rwf sync</code> to create missing actions, then implement the ones returning 501.",
+        "Gardez le même nom entre accolades dans OpenAPI et entre crochets dans le dossier. Un tiret bas initial fait partie de l’URL. Lancez <code>rwf sync</code> pour créer les actions manquantes, puis écrivez celles qui renvoient encore 501."
+      ],
+      [
+        "A 406 means the client requested an unsupported representation. Check <code>Accept</code>. For an HTMX mutation that succeeds with 204, use <code>hx-swap=\"none\"</code> to skip insertion.",
+        "Un statut 406 indique que le format demandé est indisponible. Vérifiez <code>Accept</code>. Pour une écriture HTMX qui réussit avec un statut 204, indiquez <code>hx-swap=\"none\"</code> afin de ne rien insérer."
+      ]
+    ]
+  }
+}

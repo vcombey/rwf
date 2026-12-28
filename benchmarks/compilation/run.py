@@ -51,12 +51,17 @@ def stage(work, sizes, compare, distinct, baseline=ORIGINAL):
         fixture(app, n, distinct)
         if compare:
             old = work / f"old{n}"
+            # The pinned baselines read Rattle's module names directly.
+            for folder in ("specs", "proofs"):
+                (app / folder / "lib.antt").rename(app / folder / "Lib.antt")
             start = time.monotonic()
             run("bash", before / "tools/stage.sh", "app", old, app, app)
             print(
                 json.dumps({"routes": n, "baseline_stage_s": round(time.monotonic() - start, 4)}),
                 flush=True,
             )
+            for folder in ("specs", "proofs"):
+                (app / folder / "Lib.antt").rename(app / folder / "lib.antt")
         start = time.monotonic()
         run("bash", script, "app", pkg, app, app)
         print(
@@ -168,7 +173,7 @@ def main(work):
             time.sleep(0.5)
         else:
             raise TimeoutError("postgres")
-        sql = (app / "Migrations/001.sql").read_bytes() + (app / "Fixtures.sql").read_bytes()
+        sql = (app / "migrations/001.sql").read_bytes() + (app / "fixtures.sql").read_bytes()
         run(
             "docker",
             "exec",

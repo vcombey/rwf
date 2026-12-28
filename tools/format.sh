@@ -21,7 +21,7 @@ done
 if (( ! ${#paths[@]} )); then paths=("$app"); fi
 for path in "${paths[@]}"; do
     if [[ -d $path && ! -L $path ]]; then
-        (cd "$path" && find . -type d \( -name '.*' ! -name . -o -name build -o -name generated -o -name Gen -o -name vendor -o -name dist -o -name node_modules \) -prune -o -type f ! -name '.*' -name '*.rt' -print0 |
+        (cd "$path" && find . -type d \( -name '.*' ! -name . -o -name build -o -name generated -o -name gen -o -name Gen -o -name vendor -o -name dist -o -name node_modules \) -prune -o -type f ! -name '.*' -name '*.rt' -print0 |
             while IFS= read -r -d '' file; do printf '%s\0' "$PWD/${file#./}"; done)
     elif [[ $path == *.rt && -f $path && ! -L $path ]]; then
         printf '%s\0' "$(cd "$(dirname "$path")" && pwd -P)/${path##*/}"

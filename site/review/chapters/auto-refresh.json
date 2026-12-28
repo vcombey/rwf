@@ -1,0 +1,82 @@
+{
+  "atelier": {
+    "title": ["Watch two articles with Auto Refresh", "Suivre deux articles avec Auto Refresh"],
+    "intro": [
+      "Post a comment in one tab. You can predict which of the other tabs will change by reading a single line of the route.",
+      "Publiez un commentaire dans un onglet. Une ligne de la route suffit à prévoir quels autres onglets vont changer."
+    ],
+    "section": ["Which discussion gets the comment?", "Quelle discussion va s’allonger ?"],
+    "lead": [
+      "Sign in to your local copy of Journal. Open <code>/article/the-evening-balcony</code> twice and <code>/article/readable-fixtures</code> once. In the first tab, post a comment about the tomatoes. Watch the other two tabs. Both articles draw their comments from the same table, yet only one discussion grows.",
+      "Connectez-vous à votre copie locale de Journal. Ouvrez deux fois <code>/article/the-evening-balcony</code> et une fois <code>/article/readable-fixtures</code>. Dans le premier onglet, laissez un mot sur les tomates du balcon. Observez les deux autres onglets. Les deux articles puisent leurs commentaires dans la même table. Une seule discussion s’allonge."
+    ],
+    "detail": [
+      "Find <code>c.article_id.same(id)</code>. For each table listed in <code>watch!</code>, the route gets a slice of changes of type <code>&amp;[Change&lt;Row&gt;]</code>. Here it compares the article named by a comment with the article on screen. Substitute <code>author</code> for <code>id</code> in a working copy and run <code>rwf check</code>. Both IDs are UUIDs in PostgreSQL, but Rattle catches the mix-up between <code>UserId</code> and <code>ArticleId</code>.",
+      "Repérez <code>c.article_id.same(id)</code>. Pour chaque table citée dans <code>watch!</code>, la route reçoit les changements sous forme de <code>&amp;[Change&lt;Row&gt;]</code>. Ici, elle compare l’article auquel le commentaire se rapporte à celui que vous lisez. Dans une copie de travail, remplacez <code>id</code> par <code>author</code> et lancez <code>rwf check</code>. PostgreSQL stocke les deux identifiants sous forme d’UUID. Rattle détecte pourtant la confusion entre <code>UserId</code> et <code>ArticleId</code>."
+    ],
+    "steps": [
+      {
+        "id": "article-changes",
+        "title": ["Follow the tab that stayed still", "Le travail invisible du troisième onglet"],
+        "lead": [
+          "Did Journal have to fetch the entire third page to learn that nothing had changed there? Follow the branch where <code>has_refresh_events()</code> returns true.",
+          "Journal a-t-il dû relire toute la troisième page pour savoir qu’elle n’avait pas changé ? Suivez la branche où <code>has_refresh_events()</code> vaut vrai."
+        ],
+        "detail": [
+          "The first visit already needs the article, so Journal takes the article and author IDs from that result. When a batch arrives, a much smaller query gets just those IDs. A comment on the balcony gives <code>should_refresh</code> no reason to redraw the other article. Returning false saves both the full article query and the comments query.",
+          "À la première visite, Journal a besoin de l’article entier. Il en tire les identifiants de l’article et de l’auteur. À l’arrivée d’un lot de changements, une requête plus courte ne lit que ces deux valeurs. Dans l’onglet qui affiche l’autre article, <code>should_refresh</code> renvoie faux. Journal économise alors deux requêtes, celle de l’article complet et celle des commentaires."
+        ]
+      }
+    ],
+    "tips": [
+      [
+        "After migrations run <code>rwf install-refresh</code> against Journal’s database. It creates <code>rwf_runtime.change_notifications</code> and installs triggers on the application tables.",
+        "Après les migrations, lancez <code>rwf install-refresh</code> sur la base de Journal. La commande crée <code>rwf_runtime.change_notifications</code> et installe les déclencheurs sur les tables de l’application."
+      ],
+      [
+        "If you write from a SQL console, commit first. PostgreSQL delivers notifications at commit. If the second tab still needs a reload, check its WebSocket in the browser’s Network panel.",
+        "Si vous écrivez depuis une console SQL, validez la transaction. C’est à ce moment que PostgreSQL émet la notification. Si le deuxième onglet reste figé, vérifiez sa connexion WebSocket dans le panneau Réseau du navigateur."
+      ]
+    ]
+  },
+  "conception": {
+    "title": ["How Auto Refresh decides to redraw a page", "Quand Auto Refresh doit-il refaire le rendu ?"],
+    "intro": [
+      "A new comment concerns one article. A change of username might affect every discussion that person has joined.",
+      "Un commentaire concerne un seul article. Un changement de pseudonyme peut toucher toutes les discussions auxquelles son auteur a participé."
+    ],
+    "section": ["What the article route knows", "Ce que sait la route de l’article"],
+    "lead": [
+      "A table subscription can tell you that someone wrote a comment. To decide whether to redraw this page, you also need to know which article the reader has open. Journal keeps that decision in the route, next to the code that chooses the data to display. Look at the deliberately different treatment of <code>comments</code> and <code>users</code>.",
+      "Un abonnement à une table suffit à savoir que quelqu’un a écrit un commentaire. Pour décider de refaire le rendu, il faut aussi savoir quel article le lecteur a sous les yeux. Journal confie cette décision à la route qui choisit déjà les données à afficher. Remarquez la différence de traitement entre <code>comments</code> et <code>users</code>."
+    ],
+    "detail": [
+      "The predicate in <code>watch!</code> receives one <code>&amp;[Change&lt;Row&gt;]</code> per table. Each comment carries an article ID, so <code>c.article_id.same(id)</code> is enough to test membership. A user ID here would fail to compile. Finding all the commenters on a page would take more work. For a change to <code>users</code>, Journal accepts the cost of an occasional unnecessary render to avoid leaving an old name on screen.",
+      "Le prédicat de <code>watch!</code> reçoit un <code>&amp;[Change&lt;Row&gt;]</code> par table. Chaque commentaire porte l’identifiant de son article. Un test <code>c.article_id.same(id)</code> suffit donc à le rattacher à la page. Un identifiant d’utilisateur à cet endroit ferait échouer la compilation. Recenser tous les participants à la discussion demanderait plus de travail. Quand la table <code>users</code> change, Journal accepte quelques rendus superflus pour éviter de laisser un ancien nom à l’écran."
+    ],
+    "steps": [
+      {
+        "id": "article-changes",
+        "title": ["The cost of deciding to do nothing", "Le coût d’une mise à jour évitée"],
+        "lead": [
+          "A precise predicate saves little if you have already fetched the entire article. Journal has two ways to get the IDs it needs for the comparison.",
+          "Un filtre précis perd son intérêt si on a déjà chargé tout l’article. Journal dispose de deux façons d’obtenir les identifiants à comparer."
+        ],
+        "detail": [
+          "On a visit, the full article query also supplies the two IDs. On a batch of changes, the route starts with those IDs alone. If the predicate returns false, it skips the article and comments queries. PostgreSQL records changes in the writing transaction and sends a reference on commit. The server can then send fresh HTML over the WebSocket using the reader’s own context.",
+          "Lors d’une visite, la requête complète fournit aussi les deux identifiants. Pour un lot de changements, la route commence par ces seuls identifiants. Si le prédicat renvoie faux, elle s’épargne la lecture de l’article et de la discussion. PostgreSQL enregistre le changement dans la transaction d’écriture et en signale la référence à la validation. Le serveur peut alors renvoyer du HTML par WebSocket en tenant compte de l’identité du lecteur."
+        ]
+      }
+    ],
+    "tips": [
+      [
+        "Run <code>rwf install-refresh</code> after migrations to create <code>rwf_runtime.change_notifications</code> and attach the triggers. An open transaction delays the notification until commit.",
+        "Après les migrations, exécutez <code>rwf install-refresh</code> pour créer <code>rwf_runtime.change_notifications</code> et installer les déclencheurs. Tant que la transaction reste ouverte, la notification attend."
+      ],
+      [
+        "A reconnect or a missing change record may force a full refresh. Keep the ordinary page render correct even when there is no batch to inspect.",
+        "Après une reconnexion ou la perte d’une référence de changement, RWF peut refaire tout le rendu. La page doit donc rester correcte même sans lot à examiner."
+      ]
+    ]
+  }
+}

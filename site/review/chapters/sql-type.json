@@ -1,0 +1,62 @@
+{
+  "atelier": {
+    "title": ["Search Journal with typed SQL", "Chercher des articles en SQL typé"],
+    "intro": [
+      "Sam and Camille both write about design. Which of their articles also carry the maps tag?",
+      "Sam et Camille écrivent sur le design. Lesquels de leurs articles portent aussi le mot-clé maps ?"
+    ],
+    "section": ["Two possible authors, two required tags", "Deux auteurs possibles, deux mots-clés obligatoires"],
+    "lead": [
+      "With the original fixtures loaded and Journal listening on port 8000, run <code>curl -X QUERY --json '{\"authors\":[\"camille\",\"sam\"],\"tags\":[\"maps\",\"design\"]}' http://127.0.0.1:8000/articles</code>. You should get two titles, “A river in two colours” and “The shortest map”. Both are Camille’s. Find the two operators that explain why.",
+      "Une fois les données de démonstration chargées et Journal lancé sur le port 8000, exécutez <code>curl -X QUERY --json '{\"authors\":[\"camille\",\"sam\"],\"tags\":[\"maps\",\"design\"]}' http://127.0.0.1:8000/articles</code>. Vous devriez obtenir deux titres, « A river in two colours » et « The shortest map ». Camille a écrit les deux. Repérez les deux opérateurs qui expliquent ce résultat."
+    ],
+    "detail": [
+      "With <code>ANY</code>, either author qualifies. With <code>@&gt;</code>, an article must carry every requested tag. Remove <code>maps</code> and Sam’s “URLs worth keeping” joins the results. An empty list lifts the corresponding filter. The two dates follow a different rule. An article published exactly at <code>fromUnix</code> gets in, one published at <code>untilUnix</code> belongs to the next interval.",
+      "Avec <code>ANY</code>, l’un ou l’autre auteur suffit. Avec <code>@&gt;</code>, chaque article doit porter tous les mots-clés demandés. Retirez <code>maps</code> et « URLs worth keeping », de Sam, rejoint la liste. Une liste vide lève le filtre correspondant. Les dates suivent une autre règle. Un article paru à la seconde <code>fromUnix</code> est retenu. À la seconde <code>untilUnix</code>, il appartient déjà à la période suivante."
+    ],
+    "tips": [
+      [
+        "Count the distinct expressions in braces. RWF binds four parameters even though <code>{authors}</code> occurs twice. Keep the explicit <code>.await</code> to obtain the result.",
+        "Comptez les expressions distinctes entre accolades. RWF transmet quatre paramètres à PostgreSQL même si <code>{authors}</code> apparaît deux fois. Écrivez explicitement <code>.await</code> pour obtenir le résultat."
+      ],
+      [
+        "Apply migrations before generating code. If a column fails to match <code>ArticleHit</code>, check the alias first. Here <code>u.username AS author</code> supplies the public field.",
+        "Appliquez les migrations avant la génération. Si une colonne ne correspond pas à <code>ArticleHit</code>, vérifiez d’abord son alias. Ici, <code>u.username AS author</code> fournit le champ public."
+      ],
+      [
+        "This search yields a <code>Vec&lt;ArticleHit&gt;</code>, even for one match. RWF infers at most one row for a primary-key lookup or <code>LIMIT 1</code>. Then <code>sql!(…).await?</code> requires a row and <code>sql!(…).await.optional()?</code> yields an <code>Option</code>. A missing required row gives 404 if declared, otherwise 500.",
+        "Cette recherche produit un <code>Vec&lt;ArticleHit&gt;</code>, même pour un seul résultat. RWF déduit qu’une recherche par clé primaire ou avec <code>LIMIT 1</code> renvoie au plus une ligne. Dans ce cas, <code>sql!(…).await?</code> exige une ligne et <code>sql!(…).await.optional()?</code> donne une <code>Option</code>. Si une ligne requise manque, l’action renvoie 404 si le contrat le prévoit, sinon 500."
+      ]
+    ]
+  },
+  "conception": {
+    "title": ["Two meanings of an empty SQL result", "Quand une requête SQL ne renvoie rien"],
+    "intro": [
+      "A search with no hits should return an empty list. A visit to a missing article deserves a 404. Both queries return zero rows.",
+      "Une recherche infructueuse donne une liste vide. Un article introuvable mérite une 404. Dans les deux cas, PostgreSQL renvoie zéro ligne."
+    ],
+    "section": ["How many rows make a result?", "Combien de lignes font un résultat ?"],
+    "lead": [
+      "Read the end of the search first. <code>LIMIT 50</code> leaves room for many rows. RWF can infer the collection type from the statement, leaving you to describe one hit with <code>as ArticleHit</code>. The name <code>author</code> in that record comes from the SQL alias. The database is free to call the column <code>username</code>.",
+      "Commencez par la fin de la recherche. Avec <code>LIMIT 50</code>, plusieurs lignes sont possibles. RWF en déduit qu’il faut une collection. Il vous reste à décrire un élément avec <code>as ArticleHit</code>. Dans ce type, le nom <code>author</code> vient de l’alias SQL. La colonne en base peut continuer à s’appeler <code>username</code>."
+    ],
+    "detail": [
+      "PostgreSQL prepares the query during generation. Rattle checks that the selected columns can build an <code>ArticleHit</code>. At execution, the explicit <code>.await</code> marks where the action waits for the database. A successful search gives a <code>Vec&lt;ArticleHit&gt;</code>. Change the outer limit to one and the calling code has a new decision to make. Is a missing row an error or an ordinary outcome?",
+      "Pendant la génération, PostgreSQL prépare la requête. Rattle vérifie que les colonnes choisies permettent de construire un <code>ArticleHit</code>. À l’exécution, le <code>.await</code> explicite marque l’endroit où l’action attend la base. Une recherche réussie donne un <code>Vec&lt;ArticleHit&gt;</code>. Ramenez la limite à une ligne et le code appelant doit trancher une nouvelle question. L’absence de résultat est-elle une erreur ou un cas prévu ?"
+    ],
+    "tips": [
+      [
+        "For a primary-key lookup or <code>LIMIT 1</code>, <code>sql!(…).await?</code> requires a row. Its absence produces 404 if declared, otherwise 500. Use <code>sql!(…).await.optional()?</code> for an <code>Option</code>. Database errors still propagate.",
+        "Pour une recherche par clé primaire ou avec <code>LIMIT 1</code>, <code>sql!(…).await?</code> exige une ligne. Son absence produit une 404 si elle est déclarée, sinon une 500. Avec <code>sql!(…).await.optional()?</code>, vous obtenez une <code>Option</code>. Les erreurs de base de données continuent de remonter."
+      ],
+      [
+        "Four distinct values travel as parameters. An empty author or tag list removes that restriction. Otherwise any named author and all requested tags must match. The date range includes its start and excludes its end, so adjacent searches share no boundary article.",
+        "Quatre valeurs distinctes passent en paramètres. Une liste vide d’auteurs ou de mots-clés lève la restriction correspondante. Sinon, il faut un des auteurs cités et tous les mots-clés demandés. La période inclut son début et exclut sa fin. Deux périodes contiguës ne comptent donc aucun article deux fois."
+      ],
+      [
+        "If generation fails after a schema change, check which database received the migrations and compare the selected aliases with the record fields.",
+        "Si la génération échoue après un changement de schéma, vérifiez quelle base a reçu les migrations et comparez les alias du SELECT aux champs du type."
+      ]
+    ]
+  }
+}

@@ -1,0 +1,54 @@
+{
+  "atelier": {
+    "title": ["Who can delete this comment?", "Qui peut supprimer ce commentaire ?"],
+    "intro": [
+      "Leave a comment on somebody else’s article. You and the author will see the same words, but only one of you will see the delete button.",
+      "Commentez l’article d’une autre personne. Vous lirez tous les deux le même texte, mais un seul de vous verra le bouton de suppression."
+    ],
+    "section": ["Follow the delete button to the database", "Du bouton de suppression à la requête SQL"],
+    "lead": [
+      "In a local copy of Journal, publish an article as Camille. In a separate browser profile, create a second account and post a test comment on that article. Reload both pages. The button next to the comment belongs to the second account. Look for the condition that enforces the same rule when the request arrives.",
+      "Dans votre copie locale de Journal, publiez un article avec le compte de Camille. Dans un autre profil de navigateur, créez un second compte et laissez un commentaire d’essai sur cet article. Rechargez les deux pages. Seul le second compte voit le bouton à côté du commentaire. Repérez la condition qui fait respecter cette règle à la réception de la requête."
+    ],
+    "detail": [
+      "Delete your test comment from the second profile and inspect the request in the Network panel. The URL supplies the article slug and comment ID. <code>SignedIn</code> supplies the account ID. All three match, so <code>DELETE</code> returns one row and the action sends <code>204</code>. There is no HTML in that response. Auto Refresh picks up the change.",
+      "Supprimez le commentaire d’essai depuis le second profil et observez la requête dans l’onglet Réseau. Le slug de l’article et l’identifiant du commentaire figurent dans l’URL. <code>SignedIn</code> donne celui du compte. Les trois concordent. Le <code>DELETE</code> renvoie une ligne et l’action répond <code>204</code>. Cette réponse ne contient aucun HTML. C’est Auto Refresh qui met la page à jour."
+    ],
+    "tips": [
+      [
+        "RWF recognizes the primary key in <code>id = {comment}</code>. At most one row can match, and <code>.await?</code> requires one. With no match, RWF returns the <code>404</code> declared in OpenAPI.",
+        "RWF reconnaît la clé primaire dans <code>id = {comment}</code>. Une seule ligne au maximum peut correspondre et <code>.await?</code> en exige une. Si aucune ligne ne convient, RWF renvoie le statut <code>404</code> prévu par OpenAPI."
+      ],
+      [
+        "For an unexpected <code>404</code>, check the active profile and article slug too. The ownership and path tests in <code>tests/native_host.sh</code> vary each in turn.",
+        "En cas de <code>404</code> inattendu, vérifiez aussi le profil actif et le slug de l’article. Dans <code>tests/native_host.sh</code>, les tests font varier l’un puis l’autre."
+      ]
+    ]
+  },
+  "conception": {
+    "title": ["Authorization at the point of deletion", "Vérifier les droits dans la requête de suppression"],
+    "intro": [
+      "A comment ID already identifies a single row. Why does Journal insist on two more conditions before deleting it?",
+      "L’identifiant du commentaire suffit à désigner une ligne. Pourquoi Journal impose-t-il encore deux conditions pour la supprimer ?"
+    ],
+    "section": ["One statement for the check and the write", "Une seule requête pour vérifier et supprimer"],
+    "lead": [
+      "The view decides whether to show a button when it renders. By the time the reader clicks, another tab might have deleted the comment. A second lookup in the action would still leave a gap between reading and writing. Journal puts the entire decision in the statement that changes the row.",
+      "La vue décide d’afficher le bouton au moment du rendu. Entre ce moment et le clic, le lecteur a pu supprimer le commentaire dans un autre onglet. Même une nouvelle lecture dans l’action laisserait un intervalle entre vérification et suppression. Journal confie toute la décision à la requête qui modifie la table."
+    ],
+    "detail": [
+      "The primary key gives RWF an upper bound of one row. The author must match the account supplied by <code>SignedIn</code>, and the comment must belong to the article named in the URL. <code>RETURNING id</code> provides evidence that the deletion took place. With <code>sql!(…).await?</code>, the action requires that evidence before it can return <code>204</code>.",
+      "Grâce à la clé primaire, RWF sait que la requête touchera au plus une ligne. L’auteur du commentaire doit correspondre au compte fourni par <code>SignedIn</code>, et le commentaire doit appartenir à l’article désigné par l’URL. Le résultat de <code>RETURNING id</code> atteste que la suppression a eu lieu. Avec <code>sql!(…).await?</code>, l’action exige cette ligne avant de répondre <code>204</code>."
+    ],
+    "tips": [
+      [
+        "A second deletion, a different author and a different article all leave zero rows to return. OpenAPI gives those cases one response, <code>404</code>. The caller cannot tell them apart from the status.",
+        "Une seconde suppression, un autre auteur et un autre article aboutissent tous à zéro ligne. OpenAPI prévoit une réponse commune, <code>404</code>. Le statut seul ne permet pas de distinguer ces cas."
+      ],
+      [
+        "When debugging, compare all three values. A reader can own the article and still lack permission to delete somebody else’s comment.",
+        "Pour comprendre un refus, comparez les trois valeurs. Être l’auteur de l’article ne donne aucun droit sur les commentaires des autres lecteurs."
+      ]
+    ]
+  }
+}

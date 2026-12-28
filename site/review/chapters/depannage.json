@@ -1,0 +1,42 @@
+{
+  "atelier": {
+    "title": ["Why is the old page still there?", "Pourquoi l’ancienne page s’affiche-t-elle encore ?"],
+    "intro": [
+      "You saved a change to an article view. Reloading still shows yesterday’s title. Before clearing the browser cache, look at the terminal running rwf dev.",
+      "Vous venez de modifier une vue. Après rechargement, c’est toujours le titre d’hier qui s’affiche. Avant de vider le cache du navigateur, regardez le terminal où tourne rwf dev."
+    ],
+    "section": ["Stop at the first unexpected result", "S’arrêter au premier résultat inattendu"],
+    "lead": [
+      "If a rebuild fails, <code>rwf dev</code> keeps the last working server alive. Read the first diagnostic. Then try these commands one at a time from the repository root, with the same PostgreSQL settings as the server. If you use <code>DATABASE_URL</code>, pass it explicitly to <code>psql</code> as well.",
+      "Si la nouvelle compilation échoue, <code>rwf dev</code> garde en service la dernière version qui fonctionnait. Lisez le premier diagnostic. Puis lancez ces commandes une à une depuis la racine du dépôt avec les mêmes variables PostgreSQL que le serveur. Si vous utilisez <code>DATABASE_URL</code>, passez-la aussi explicitement à <code>psql</code>."
+    ],
+    "detail": [
+      "Compare the database and role in the first result with the ones you used for migrations. If they match, run the generator and look for <code>../inspect-journal/sources.json</code>. It maps generated paths to your files. If generation succeeds but the last command fails, use the first compiler diagnostic to find the code Rattle could not verify.",
+      "Comparez la base et le rôle de la première réponse avec ceux des migrations. S’ils concordent, lancez la génération puis ouvrez <code>../inspect-journal/sources.json</code>. Ce fichier relie les chemins générés à vos sources. Si la génération réussit mais que la dernière commande échoue, le premier diagnostic du compilateur vous indique où Rattle a buté."
+    ],
+    "tips": [
+      ["On the second attempt choose a new output directory. An existing path stops the launcher before it can examine the application.", "Au deuxième essai, changez de répertoire de sortie. Si le chemin existe déjà, le lanceur s’arrête avant d’examiner l’application."],
+      ["After fixing the error, wait for the rebuild to succeed and check the new title. A successful HTTP status alone cannot tell you which build answered.", "Après la correction, attendez la fin de la compilation et vérifiez le nouveau titre. Le seul statut HTTP ne vous dit pas quelle version a répondu."]
+    ]
+  },
+  "conception": {
+    "title": ["Which program produced the error?", "Quel programme a produit l’erreur ?"],
+    "intro": [
+      "The generator can finish its work even when Journal cannot compile. That gives you a useful place to pause an investigation.",
+      "Le générateur peut terminer son travail même si Journal ne compile pas. Cette étape intermédiaire fournit un bon point de départ pour le diagnostic."
+    ],
+    "section": ["Inspect the inputs to the next stage", "Examiner ce que reçoit le compilateur"],
+    "lead": [
+      "Imagine renaming a column both in a migration and in your query. The two files agree. But RWF asks PostgreSQL about the schema it can see. Point the generator at a database awaiting that migration and it will still see the old name.",
+      "Vous renommez une colonne dans une migration et dans votre requête. À la relecture, les deux fichiers concordent. Or RWF interroge PostgreSQL sur le schéma auquel il a accès. Si le générateur se connecte à une base qui attend encore la migration, il y trouvera l’ancien nom."
+    ],
+    "detail": [
+      "From the repository root, first identify the database and role. Use the same connection in both tools. RWF reads <code>DATABASE_URL</code> if set, whereas <code>psql</code> needs that URL passed explicitly. Next, <code>generate</code> verifies and runs the generator. Inspect its <code>openapi.json</code>, Rattle modules and source map in <code>sources.json</code>. Finally, <code>check</code> repeats generation and verifies the application. Editing a generated file in the inspection directory will never fix that last step.",
+      "Depuis la racine du dépôt, identifiez d’abord la base et le rôle. RWF tient compte de <code>DATABASE_URL</code> si elle est définie. Pour comparer à connexion égale, il faut passer cette URL explicitement à <code>psql</code>. Ensuite, <code>generate</code> vérifie et exécute le générateur. Examinez le contrat <code>openapi.json</code>, les modules Rattle et la table de correspondance <code>sources.json</code>. Enfin, <code>check</code> refait la génération et vérifie l’application. Modifier une copie dans le dossier d’inspection n’aura donc aucun effet sur cette dernière étape."
+    ],
+    "tips": [
+      ["Give each generation a new output path. Two directories let you compare the generated contract before and after the migration.", "Choisissez un chemin de sortie neuf à chaque génération. Vous pourrez comparer le contrat généré avant et après la migration."],
+      ["During development, a working page can come from the previous build. Check the latest <code>rwf dev</code> diagnostic before investigating the request itself.", "En développement, une page qui fonctionne peut encore provenir de la compilation précédente. Consultez le dernier diagnostic de <code>rwf dev</code> avant d’enquêter sur la requête elle-même."]
+    ]
+  }
+}

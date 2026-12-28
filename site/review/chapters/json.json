@@ -1,0 +1,82 @@
+{
+  "atelier": {
+    "title": ["Request JSON and list the MCP tools", "Demander du JSON et lister les outils MCP"],
+    "intro": [
+      "Change one HTTP header to read the data behind a page. Then ask Journal which operations it offers to an MCP client.",
+      "Un en-tête HTTP suffit pour passer d’une page aux données qu’elle présente. Voyons ensuite quelles opérations Journal propose à un client MCP."
+    ],
+    "section": ["Greet Ada twice", "Saluer Ada deux fois"],
+    "lead": [
+      "Run the starter on port 8000 and open <code>http://127.0.0.1:8000/hello/Ada</code> in a browser. You should see “Hello, Ada!” Which part of that sentence will survive this second request?",
+      "Lancez le projet de départ sur le port 8000 et ouvrez <code>http://127.0.0.1:8000/hello/Ada</code> dans un navigateur. Vous devriez lire « Hello, Ada! ». Quelle partie de la phrase retrouverez-vous dans cette seconde réponse ?"
+    ],
+    "detail": [
+      "Only the name survives. The action passes a <code>Greeting</code> to <code>F::respond</code>. The HTML view supplies the greeting and punctuation. The JSON branch serializes the record directly. Repeat the command with <code>Accept: text/html</code> to see the heading in the terminal.",
+      "Seul le nom reste. L’action passe une valeur de type <code>Greeting</code> à <code>F::respond</code>. La vue HTML ajoute la salutation et la ponctuation. La branche JSON sérialise directement la valeur. Relancez la commande avec <code>Accept: text/html</code> pour voir le titre dans le terminal."
+    ],
+    "steps": [
+      {
+        "id": "mcp",
+        "title": ["Ask Journal for its tool list", "Demander à Journal la liste de ses outils"],
+        "lead": [
+          "Stop the starter and run Journal on the same port. From a terminal, run <code>curl --json '{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}' http://127.0.0.1:8000/mcp</code>. Match the three names in the response to the values below and to the corresponding <code>operationId</code> entries in <code>openapi.yaml</code>.",
+          "Arrêtez le premier serveur et lancez Journal sur le même port. Dans un terminal, exécutez <code>curl --json '{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}' http://127.0.0.1:8000/mcp</code>. Retrouvez les trois noms de la réponse dans la liste ci-dessous, puis dans les champs <code>operationId</code> de <code>openapi.yaml</code>."
+        ],
+        "detail": [
+          "Journal picks <code>article</code>, <code>searchArticles</code> and <code>createArticle</code> from the generated <code>McpTool</code> enumeration. Read the input schema for <code>searchArticles</code>. The tool requires <code>body</code>, but every filter inside it is optional. Pass <code>{\"body\":{}}</code> as the arguments to retrieve up to 50 articles, newest first.",
+          "Journal choisit <code>article</code>, <code>searchArticles</code> et <code>createArticle</code> dans l’énumération <code>McpTool</code> générée par RWF. Lisez le schéma d’entrée de <code>searchArticles</code>. L’outil exige <code>body</code>, mais chacun des filtres qu’il contient est facultatif. Passez <code>{\"body\":{}}</code> comme arguments pour obtenir jusqu’à 50 articles, du plus récent au plus ancien."
+        ]
+      }
+    ],
+    "tips": [
+      [
+        "If you get HTML, check <code>Accept</code>. The <code>Content-Type</code> header on a request describes the body you send.",
+        "Si vous recevez du HTML, vérifiez <code>Accept</code>. Dans une requête, <code>Content-Type</code> décrit le corps que vous envoyez."
+      ],
+      [
+        "For an optional JSON body, omit the <code>body</code> argument. Supplying <code>null</code> sends a value, which the schema must explicitly allow.",
+        "Si le corps JSON est facultatif, vous pouvez omettre l’argument <code>body</code>. Écrire <code>null</code> transmet une valeur que le schéma doit autoriser explicitement."
+      ]
+    ]
+  },
+  "conception": {
+    "title": ["What belongs in JSON? What belongs in MCP?", "Que montrer en JSON ? Que proposer à un client MCP ?"],
+    "intro": [
+      "A page can use more data than its API returns. And an API can offer more operations than its author wants to put in a tool list.",
+      "Une page peut utiliser davantage de données que l’API n’en renvoie. À son tour, l’API peut proposer plus d’opérations que l’on souhaite en confier à un agent."
+    ],
+    "section": ["A response type sets the boundary", "Quelles données rendre publiques ?"],
+    "lead": [
+      "Journal needs to know whether the reader owns an article to decide whether to draw an Edit button. Its public <code>ArticleDetails</code> record can leave that decision out. The starter shows the same distinction with a single field. Run it on port 8000 and ask for the JSON representation.",
+      "Pour afficher le bouton de modification, Journal doit savoir si le lecteur est l’auteur de l’article. Cette information peut rester en dehors du type public <code>ArticleDetails</code>. Le projet de départ illustre la même distinction avec un seul champ. Lancez-le sur le port 8000 et demandez la représentation JSON."
+    ],
+    "detail": [
+      "The contract promises a <code>Greeting</code> containing a name. The action gives <code>F::respond</code> both the record and a function that can render it. Only HTML needs that function. You can rewrite the greeting, change the heading or translate the page without asking JSON clients to adapt.",
+      "Le contrat promet une valeur de type <code>Greeting</code> qui contient un nom. L’action confie à <code>F::respond</code> cette valeur et une fonction de rendu. Seul le HTML utilise cette fonction. Vous pouvez changer le titre ou traduire la salutation sans imposer de modification aux clients JSON."
+    ],
+    "steps": [
+      {
+        "id": "mcp",
+        "title": ["Who chooses the MCP tools?", "Qui choisit les outils MCP ?"],
+        "lead": [
+          "Suppose you add a JSON operation to Journal tomorrow. Should an agent that can already search for articles automatically learn to use it? RWF generates the available choices from OpenAPI. Journal makes the selection in one function.",
+          "Demain, vous ajoutez une opération JSON à Journal. Faut-il la proposer d’office à l’agent qui sait déjà chercher des articles ? RWF déduit les choix possibles du contrat OpenAPI. Journal fait sa sélection dans une seule fonction."
+        ],
+        "detail": [
+          "These three entries define what <code>tools/list</code> advertises. Calling <code>createArticle</code> dispatches to the same action as an HTTP request, carrying the original session cookie and CSRF header. Listing the tool makes it discoverable. Publishing still requires a signed-in author.",
+          "Ces trois entrées déterminent ce que renvoie <code>tools/list</code>. Un appel à <code>createArticle</code> rejoint la même action qu’une requête HTTP, avec le cookie de session et l’en-tête CSRF d’origine. L’agent peut donc découvrir l’outil avant de se connecter. Pour publier, il lui faudra toujours un auteur connecté."
+        ]
+      }
+    ],
+    "tips": [
+      [
+        "Read <code>requestBody</code> and its schema separately in <code>openapi.yaml</code>. An optional JSON body permits omission. A nullable schema permits <code>null</code>. Journal’s <code>searchArticles</code> requires a body with optional filters, so an unfiltered call takes <code>{\"body\":{}}</code>.",
+        "Lisez séparément <code>requestBody</code> et son schéma dans <code>openapi.yaml</code>. Un corps JSON facultatif peut être omis. Seul un schéma qui admet <code>null</code> accepte cette valeur. Pour <code>searchArticles</code>, le corps est obligatoire et les filtres facultatifs. Une recherche sans filtre prend donc <code>{\"body\":{}}</code>."
+      ],
+      [
+        "When checking the format, look at <code>Accept</code> for the reply you want and <code>Content-Type</code> for the body you send.",
+        "Pour vérifier les formats, regardez <code>Accept</code> pour la réponse souhaitée et <code>Content-Type</code> pour le corps envoyé."
+      ]
+    ]
+  }
+}

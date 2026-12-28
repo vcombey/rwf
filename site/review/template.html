@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Relecture du guide · RWF</title>
+  <style>
+  <!-- fonts -->
+  <!-- css -->
+  </style>
+</head>
+<body>
+  <noscript>Activez JavaScript pour comparer les versions du guide.</noscript>
+  <div id="veil" hidden></div>
+  <aside id="sidebar" aria-label="Sommaire">
+    <div class="brand">
+      <svg viewBox="0 0 42 39" width="38" height="36" fill="none" aria-hidden="true">
+        <path d="M21 11 4 5v23l17 6 17-6V5z" fill="#b4432b"/>
+        <path d="M21 11v23M8 5v19l10 4m16-23v19l-10 4" stroke="#f6f5ee" stroke-width="1.5"/>
+        <path d="M11 1v20l8 3V5zM31 1v20l-8 3V5z" fill="#b4432b" stroke="#f6f5ee" stroke-width="1.3"/>
+      </svg>
+      <b>RWF</b><span>Relecture</span>
+      <button id="closeNav" class="icon" aria-label="Fermer le sommaire" data-icon="close"></button>
+    </div>
+    <div class="progress">
+      <div><label for="progress">Pages relues</label><strong id="count"></strong></div>
+      <progress id="progress"></progress>
+    </div>
+    <div class="filters">
+      <label data-icon="search"><input type="search" id="search" placeholder="Rechercher une page" aria-label="Rechercher une page"></label>
+      <button id="pending" data-icon="filter" class="icon" title="Pages sans choix uniquement" aria-label="Pages sans choix uniquement" aria-pressed="false"></button>
+    </div>
+    <nav id="chapters" aria-label="Pages du guide"></nav>
+    <div id="storage" role="status"></div>
+  </aside>
+  <main>
+    <header>
+      <button id="openNav" class="icon" data-icon="sidebar" title="Sommaire" aria-label="Sommaire" aria-controls="sidebar"></button>
+      <div id="crumb"></div>
+      <div class="switch" aria-label="Langue du texte" role="group">
+        <button data-locale="1" lang="fr" aria-label="Français">FR</button>
+        <button data-locale="0" lang="en" aria-label="English">EN</button>
+      </div>
+      <button id="adr" data-icon="book" title="Décisions d’architecture" aria-label="Décisions d’architecture">ADR</button>
+      <button id="notes" data-icon="note" title="Note de relecture" aria-label="Note de relecture"><span>Note</span></button>
+      <button id="export" data-icon="download" class="solid">Exporter</button>
+    </header>
+    <div id="toolbar">
+      <div id="modes" role="group" aria-label="Mode de lecture">
+        <button data-mode="compare" data-icon="split">Comparer</button>
+        <button data-mode="reseau" hidden>Réseau</button>
+        <button data-mode="typage" hidden>Typage</button>
+        <button data-mode="atelier">Atelier</button>
+        <button data-mode="conception">Conception</button>
+        <button data-mode="original">Original</button>
+      </div>
+      <button id="drafts" hidden></button>
+      <button id="code" data-icon="code" aria-pressed="true" title="Afficher ou replier les extraits">Code</button>
+    </div>
+    <div id="headings"></div>
+    <div id="reader" tabindex="0" role="region" aria-label="Texte du guide">
+      <div id="text"></div>
+    </div>
+    <footer>
+      <button id="prev" data-icon="prev" aria-label="Page précédente"><span>Précédente</span></button>
+      <div id="status" role="status"></div>
+      <button id="next" aria-label="Page suivante"><span>Suivante</span><i data-icon="next"></i></button>
+    </footer>
+  </main>
+
+  <dialog id="references" aria-labelledby="refTitle">
+    <form method="dialog"><h2 id="refTitle">Décisions d’architecture</h2><button class="icon" data-icon="close" aria-label="Fermer"></button></form>
+    <div id="records"></div>
+  </dialog>
+  <dialog id="notepad" aria-labelledby="noteTitle">
+    <form method="dialog"><h2 id="noteTitle">Note de relecture</h2><button class="icon" data-icon="close" aria-label="Fermer"></button></form>
+    <label for="memo" id="notePage"></label>
+    <textarea id="memo" rows="8" placeholder="Une formulation à reprendre, un exemple à garder…"></textarea>
+    <p>Cette note accompagne vos choix dans la sauvegarde. Elle reste hors du guide.</p>
+  </dialog>
+  <dialog id="exports" aria-labelledby="exportTitle">
+    <form method="dialog"><h2 id="exportTitle">Exporter la relecture</h2><button class="icon" data-icon="close" aria-label="Fermer"></button></form>
+    <div id="summary"></div>
+    <p>Chaque choix s’applique aux deux langues. Les pages sans choix gardent leur texte d’origine. Le téléchargement laisse le dépôt intact.</p>
+    <button id="guideDownload" class="solid" data-icon="download">Télécharger le guide bilingue</button>
+    <hr>
+    <h3>Reprendre la relecture ailleurs</h3>
+    <p>Conservez vos choix et vos notes dans un fichier que vous pourrez rouvrir ici.</p>
+    <div class="actions">
+      <button id="save" data-icon="download">Sauvegarder</button>
+      <button id="load" data-icon="upload">Importer</button>
+      <input id="upload" type="file" accept=".json,application/json" hidden>
+    </div>
+    <p id="fileStatus" role="status"></p>
+  </dialog>
+  <script id="data" type="application/json"><!-- data --></script>
+  <script type="module">
+  <!-- script -->
+  </script>
+</body>
+</html>

@@ -1,0 +1,42 @@
+{
+  "atelier": {
+    "title": ["Run Journal from a fresh directory", "Lancer Journal hors du dépôt"],
+    "intro": [
+      "A server can answer a health check even when it cannot read a single article. Try both requests against the same build.",
+      "Le serveur peut répondre au contrôle de santé sans réussir à lire le moindre article. Essayez les deux requêtes sur la même version de Journal."
+    ],
+    "section": ["Start a copy you can inspect", "Démarrer une copie de Journal"],
+    "lead": [
+      "Stop the development server to free port 8000. In your isolated Linux x86-64 environment, go to the repository root and keep the PostgreSQL settings you used to load Journal. Pick a directory name that does not exist yet. If you only set <code>DATABASE_URL</code>, export the corresponding <code>PGHOST</code>, <code>PGPORT</code>, <code>PGUSER</code> and <code>PGDATABASE</code> too. The executable reads those four settings directly.",
+      "Arrêtez le serveur de développement pour libérer le port 8000. Depuis la racine du dépôt, dans votre environnement Linux x86-64 isolé, conservez les variables PostgreSQL utilisées pour charger Journal. Choisissez un nom de dossier encore libre. Si vous avez défini uniquement <code>DATABASE_URL</code>, exportez aussi les valeurs correspondantes de <code>PGHOST</code>, <code>PGPORT</code>, <code>PGUSER</code> et <code>PGDATABASE</code>. L’exécutable lit directement ces quatre variables."
+    ],
+    "detail": [
+      "In another terminal in the same environment, run <code>curl -i http://127.0.0.1:8000/healthz</code>. The body should read <code>ok</code>. Now open <code>http://127.0.0.1:8000/</code> and find a title from the fixtures. The first request exercises the HTTP server. The second runs the feed query and lets you check that the browser can load the stylesheet.",
+      "Dans un second terminal du même environnement, lancez <code>curl -i http://127.0.0.1:8000/healthz</code>. Vous devriez lire <code>ok</code>. Ouvrez ensuite <code>http://127.0.0.1:8000/</code> et retrouvez un titre des données de démonstration. La première requête sollicite le serveur HTTP. La seconde fait exécuter la requête du fil d’articles et vous permet de vérifier que le navigateur charge la feuille de style."
+    ],
+    "tips": [
+      ["If the page has lost its styling, check <code>static/app.css</code> next to the executable. Copy the entire fresh build including <code>openapi.json</code> before the first run.", "Si la page a perdu sa mise en forme, cherchez <code>static/app.css</code> à côté de l’exécutable. Copiez le dossier de compilation au complet, avec <code>openapi.json</code>, avant le premier démarrage."],
+      ["If only the feed fails, check the database name, role and migrations. Keep the server and PostgreSQL on loopback. This experimental build is for local tests only.", "Si seul le fil échoue, vérifiez le nom de la base, le rôle et les migrations. Gardez le serveur et PostgreSQL sur l’interface de bouclage. Cette version expérimentale est réservée aux essais locaux."]
+    ]
+  },
+  "conception": {
+    "title": ["What travels with the executable?", "Qu’emporte-t-on avec l’exécutable ?"],
+    "intro": [
+      "Journal needs a particular contract, a set of browser files and a database. Only the first two travel alongside the program.",
+      "Pour fonctionner, Journal a besoin d’un contrat précis, de fichiers pour le navigateur et d’une base de données. Seuls les deux premiers accompagnent le programme."
+    ],
+    "section": ["The directory is part of the build", "Pourquoi la compilation produit un dossier"],
+    "lead": [
+      "Suppose you add a field to an article and change the component that displays it. Running yesterday’s JavaScript with today’s executable would make the result hard to interpret. RWF assembles those files together each time it builds the application.",
+      "Vous ajoutez un champ à un article et adaptez le composant qui l’affiche. Comment interpréter le résultat si le navigateur reçoit encore le JavaScript d’hier ? À chaque compilation, RWF rassemble dans un même dossier le programme et les fichiers que ce dernier doit servir."
+    ],
+    "detail": [
+      "Run these commands from the repository root in an isolated Linux x86-64 environment. The build verifies the generator and the application before packaging <code>app</code>, <code>openapi.json</code> and <code>static/</code>. The change of directory matters because the server opens files relative to its working directory. Journal’s data still lives in PostgreSQL. The launcher translates <code>DATABASE_URL</code> for its child processes. Starting <code>app</code> yourself bypasses that translation. Export <code>PGHOST</code>, <code>PGPORT</code>, <code>PGUSER</code> and <code>PGDATABASE</code> to point at the same local schema.",
+      "Lancez ces commandes à la racine du dépôt dans un environnement Linux x86-64 isolé. Après vérification du générateur et de l’application, RWF réunit <code>app</code>, <code>openapi.json</code> et <code>static/</code>. Le <code>cd</code> a son importance. Le serveur cherche ses fichiers à partir du répertoire courant. Les articles, eux, restent dans PostgreSQL. Le lanceur traduit <code>DATABASE_URL</code> pour les programmes qu’il démarre. Quand vous lancez <code>app</code> vous-même, cette traduction n’a pas lieu. Exportez <code>PGHOST</code>, <code>PGPORT</code>, <code>PGUSER</code> et <code>PGDATABASE</code> pour retrouver la même base locale."
+    ],
+    "tips": [
+      ["Use a fresh <code>--out</code> path and transfer the whole build before running it. A local session key created later belongs to that environment. Keep it private.", "Donnez à <code>--out</code> un nouveau chemin et transférez le dossier entier avant de lancer le serveur. La clé de session créée ensuite en local appartient à cet environnement. Gardez-la privée."],
+      ["Journal uses OAuth and mail. The build records the native calls it trusts in <code>app.verdict.axioms</code>. Keep this experimental server and its database on loopback, away from production traffic.", "Journal utilise OAuth et l’envoi de courriels. Le fichier <code>app.verdict.axioms</code> recense les appels natifs auxquels la vérification doit faire confiance. Réservez ce serveur expérimental aux essais locaux, avec le serveur et la base accessibles uniquement sur l’interface de bouclage."]
+    ]
+  }
+}

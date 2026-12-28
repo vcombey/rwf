@@ -1,0 +1,54 @@
+{
+  "atelier": {
+    "title": ["Find Journal’s static files", "Retrouver les fichiers statiques de Journal"],
+    "intro": [
+      "The browser loads four files named in Journal’s layout. Only three of them live in the project’s static directory.",
+      "Le navigateur charge quatre fichiers indiqués dans le gabarit de Journal. Le dossier static du projet n’en contient que trois."
+    ],
+    "section": ["Where did web.js come from?", "D’où vient web.js ?"],
+    "lead": [
+      "From <code>examples/journal</code>, run <code>ls static</code>. Match each filename to a link or script below. Then open the local home page with the Network panel visible and look for the file you couldn’t find on disk.",
+      "Depuis <code>examples/journal</code>, lancez <code>ls static</code>. Associez chaque nom à une feuille de style ou à un module du gabarit ci-dessous. Ouvrez ensuite la page d’accueil locale avec le panneau Réseau affiché et cherchez le fichier qui manquait sur le disque."
+    ],
+    "detail": [
+      "The request for <code>/static/ui-sdk/web.js</code> succeeds. Inspect a fresh build with <code>rwf build --out ../journal-build</code>. Next to <code>app</code> and <code>openapi.json</code> you’ll find a larger <code>static/</code> directory. RWF copied both stylesheets and <code>journal.mjs</code>, spotted the reference to <code>/static/ui-sdk/</code> and unpacked the version of the component library pinned in <code>tools/archives.json</code>.",
+      "La requête vers <code>/static/ui-sdk/web.js</code> aboutit. Depuis le même dossier, lancez <code>rwf build --out ../journal-build</code>, puis examinez le résultat. À côté de <code>app</code> et de <code>openapi.json</code>, vous trouverez un dossier <code>static/</code> plus fourni. RWF a copié les deux feuilles de style et <code>journal.mjs</code>. En repérant la référence à <code>/static/ui-sdk/</code>, il a aussi extrait la version de la bibliothèque de composants fixée dans <code>tools/archives.json</code>."
+    ],
+    "tips": [
+      [
+        "Choose a new output directory for each build. When moving the application, take the whole output directory with you.",
+        "Choisissez un dossier de sortie neuf à chaque compilation. Pour déplacer l’application, emportez tout le dossier obtenu."
+      ],
+      [
+        "For a 404, compare the requested path with the build output. If the file exists, check the directory from which you started <code>./app</code>. The server opens <code>static/</code> relative to that directory.",
+        "En cas de 404, cherchez le chemin demandé dans le résultat de la compilation. Si le fichier est présent, vérifiez depuis quel dossier vous avez lancé <code>./app</code>. C’est là que le serveur cherche <code>static/</code>."
+      ]
+    ]
+  },
+  "conception": {
+    "title": ["Static files and the life of a layout", "Les fichiers statiques d’un gabarit partagé"],
+    "intro": [
+      "Follow a link from the feed to an article. The article changes, but the code that renders its Markdown is already running.",
+      "Passez du fil à un article. Le module qui va afficher le Markdown de l’article tourne déjà dans le navigateur."
+    ],
+    "section": ["Load once, render on each visit", "Charger une fois, afficher à chaque visite"],
+    "lead": [
+      "A script that runs only when a document opens will miss articles reached through internal links. During a boosted page navigation, Journal can keep its root layout in the browser and replace just the child view. That gives the stylesheets and modules in the document head a longer life than the article.",
+      "Un script qui ne s’exécute qu’à l’ouverture du document risque de manquer les articles consultés par un lien interne. Lors d’une navigation de page avec HTMX, Journal peut conserver son gabarit racine et remplacer seulement la vue qu’il contient. Les feuilles de style et les modules chargés dans l’en-tête restent donc en place d’un article à l’autre."
+    ],
+    "detail": [
+      "Look inside <code>static/journal.mjs</code>. It renders Markdown immediately, then listens for <code>htmx:load</code> and <code>rwf:refresh</code>. After rendering a block it removes the class used to find unprocessed blocks. The same function can now run on a direct visit, after a link click or when a comment arrives, without parsing an article twice.",
+      "Ouvrez <code>static/journal.mjs</code>. Le module traite le Markdown dès son chargement, puis écoute <code>htmx:load</code> et <code>rwf:refresh</code>. Après le rendu d’un bloc, il retire la classe qui sert à repérer les blocs encore à traiter. La même fonction peut ainsi s’exécuter à l’ouverture du document, après un clic ou à l’arrivée d’un commentaire, sans analyser deux fois le même bloc."
+    ],
+    "tips": [
+      [
+        "The build copies your files into <code>static/</code> and adds pinned browser packages. It detects optional dependencies such as the UI library from references in the source. If you assemble paths at runtime, supply the files yourself.",
+        "La compilation copie vos fichiers dans <code>static/</code> et y ajoute les dépendances du navigateur à version fixe. RWF repère les bibliothèques facultatives dans les sources. Si vous composez les chemins à l’exécution, fournissez les fichiers correspondants."
+      ],
+      [
+        "Keep the resulting <code>static/</code> beside <code>app</code> and <code>openapi.json</code>. A module can still return 404 if you start the server from another directory.",
+        "Conservez le dossier <code>static/</code> obtenu à côté de <code>app</code> et de <code>openapi.json</code>. Un module peut tout de même renvoyer une 404 si vous lancez le serveur depuis un autre répertoire."
+      ]
+    ]
+  }
+}

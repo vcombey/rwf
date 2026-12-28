@@ -1,0 +1,134 @@
+{
+  "atelier": {
+    "title": ["Preview the welcome email", "Prévisualiser le courriel de bienvenue"],
+    "intro": [
+      "Register a reader in Journal and inspect both versions of the welcome message. You can do the whole exercise without a mail server.",
+      "Inscrivez un lecteur dans Journal et ouvrez les deux versions de son message de bienvenue. Vous pouvez faire tout l’exercice sans serveur de messagerie."
+    ],
+    "section": ["Predict the address of the first link", "Deviner l’adresse du premier lien"],
+    "lead": [
+      "In your Journal terminal, run <code>export RWF_MAIL_TRANSPORT=file RWF_MAIL_FROM=noreply@example.test RWF_ORIGIN=http://127.0.0.1:8000 RWF_MAIL_DIR=&quot;$(mktemp -d)&quot;</code>. Restart Journal on port 8000, then register a test account at <code>/register</code>. Before opening the preview, find the two links in the function below.",
+      "Dans le terminal de Journal, exécutez <code>export RWF_MAIL_TRANSPORT=file RWF_MAIL_FROM=noreply@example.test RWF_ORIGIN=http://127.0.0.1:8000 RWF_MAIL_DIR=&quot;$(mktemp -d)&quot;</code>. Relancez Journal sur le port 8000 et créez un compte d’essai sur <code>/register</code>. Avant d’ouvrir l’aperçu, repérez les deux liens dans la fonction ci-dessous."
+    ],
+    "detail": [
+      "Open the <code>.html</code> file named in the server log. The first link now points to <code>http://127.0.0.1:8000/editor</code>. The pure <code>welcome</code> function returns a <code>Mail</code> value with a path from <code>url!</code>. When RWF renders the message, it prefixes paths such as <code>/editor</code> in <code>href</code> and <code>src</code> with the site origin.",
+      "Ouvrez le fichier <code>.html</code> indiqué dans le journal du serveur. Le premier lien mène maintenant à <code>http://127.0.0.1:8000/editor</code>. La fonction pure <code>welcome</code> renvoie une valeur de type <code>Mail</code> avec un chemin produit par <code>url!</code>. Au moment du rendu, RWF ajoute l’origine du site devant les chemins comme <code>/editor</code> dans les attributs <code>href</code> et <code>src</code>."
+    ],
+    "steps": [
+      {
+        "id": "mail-layout",
+        "title": ["Find the part that says “Journal”", "Retrouver la mention « Journal »"],
+        "lead": [
+          "The preview begins with the name of the publication. Search <code>welcome.rt</code> and you won’t find that word. Follow the <code>&lt;MailLayout&gt;</code> tag to the function it calls.",
+          "L’aperçu commence par le nom de la publication. Vous aurez beau chercher ce mot dans <code>welcome.rt</code>, il n’y figure pas. Suivez la balise <code>&lt;MailLayout&gt;</code> jusqu’à la fonction qu’elle appelle."
+        ],
+        "detail": [
+          "The component places the <code>children</code> it receives after the header. Now open the matching <code>.eml</code> in a mail reader and select the plain text alternative. The links are still usable. Because <code>welcome</code> never calls <code>.text(...)</code>, RWF derives <code>text/plain</code> from the rendered HTML and keeps each link’s destination.",
+          "Le composant place le contenu reçu dans <code>children</code> sous l’en-tête. Ouvrez ensuite le fichier <code>.eml</code> correspondant dans un logiciel de messagerie et affichez la version en texte brut. Les liens restent utilisables. Comme <code>welcome</code> n’appelle jamais <code>.text(...)</code>, RWF produit la partie <code>text/plain</code> à partir du HTML final et conserve l’adresse de chaque lien."
+        ]
+      },
+      {
+        "id": "send-welcome",
+        "title": ["See what happens when delivery fails", "Observer un échec d’envoi"],
+        "lead": [
+          "For a second local run, keep the file transport and sender but leave both <code>RWF_ORIGIN</code> and its fallback <code>RWF_OAUTH_ORIGIN</code> unset. Register a different test account. Will Journal still sign the reader in?",
+          "Pour un deuxième essai local, gardez le transport <code>file</code> et l’expéditeur. Relancez le serveur sans définir <code>RWF_ORIGIN</code> ni sa valeur de repli <code>RWF_OAUTH_ORIGIN</code>. Inscrivez un autre compte d’essai. Journal va-t-il tout de même ouvrir une session ?"
+        ],
+        "detail": [
+          "Yes. <code>mail::configured()</code> found a transport. Rendering a link then failed with <code>MailError::MissingOrigin</code>. The action logs the error and reaches <code>Redirect::SignIn</code> anyway. Without <code>RWF_MAIL_TRANSPORT</code>, the same action would skip the attempt entirely.",
+          "Oui. <code>mail::configured()</code> a bien trouvé un transport. C’est le rendu du lien qui échoue avec <code>MailError::MissingOrigin</code>. L’action consigne l’erreur et poursuit jusqu’à <code>Redirect::SignIn</code>. Si vous aviez omis <code>RWF_MAIL_TRANSPORT</code>, elle aurait sauté toute la tentative d’envoi."
+        ]
+      },
+      {
+        "id": "mail-config",
+        "title": ["Choose one transport", "Choisir un seul transport"],
+        "lead": [
+          "Restore <code>RWF_ORIGIN</code>. The first group below reproduces the local preview. The SMTP and Resend groups are alternatives. Keep the sender and origin when changing transport. Running every line would select Resend last.",
+          "Rétablissez <code>RWF_ORIGIN</code>. Le premier bloc ci-dessous reproduit l’aperçu local. Les blocs SMTP et Resend sont deux autres possibilités. Conservez l’expéditeur et l’origine si vous changez de transport. Exécuter toutes les lignes sélectionnerait Resend en dernier."
+        ],
+        "detail": [
+          "The <code>file</code> transport writes to <code>RWF_MAIL_DIR</code> or, by default, to <code>.rwf_mail</code> in the server’s working directory. Use <code>memory</code> to inspect messages in a test or <code>log</code> for a summary. For network delivery, <code>mail::send</code> returns <code>Result&lt;Sent, MailError&gt;</code>. The action awaits the result while a bounded set of worker threads handles SMTP or Resend HTTPS, leaving Coil free to serve other requests.",
+          "Le transport <code>file</code> écrit dans <code>RWF_MAIL_DIR</code> ou, par défaut, dans <code>.rwf_mail</code> dans le répertoire de travail du serveur. Utilisez <code>memory</code> pour examiner les messages dans un test ou <code>log</code> pour un résumé. Sur le réseau, <code>mail::send</code> renvoie un <code>Result&lt;Sent, MailError&gt;</code>. L’action attend le résultat pendant qu’un nombre limité de threads traite les échanges SMTP ou HTTPS avec Resend. Coil reste disponible pour les autres requêtes."
+        ]
+      }
+    ],
+    "tips": [
+      [
+        "For Mailpit, plain <code>smtp://</code> works only on <code>127.0.0.1</code> or <code>localhost</code>. Remote relays require <code>smtps://</code> or <code>smtp+starttls://</code>, TLS 1.2 or later and certificate verification. Using <code>mail::</code> adds a dependency on <code>libcurl</code> with OpenSSL.",
+        "Pour Mailpit, RWF accepte <code>smtp://</code> en clair uniquement sur <code>127.0.0.1</code> ou <code>localhost</code>. Un relais distant exige <code>smtps://</code> ou <code>smtp+starttls://</code>, TLS 1.2 au minimum et la vérification du certificat. L’usage de <code>mail::</code> ajoute une dépendance à <code>libcurl</code> avec OpenSSL."
+      ],
+      [
+        "For a richer message, inspect <code>rich_welcome</code> in <code>tests/mail.sh</code>. A <code>Mail</code> can have several <code>to</code> recipients, <code>cc</code>, <code>bcc</code>, <code>reply_to</code>, custom headers and attachments encoded in base64. Blind copies stay out of MIME headers.",
+        "Pour un message plus complet, cherchez <code>rich_welcome</code> dans <code>tests/mail.sh</code>. Un <code>Mail</code> accepte plusieurs destinataires <code>to</code>, des copies <code>cc</code> et <code>bcc</code>, une adresse <code>reply_to</code>, des en-têtes personnalisés et des pièces jointes encodées en base64. Les copies cachées restent absentes des en-têtes MIME."
+      ],
+      [
+        "Run <code>bash tests/mail.sh</code> offline to check the MIME output, links and blind copies. The suite also tests SMTP, STARTTLS, SMTPS, Resend HTTPS and Coil’s progress during a slow delivery.",
+        "Lancez <code>bash tests/mail.sh</code> hors ligne pour vérifier le format MIME, les liens et les copies cachées. La suite teste aussi SMTP, STARTTLS, SMTPS, Resend en HTTPS et la capacité de Coil à poursuivre son travail pendant un envoi lent."
+      ]
+    ]
+  },
+  "conception": {
+    "title": ["Should a failed email cancel a registration?", "Faut-il annuler une inscription si le courriel échoue ?"],
+    "intro": [
+      "PostgreSQL has accepted a new account. The mail relay is down. Journal must now decide which part of the registration it can promise the reader.",
+      "PostgreSQL vient d’enregistrer le compte. Le relais de messagerie est en panne. Que peut encore promettre Journal à la personne qui vient de s’inscrire ?"
+    ],
+    "section": ["A message you can build without sending", "Composer un message sans l’envoyer"],
+    "lead": [
+      "Sending a message takes three steps. The author writes a welcome message. The renderer prepares it for a mail reader. A transport attempts delivery. The first step fits in a pure Rattle function. You can read it to find out exactly what Journal wants to say to the reader.",
+      "Le verbe « envoyer » recouvre ici trois opérations. Journal compose un message, RWF le prépare pour le logiciel de messagerie, puis un transport tente de l’acheminer. La première opération tient dans une fonction Rattle pure. On peut donc lire d’un seul tenant ce que Journal veut dire au nouveau lecteur."
+    ],
+    "detail": [
+      "The function returns a <code>Mail</code>. As on a web page, <code>url!(/editor)</code> produces a path. Unlike a page, an email has no site address to resolve it against. RWF supplies <code>RWF_ORIGIN</code> when it renders root-relative <code>href</code> and <code>src</code> values, falling back to <code>RWF_OAUTH_ORIGIN</code>. Without either, the link makes rendering fail with <code>MailError::MissingOrigin</code>, even for a local preview.",
+      "La fonction renvoie un <code>Mail</code>. Comme dans une page web, <code>url!(/editor)</code> produit un chemin. Mais quelle adresse de site le logiciel de messagerie pourrait-il lui associer ? Au rendu, RWF complète les chemins qui commencent par <code>/</code> dans <code>href</code> et <code>src</code> avec <code>RWF_ORIGIN</code> ou, à défaut, <code>RWF_OAUTH_ORIGIN</code>. Sans origine, ce lien fait échouer le rendu avec <code>MailError::MissingOrigin</code>, même pour un aperçu local."
+    ],
+    "steps": [
+      {
+        "id": "mail-layout",
+        "title": ["What a second message could reuse", "Ce qu’un deuxième message peut reprendre"],
+        "lead": [
+          "Imagine adding a notice that a reader’s address has changed. You would want a different subject and body but the same publication name and margins. Those belong in the ordinary view component behind <code>&lt;MailLayout&gt;</code>.",
+          "Imaginez un second courriel qui confirme un changement d’adresse. Son objet et son texte seront différents, mais vous voudrez garder le nom de la publication et les mêmes marges. Leur place est dans le composant de vue appelé par <code>&lt;MailLayout&gt;</code>."
+        ],
+        "detail": [
+          "The component takes <code>children</code> of type <code>Html</code>. After rendering the whole message, RWF derives a <code>text/plain</code> part that keeps the link destinations. Supply <code>.text(...)</code> if your readers would benefit from a different version. The choice belongs to the individual message.",
+          "Le composant reçoit le contenu dans un paramètre <code>children</code> de type <code>Html</code>. Une fois l’ensemble du message rendu, RWF en tire une partie <code>text/plain</code> qui conserve les adresses des liens. Si une autre formulation convient mieux à la lecture en texte brut, le message peut la préciser avec <code>.text(...)</code>."
+        ]
+      },
+      {
+        "id": "send-welcome",
+        "title": ["What happens after a delivery error?", "Que se passe-t-il après une erreur d’envoi ?"],
+        "lead": [
+          "By the time this branch runs, the insert has returned the new account ID. Read past the error handler to see which response Journal chooses when the relay refuses the message.",
+          "Quand l’action entre dans cette branche, l’insertion a déjà renvoyé l’identifiant du compte. Lisez la ligne qui suit le traitement de l’erreur pour savoir ce que Journal répond si le relais refuse le message."
+        ],
+        "detail": [
+          "The reader still signs in. Journal logs a delivery failure because a welcome note is optional. <code>mail::send</code> returns <code>Result&lt;Sent, MailError&gt;</code>, leaving that policy to the action. The <code>.await</code> has a cost. This reader waits for the attempt to finish, even though a bounded worker pool handles network calls away from Coil’s HTTP and WebSocket event loop.",
+          "Le lecteur ouvre tout de même une session. Comme le message de bienvenue est facultatif, Journal se contente de consigner l’échec. En renvoyant <code>Result&lt;Sent, MailError&gt;</code>, <code>mail::send</code> laisse ce choix à l’action. Le <code>.await</code> a un coût. Le lecteur attend la fin de la tentative, même si un nombre limité de threads assure les échanges réseau en dehors de la boucle qui gère les requêtes HTTP et les WebSockets dans Coil."
+        ]
+      },
+      {
+        "id": "mail-config",
+        "title": ["Where the message goes", "Où va le message ?"],
+        "lead": [
+          "The same action can leave a preview on a developer’s machine or deliver through a relay. Choose one transport below. Set the sender and site origin for all three examples. Without <code>RWF_MAIL_TRANSPORT</code>, <code>mail::configured()</code> returns false and Journal skips delivery.",
+          "La même action peut laisser un aperçu sur la machine de développement ou passer par un relais. Choisissez un seul des transports ci-dessous. L’expéditeur et l’origine du site sont communs aux trois exemples. Sans <code>RWF_MAIL_TRANSPORT</code>, <code>mail::configured()</code> renvoie faux et Journal saute l’envoi."
+        ],
+        "detail": [
+          "With <code>file</code> you can compare the complete <code>.eml</code> with its <code>.html</code> preview. Tests can use <code>memory</code> to inspect the result or <code>log</code> for a summary. For delivery, choose <code>resend</code> over HTTPS or <code>smtp</code>. Remote SMTP requires <code>smtps://</code> or <code>smtp+starttls://</code> with verified certificates and TLS 1.2 or later. Plain <code>smtp://</code> is limited to <code>localhost</code> and <code>127.0.0.1</code> for local tools such as Mailpit.",
+          "Avec <code>file</code>, comparez le message complet <code>.eml</code> et son aperçu <code>.html</code>. Les tests peuvent utiliser <code>memory</code> pour examiner le résultat ou <code>log</code> pour un résumé. Pour la livraison, choisissez <code>resend</code> en HTTPS ou <code>smtp</code>. Un relais SMTP distant exige <code>smtps://</code> ou <code>smtp+starttls://</code> avec vérification du certificat et TLS 1.2 au minimum. RWF réserve <code>smtp://</code> en clair à <code>localhost</code> et <code>127.0.0.1</code> pour les outils locaux comme Mailpit."
+        ]
+      }
+    ],
+    "tips": [
+      [
+        "A <code>Mail</code> supports multiple <code>to</code> recipients, <code>cc</code>, <code>reply_to</code>, custom headers and base64 attachments. A blind copy illustrates the distinction between message and delivery. A <code>bcc</code> address goes into the SMTP envelope or Resend request and stays out of the MIME headers.",
+        "Un <code>Mail</code> accepte plusieurs destinataires <code>to</code>, des copies <code>cc</code>, une adresse <code>reply_to</code>, des en-têtes personnalisés et des pièces jointes en base64. La copie cachée illustre la distinction entre message et livraison. L’adresse <code>bcc</code> figure dans l’enveloppe SMTP ou la requête Resend et reste absente des en-têtes MIME."
+      ],
+      [
+        "Using <code>mail::</code> links <code>libcurl</code> with OpenSSL. Run <code>bash tests/mail.sh</code> offline to check MIME, links, blind copies, SMTP with and without TLS, Resend HTTPS and Coil’s behavior while a relay is slow.",
+        "L’emploi de <code>mail::</code> ajoute une dépendance à <code>libcurl</code> avec OpenSSL. Lancez <code>bash tests/mail.sh</code> hors ligne pour vérifier le format MIME, les liens, les copies cachées, SMTP avec ou sans TLS, Resend en HTTPS et le comportement de Coil face à un relais lent."
+      ]
+    ]
+  }
+}

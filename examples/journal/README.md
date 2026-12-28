@@ -6,19 +6,29 @@ A publishing app built with RWF. [Follow the tutorial](https://vcombey.github.io
 
 ## Run locally
 
-Journal opts into experimental offline routes. Install Node.js 20+, psql and stable Rust with
-`rustup target add wasm32-unknown-unknown`. The migration needs a role that can create
-`rwf_sync` or an administrator who has provisioned it and granted membership. Use the
-table owner for the ordinary Journal server. Review [the download scope](offline.rt)
-before using data on a shared device. Run on localhost or HTTPS for Service Workers.
+With [RWF installed](https://github.com/vcombey/rwf#start-a-project), run this command inside Journal.
 
-Follow the [toolchain instructions](https://github.com/vcombey/rwf#start-a-project). Use a separate empty test database with the PostgreSQL environment variables set. Put the RWF checkout on your PATH and open a shell in this directory. The same commands work in an extracted Journal archive.
+```sh
+rwf start
+```
+
+RWF verifies the app, creates a temporary PostgreSQL database, loads the demo data and installs Auto Refresh. Press Enter to open Journal in your default browser, or follow the printed URL. Stop with Ctrl+C. **Database changes disappear on exit.** You can also create a fresh copy from any directory with `rwf new journal --journal`.
+
+### Keep data between runs
+
+Journal uses experimental offline routes. Native builds need Node.js 20+ and stable Rust with
+`rustup target add wasm32-unknown-unknown`. Use a database role that can create
+`rwf_sync` or have an administrator provision it and grant membership. Read the
+[offline guide](../../docs/local-first.md) before using a shared device.
+Use localhost or HTTPS for Service Workers.
+
+For a persistent database, follow the [native setup](https://github.com/vcombey/rwf#native-toolchain). Run the setup below once against a dedicated empty database. On later visits, export the same PostgreSQL settings and run just `rwf dev --port 8000`.
 
 ```sh
 export PGHOST=127.0.0.1 PGPORT=5432 PGUSER=journal PGDATABASE=journal
 rwf db check
 psql -X -v ON_ERROR_STOP=1 -1 \
-  -f Migrations/000_journal_schema.sql -f Migrations/001_offline.sql -f Fixtures.sql
+  -f migrations/000_journal_schema.sql -f migrations/001_offline.sql -f fixtures.sql
 rwf install-refresh
 rwf dev --port 8000
 ```
@@ -55,7 +65,7 @@ The same mechanism carries the minimum of 1 from `CommentId` to the database typ
 Run from the repository root. These tests write to the database. Use fresh disposable databases for independent runs.
 
 - `bash tests/pagination.sh --prepare "$tmp"` followed by `bash tests/pagination.sh "$tmp"` verifies Journal (including all 41 laws in [laws.rt](laws.rt)). It then requires four changes to fail verification: allowing 201 characters in the title constructor violates the generated invariant, raising the page maximum to 214,748,365 breaks the offset proof, lowering `NewPassword.minLength` to 6 breaks `password_requires_eight_characters`, and dropping `ArticleSlug.not` breaks `article_slug_cannot_be_a_dot_segment`. Use an empty temporary directory with an absolute path, a prepared Rattle workspace and a local database with the Journal schema.
-- `bash tests/policies.sh` verifies the [two decision functions](specs/policy.rt) against their [specification](specs/Lib.antt) and rejects a change to each law. See the [proofs](proofs/Lib.antt). This check needs the Rattle workspace only.
+- `bash tests/policies.sh` verifies the [two decision functions](specs/policy.rt) against their [specification](specs/lib.antt) and rejects a change to each law. See the [proofs](proofs/lib.antt). This check needs the Rattle workspace only.
 - `bash tests/native.sh` checks generation, HTTP responses, notifications, JSON and the starter offline. Its fast test binaries skip proofs and never serve requests.
 - `./rwf generate --app examples/journal --out ../modules` followed by `bash tests/negative.sh ../modules` exercises invalid programs and URL encoding.
 - `./rwf build --app examples/journal --out ../journal-app` followed by `(cd ../journal-app && bash ../rwf/tests/native_host.sh ./app)` replays HTTP against the verified executable when the checkout is named `rwf`.

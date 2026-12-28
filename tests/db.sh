@@ -4,14 +4,21 @@ root=$(cd "$(dirname "$0")/.." && pwd -P)
 tmp=$(mktemp -d)
 trap 'rm -r "$tmp"' EXIT
 export PGHOST=unreachable.invalid PGPORT=1 DATABASE_URL=unused
-bash "$root/rwf" db check --app "$root/examples/journal"
-mkdir "$tmp/Migrations"
+bash "$root/rwf" db check --app "$root/examples/journal" | grep -q '^Checked 3 SQL files'
 touch "$tmp/openapi.yaml"
-echo 'create table notes (id integer primary key);' >"$tmp/Migrations/001.sql"
-echo 'insert into notes values (1), (1);' >"$tmp/Fixtures.sql"
+mkdir "$tmp/Migrations"
+if bash "$root/rwf" db check --app "$tmp" >"$tmp/log" 2>&1; then exit 1; fi
+grep -Fq 'Rename Migrations/ to migrations/' "$tmp/log"
+mv "$tmp/Migrations" "$tmp/migrations"
+touch "$tmp/Fixtures.sql"
+if bash "$root/rwf" start --app "$tmp" >"$tmp/log" 2>&1; then exit 1; fi
+grep -Fq 'Rename Fixtures.sql to fixtures.sql' "$tmp/log"
+mv "$tmp/Fixtures.sql" "$tmp/fixtures.sql"
+echo 'create table notes (id integer primary key);' >"$tmp/migrations/001.sql"
+echo 'insert into notes values (1), (1);' >"$tmp/fixtures.sql"
 if bash "$root/rwf" db check --app "$tmp" >"$tmp/log" 2>&1; then exit 1; fi
 grep -q 'duplicate key' "$tmp/log"
-cat >"$tmp/Migrations/002.sql" <<'SQL'
+cat >"$tmp/migrations/002.sql" <<'SQL'
 -- Existing key-based triggers have the same names and events as the new triggers.
 CREATE FUNCTION legacy_notify() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN RAISE EXCEPTION 'legacy trigger still installed'; END $$;
@@ -20,9 +27,9 @@ CREATE TRIGGER rwf_rattle_changed AFTER INSERT OR UPDATE OR DELETE ON notes
 CREATE TRIGGER rwf_rattle_truncated AFTER TRUNCATE ON notes
     FOR EACH STATEMENT EXECUTE FUNCTION legacy_notify();
 SQL
-cp "$root/src/refresh.sql" "$tmp/Migrations/003.sql"
-cp "$root/src/refresh.sql" "$tmp/Migrations/004.sql"
-cat >"$tmp/Fixtures.sql" <<'SQL'
+cp "$root/src/refresh.sql" "$tmp/migrations/003.sql"
+cp "$root/src/refresh.sql" "$tmp/migrations/004.sql"
+cat >"$tmp/fixtures.sql" <<'SQL'
 INSERT INTO notes VALUES (1);
 UPDATE notes SET id = 2;
 DELETE FROM notes;

@@ -1,0 +1,16 @@
+{
+  "atelier": {
+    "title": ["Build a page, then follow a comment", "Du premier bonjour au premier commentaire"],
+    "intro": [
+      "Start with a page that greets Ada by name. Then open the same article in two tabs in Journal, the example app written in Rattle. Post a comment in one tab and watch it appear in the other. The chapters below follow that short trip through a form, a SQL statement and a second rendering of the page.",
+      "Commencez par une page qui salue Ada par son prénom. Ouvrez ensuite le même article dans deux onglets de Journal, l’application d’exemple écrite en Rattle. Publiez un commentaire dans le premier onglet. Le temps de passer au second, vous devriez déjà le voir. Les chapitres qui suivent racontent ce bref trajet, du formulaire à la requête SQL puis au nouvel affichage de la page."
+    ]
+  },
+  "conception": {
+    "title": ["Two ways to break a link", "Deux façons de casser un lien"],
+    "intro": [
+      "You wrote a link to an article and forgot the part of the address that identifies it. RWF catches the omission when it compiles your Rattle application. Now suppose the link is correct, but the author deletes the article just before a reader clicks. What should the route return? Journal, the example application in this guide, shows how the compiler, PostgreSQL and your code share the work.",
+      "Dans un lien vers un article, vous avez oublié la partie de l’adresse qui désigne cet article. RWF repère l’oubli à la compilation de votre application Rattle. Supposons maintenant que le lien soit correct, mais que l’auteur supprime l’article juste avant le clic du lecteur. Que doit répondre la route ? Journal, l’application qui sert de fil conducteur à ce guide, montre comment le compilateur, PostgreSQL et votre code se partagent le travail."
+    ]
+  }
+}

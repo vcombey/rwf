@@ -128,7 +128,7 @@ evaluate "$(cat <<'JS'
     assert(find('[aria-current]').getClientRects().length, 'Active file hidden')
     assert(find('pre .syntax-keyword') && find('pre .syntax-tag'), 'Missing highlighting')
     assert(!Array.from(document.querySelectorAll('pre .syntax-type')).some(el => el.textContent === 'Popular'), 'HTML text tokenized as Rust type')
-    assert(token('articles')?.hash.includes('Migrations/000_journal_schema.sql:'), 'Missing table')
+    assert(token('articles')?.hash.includes('migrations/000_journal_schema.sql:'), 'Missing table')
     await next(() => token('url').click())
     assert(text().trim() === '/:', 'Wrong path for URL macro')
     assert(find('.selected button.syntax-attribute')?.textContent === '/', 'YAML path lost attribute class')

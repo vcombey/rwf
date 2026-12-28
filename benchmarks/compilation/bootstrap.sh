@@ -5,13 +5,11 @@ work=$(mktemp -d)
 trap 'rm -r "$work"' EXIT
 export RWF_ASSET_CACHE="$work/cache"
 bash tools/stage.sh generator "$work/gen"
-cp -R examples/journal/{specs,proofs} "$work/"
+bash tools/stage.sh policy "$work/benchpolicy" examples/journal
 docker run --rm --pull=never --platform linux/amd64 --cpus=1 --memory=2800m --memory-swap=2800m --pids-limit=384 --entrypoint /bin/bash -w /opt/rattle/rattle -v "$work:/input:ro" "${RATTLE_IMAGE:-rattle-candidate:0.1}" -ec '
 sha256sum -c ../binaries.sha256
 cp -R /input/gen benchgen
-mkdir benchpolicy
-cp -R /input/{specs,proofs} benchpolicy/
-cp benchpolicy/specs/policy.rt benchpolicy/
+cp -R /input/benchpolicy .
 echo "load(\"@rattle//bazel:rules.bzl\", \"rattle_library\")
 rattle_library(name = \"policy\", root = \"policy.rt\", srcs = [\"policy.rt\"], uses_core = False)" >benchpolicy/BUILD.bazel
 for target in benchpolicy:policy benchgen:app; do

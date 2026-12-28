@@ -7,18 +7,21 @@ while [[ -L $launcher ]]; do
 done
 root=$(cd "$(dirname "$launcher")" && pwd -P)
 fail() { echo "$*" >&2; exit 1; }
-usage='rwf new|generate|build --out DIR | check | sync | db check | dev [--port PORT] | install-refresh | fmt [--check] [paths...]  [--app DIR]'
+usage='rwf new DIR [--journal] | start [--port PORT] | update
+rwf new|generate|build --out DIR | check | sync | db check | dev [--port PORT] | install-refresh | fmt [--check] [paths...]  [--app DIR]'
 mode=${1:-help}
 case $mode in
     help|-h|--help) echo "$usage"; exit ;;
     db) [[ ${2:-} == check ]] || fail "$usage"; mode=db-check; shift 2 ;;
-    new|generate|build|check|sync|dev|install-refresh|fmt|format) shift ;;
+    update) fail 'Use the installed rwf binary to update. This launcher belongs to a source checkout.' ;;
+    new|generate|build|check|sync|dev|start|install-refresh|fmt|format) shift ;;
     *) fail "$usage" ;;
 esac
-app= out= port=auto
+app= out= port=auto template=starter
 paths=()
 while (( $# )); do
     case $1 in
+        --journal) [[ $mode == new ]] || fail "$usage"; template=examples/journal; shift ;;
         --app|--out|--port)
             [[ -n ${2:-} ]] || fail "$usage"
             case $1 in --app) app=$2 ;; --out) out=$2 ;; --port) port=$2 ;; esac
@@ -42,7 +45,18 @@ fi
 if [[ $mode == fmt || $mode == format ]]; then
     exec bash "$root/tools/format.sh" "$app" ${paths[@]+"${paths[@]}"}
 fi
+if [[ $mode == new && -z $out && ${#paths[@]} == 1 && ${paths[0]} != -* ]]; then
+    out=${paths[0]}
+    paths=()
+fi
 (( ${#paths[@]} == 0 )) || fail "$usage"
+valid_port() { [[ $1 =~ ^[0-9]{1,5}$ ]] && (( 10#$1 >= 1 && 10#$1 <= 65535 )); }
+if [[ $mode == start ]]; then
+    [[ -f $app/openapi.yaml ]] || fail "No openapi.yaml found in $app"
+    [[ -z $out ]] || fail "$usage"
+    [[ $port == auto ]] || valid_port "$port" || fail 'Invalid port'
+    exec bash "$root/tools/start.sh" "$app" "$port"
+fi
 if [[ $mode == db-check ]]; then exec bash "$root/tools/db-check.sh" "$app"; fi
 contract=$app
 case $mode in
@@ -52,7 +66,12 @@ case $mode in
         out=$(cd "$(dirname "$out")" && pwd -P)/$(basename "$out")
         if [[ $mode == new ]]; then
             mkdir "$out"
-            cp -R "$root/starter/." "$out/"
+            if [[ $template == examples/journal && -e $root/.git ]]; then
+                # Never copy a checkout's local credentials or generated files.
+                (cd "$root/$template" && git ls-files -z | tar -cf - --null -T -) | tar -xf - -C "$out"
+            else
+                cp -R "$root/$template/." "$out/"
+            fi
             exit
         fi ;;
 esac
@@ -74,7 +93,6 @@ case ${PGHOST-127.0.0.1} in localhost|127.0.0.1) ;; *) fail 'Loopback PostgreSQL
 export PGHOST=127.0.0.1 PGPORT=${PGPORT-5432} PGUSER=${PGUSER-${USER:-postgres}}
 export PGDATABASE=${PGDATABASE-$PGUSER}
 [[ -n $PGUSER && -n $PGDATABASE && $PGDATABASE != *[=/]* ]] || fail 'Invalid local database or user'
-valid_port() { [[ $1 =~ ^[0-9]{1,5}$ ]] && (( 10#$1 >= 1 && 10#$1 <= 65535 )); }
 valid_port "$PGPORT" || fail 'Invalid database port'
 if [[ $mode == install-refresh ]]; then
     files=(-f "$root/src/refresh.sql")

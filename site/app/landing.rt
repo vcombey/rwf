@@ -886,11 +886,11 @@ fn proofs(site: &Site) -> Html {
                 {site.tr("Response policies", "Politiques de réponse")}
               </a>
               {" · "}
-              <a href={site.source("specs/Lib.antt")}>
+              <a href={site.source("specs/lib.antt")}>
                 {site.tr("Specification", "Spécification")}
               </a>
               {" · "}
-              <a href={site.source("proofs/Lib.antt")}>{site.tr("Proof", "Preuve")}</a>
+              <a href={site.source("proofs/lib.antt")}>{site.tr("Proof", "Preuve")}</a>
             </p>
           </div>
           <div class="proof-examples">
@@ -1338,7 +1338,7 @@ fn form_schema() -> Html {
           <span class="code-type">{"ArticleFormTitle"}</span>
           {":\n  $ref: '#/components/schemas/ArticleTitle'\n  minLength: 1\n  maxLength: 200\n\n"}
           <span class="code-type">{"ArticleTitle"}</span>
-          {":\n  $ref: './Gen/Db.openapi.yaml#/components/schemas/ArticleTitle'"}
+          {":\n  $ref: './gen/db.openapi.yaml#/components/schemas/ArticleTitle'"}
         </code>
       </pre>
     }

@@ -5,26 +5,33 @@ root=$(cd "$(dirname "$0")/.." && pwd -P)
 mode=$1 app=$2 contract=$3 dest=$4
 cd "$RATTLE_ROOT"
 workspace=$PWD
-# Stable labels during a single dev session let Bazel reuse unchanged actions.
+# Stable labels let Bazel reuse verified actions across restarts. A concurrent
+# build gets its own package, never another build's partially staged sources.
 # Always stage fresh trees, including after a file was moved or deleted.
 session=$(basename "$(dirname "$dest")")
-if [[ $mode == dev && $session =~ ^rwf-[a-zA-Z0-9]+$ ]]; then
-    gen=$workspace/rwf_gen_$session
-    mkdir "$gen"
-else
-    gen=$(mktemp -d "$workspace/rwf_gen_XXXXXXXX")
-fi
+package_dir() {
+    local base=$workspace/rwf_$1
+    if [[ $mode == dev ]] && mkdir "${base}_dev" 2>/dev/null; then
+        echo "${base}_dev"
+    else
+        mktemp -d "${base}_XXXXXXXX"
+    fi
+}
+gen=$(package_dir gen)
 pkg=
 trap 'rm -r "$gen"; if [[ -n $pkg ]]; then rm -r "$pkg"; fi' EXIT
-if [[ $mode == dev && $session =~ ^rwf-[a-zA-Z0-9]+$ ]]; then
-    mkdir "$workspace/rwf_app_$session"
-    pkg=$workspace/rwf_app_$session
-else
-    pkg=$(mktemp -d "$workspace/rwf_app_XXXXXXXX")
-fi
+pkg=$(package_dir app)
 verify() {
     local path=$1 name=${1##*/} status=0
+    if [[ ${RWF_PREVIEW:-} == 1 ]]; then
+        if [[ $path == "$gen" ]]; then echo 'RWF · Checking the generator and its libraries…'
+        else echo 'RWF · Checking the application…'; fi
+    fi
     bazel build "//$name:app" 2>"$path/log" || status=$?
+    if [[ ${RWF_PREVIEW:-} == 1 && $status == 0 ]]; then
+        [[ -x $workspace/bazel-bin/$name/app ]]
+        return
+    fi
     if [[ -f $path/sources.json ]]; then
         jq -Rr --arg pattern "(?:[^[:space:]:]+/)?$name/(?<file>[a-zA-Z_0-9/]+[.]rt)(?=:[0-9]+)" \
             --arg src "$app/" --slurpfile map "$path/sources.json" \

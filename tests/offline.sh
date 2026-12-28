@@ -4,11 +4,11 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 tmp=$(mktemp -d)
 trap 'rm -r "$tmp"' EXIT
-mkdir "$tmp/Migrations"
+mkdir "$tmp/migrations"
 cp "$root/examples/journal"/{openapi.yaml,offline.rt} "$tmp/"
-cp "$root/examples/journal"/Migrations/*.sql "$tmp/Migrations/"
+cp "$root/examples/journal"/migrations/*.sql "$tmp/migrations/"
 reject() {
-    printf '%s\n' "$1" > "$tmp/Migrations/999_test.sql"
+    printf '%s\n' "$1" > "$tmp/migrations/999_test.sql"
     if "$root/rwf" db check --app "$tmp" >"$tmp/log" 2>&1 || ! grep -Fq "$2" "$tmp/log"; then
         cat "$tmp/log" >&2
         exit 1

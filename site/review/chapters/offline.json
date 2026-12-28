@@ -1,0 +1,152 @@
+{
+  "atelier": {
+    "title": [
+      "Save a favorite offline",
+      "Ajouter un favori hors ligne"
+    ],
+    "intro": [
+      "Open an article in Journal while signed in. Wait for the first sync before you disconnect.",
+      "Connectez-vous à Journal et ouvrez un article. Attendez la première synchronisation avant de couper le réseau."
+    ],
+    "section": [
+      "Find the article in the local copy",
+      "Retrouver l’article en local"
+    ],
+    "lead": [
+      "Open <code>offline.rt</code>. Which articles can you read without a connection?",
+      "Ouvrez <code>offline.rt</code>. Quels articles pourrez-vous lire sans réseau ?"
+    ],
+    "detail": [
+      "Journal downloads your articles and the 50 most recent ones. The browser stores a copy in IndexedDB.",
+      "Journal télécharge vos articles et les 50 plus récents. Le navigateur en conserve une copie dans IndexedDB."
+    ],
+    "steps": [
+      {
+        "id": "permissions",
+        "title": [
+          "Check the columns",
+          "Vérifier les colonnes"
+        ],
+        "lead": [
+          "Compare the grants below with <code>sync_table!</code>.",
+          "Comparez les droits ci-dessous avec <code>sync_table!</code>."
+        ],
+        "detail": [
+          "Run <code>rwf db check</code>. A mismatch between the grants and the selected columns stops the check.",
+          "Lancez <code>rwf db check</code>. Une différence entre les droits et les colonnes choisies fait échouer la vérification."
+        ]
+      },
+      {
+        "id": "pins",
+        "title": [
+          "Keep an older article",
+          "Garder un article plus ancien"
+        ],
+        "lead": [
+          "Visit an older article while online.",
+          "Consultez un article plus ancien en ligne."
+        ],
+        "detail": [
+          "Journal also keeps the last 20 distinct article slugs you visited. Open Database in RWF DevTools and use Check GET to test the page locally.",
+          "Journal conserve aussi les 20 derniers identifiants d’articles distincts consultés. Dans Database, utilisez Check GET pour tester la page en local."
+        ]
+      },
+      {
+        "id": "replay",
+        "title": [
+          "Reconnect",
+          "Se reconnecter"
+        ],
+        "lead": [
+          "In RWF DevTools, select Offline under Network and add a favorite. Then switch back to Online.",
+          "Dans Network, choisissez Offline et ajoutez un favori. Repassez ensuite sur Online."
+        ],
+        "detail": [
+          "Follow the request in Timeline. The server checks the action again. The same mechanism lets a published article keep its address when the connection returns.",
+          "Suivez la requête dans Timeline. Le serveur vérifie de nouveau l’action. Le même mécanisme permet à un article publié hors ligne de conserver son adresse à la reconnexion."
+        ]
+      }
+    ],
+    "tips": [
+      [
+        "Wait for <code>rwf:offline-ready</code> on localhost or HTTPS.",
+        "Attendez <code>rwf:offline-ready</code> sur localhost ou en HTTPS."
+      ]
+    ]
+  },
+  "conception": {
+    "title": [
+      "What can the browser decide?",
+      "Que peut décider le navigateur ?"
+    ],
+    "intro": [
+      "An offline edit appears immediately. The server can still refuse it when the connection returns.",
+      "Une modification hors ligne apparaît immédiatement. Le serveur peut encore la refuser à la reconnexion."
+    ],
+    "section": [
+      "Limit the local copy",
+      "Limiter la copie locale"
+    ],
+    "lead": [
+      "Journal declares the routes and data it needs in <code>offline.rt</code>.",
+      "Journal déclare dans <code>offline.rt</code> les routes et données nécessaires."
+    ],
+    "detail": [
+      "A WebAssembly module renders the selected routes using PGlite. Anyone with access to the browser profile can inspect its stored rows.",
+      "Un module WebAssembly affiche les routes choisies avec PGlite. Toute personne ayant accès au profil du navigateur peut consulter les lignes conservées."
+    ],
+    "steps": [
+      {
+        "id": "permissions",
+        "title": [
+          "Enforce access in PostgreSQL",
+          "Contrôler l’accès dans PostgreSQL"
+        ],
+        "lead": [
+          "The sync role has a limited view of each table.",
+          "Le rôle de synchronisation dispose d’un accès limité à chaque table."
+        ],
+        "detail": [
+          "Grants select columns. Row security restricts the rows, including which follows belong to the current user.",
+          "Les droits déterminent les colonnes accessibles. Les règles de sécurité filtrent les lignes pour ne livrer par exemple que les abonnements de la personne connectée."
+        ]
+      },
+      {
+        "id": "pins",
+        "title": [
+          "Bound the working set",
+          "Borner le volume téléchargé"
+        ],
+        "lead": [
+          "A feed only covers recent articles. A direct link can open a much older one.",
+          "Le fil ne contient que les articles récents. Un lien direct peut ouvrir un article bien plus ancien."
+        ],
+        "detail": [
+          "Journal keeps a limited list of visited pages. Related slices supply the comments and favorites for those articles.",
+          "Journal garde une liste limitée de pages consultées. Les sélections associées fournissent les commentaires et les favoris de ces articles."
+        ]
+      },
+      {
+        "id": "replay",
+        "title": [
+          "Retry without publishing twice",
+          "Réessayer sans publier deux fois"
+        ],
+        "lead": [
+          "A response can disappear after the server commits the write.",
+          "Une réponse peut se perdre après l’enregistrement de l’article."
+        ],
+        "detail": [
+          "The browser retries with the same idempotency key. Journal derives a stable article identifier so links created offline still work.",
+          "Le navigateur réutilise la même clé d’idempotence. Journal en déduit un identifiant stable pour que les liens créés hors ligne restent valables."
+        ]
+      }
+    ],
+    "tips": [
+      [
+        "Inspect replay events in Timeline after reconnecting.",
+        "Examinez les événements de renvoi dans Timeline après la reconnexion."
+      ]
+    ]
+  }
+}

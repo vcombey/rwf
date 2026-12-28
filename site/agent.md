@@ -12,21 +12,36 @@ interfaces, change an existing database's authentication or use real secrets.
 
 ## Set up a project
 
-Look for an existing RWF checkout and the user's preferred workspace first.
-Preserve existing work. With Bash, Git and two unused directory names, run:
+Look for an existing project and `rwf` command first. Preserve existing work.
+On Linux or macOS, if the CLI is missing, install it once with
+`curl -fsS https://vcombey.github.io/rwf/cli/install.sh | bash`.
+Ensure `~/.local/bin` is on PATH. Use `rwf update` for an explicit upgrade.
 
 ```sh
-git clone --depth 1 https://github.com/vcombey/rwf.git rwf
-export PATH="$PWD/rwf:$PATH"
-rwf new --out my-site
+rwf new my-site
 cd my-site
+rwf start
 ```
 
-Keep the framework checkout separate from the site. Run the remaining
-commands from the new app directory (or pass `--app /path/to/my-site`).
-Use `--app examples/journal` to work on Journal from the framework root.
+`rwf new --out my-site` also works. In an existing app run only `rwf start`.
+Use `rwf new journal --journal` for a separate copy of the demo. From the
+checkout root use `rwf start --app examples/journal`.
 
-## Prepare the runtime
+The launcher detects a prepared native Linux x86-64 Rattle workspace from
+`rattle` on PATH or `RATTLE_ROOT`. Otherwise start Docker or Podman with
+Linux amd64 and AVX2 support. Expect a multi-GB download on first use.
+Wait for the local URL. In an interactive terminal, Enter opens that URL in the default browser. Stop with Ctrl+C. For trusted projects with
+`migrations/*.sql` or `fixtures.sql`, `start` runs migrations in filename order,
+loads fixtures and installs Auto Refresh in a new disposable PostgreSQL cluster.
+Restart after changing SQL files. Database changes disappear on exit.
+
+Use lowercase application paths with underscores between words, such as
+`migrations/001_create_posts.sql`. Preserve the exact spelling of OpenAPI
+route segments and parameters. Use `./gen/db.openapi.yaml#/components/schemas/`
+for database references and `specs/lib.antt` and `proofs/lib.antt` for policy
+sources. RWF handles Rattle’s capitalization during the build.
+
+## Optional native setup for manual builds and persistent data
 
 For projects with `offline.rt` (including Journal), install Node.js 20+, psql and recent
 stable Rust with `rustup target add wasm32-unknown-unknown`. Apply every migration in
@@ -92,7 +107,7 @@ created with `pg_ctl -D "$cluster" -m fast -w stop` after the preview is finishe
    viewport. Link `/static/app.css` and create `static/app.css` in the app.
    RWF packages its browser scripts automatically for HTML applications.
    Check that the stylesheet and scripts load without HTTP errors.
-4. Use realistic sample content and make the main action work. For persistence,
+4. Use realistic sample content and make the main action work. For a manually managed database,
    check migrations and fixtures with `rwf db check`, then apply the schema to the disposable database
    **before** checking the app. For Auto Refresh, run `rwf install-refresh` after migrations
    and when upgrading from `refresh.json`. Use `watch!` to choose tables and supply a
@@ -111,7 +126,8 @@ created with `pg_ctl -D "$cluster" -m fast -w stop` after the preview is finishe
    `html!` and `url!`, configure `RWF_MAIL_TRANSPORT` (`smtp`, `resend`,
    `file`, `memory`, `log`), `RWF_MAIL_FROM` and `RWF_ORIGIN`, and call
    `mail::send(mail).await`.
-5. Format, check, then serve on loopback. Fix the first diagnostic at its
+5. Use `rwf start` for a local preview. With the optional native setup,
+   format, check, then serve on loopback as below. Fix the first diagnostic at its
    source. The first Bazel build can take several minutes.
 
 ```sh
