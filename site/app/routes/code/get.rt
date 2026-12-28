@@ -1,0 +1,57 @@
+#![dialect(Rattle)]
+use crate::rwf::*;
+use crate::generated::*;
+use crate::website::Site;
+
+pub async fn action(_config: Config) -> Action<ExplorerResponse> {
+    let site = Site::load();
+    Ok(ExplorerResponse::Status200(explorer(&site)))
+}
+
+fn explorer(site: &Site) -> Html {
+    let search = site.tr("Find files or code", "Chercher un fichier ou du code");
+    crate::website::document(html! {
+      <html lang={site.locale}>
+        <head>
+          <meta charset="utf-8" />
+          <meta name="viewport" content="width=device-width, initial-scale=1" />
+          <title>Journal · RWF</title>
+          <link rel="icon" href={site.root("/assets/mark.png")} />
+          <link rel="stylesheet" href={site.root("/assets/explorer.css")} />
+          <script type="module" src={site.asset("posthog.mjs")}></script>
+          <script type="module" src={site.asset("explorer.mjs")}></script>
+        </head>
+        <body>
+          <header>
+            <a class="source-home" href={site.link(url!(/))}>
+              <img
+                src={site.asset("mark.png")}
+                width="32"
+                height="32"
+                alt={site.tr("RWF home", "Accueil RWF")}
+              />
+            </a>
+            <button type="button" aria-controls="files" class="source-toggle">
+              {site.tr("Files", "Fichiers")}
+            </button>
+          </header>
+          <aside id="files" aria-label={site.tr("Journal files", "Fichiers de Journal")}>
+            <input type="search" placeholder={search} aria-label={search} />
+            <div class="source-tree" aria-busy="true">
+              {site.tr("Loading files…", "Chargement des fichiers…")}
+            </div>
+            <a
+              class="archive"
+              download="journal.tar.gz"
+              href={site.root("/assets/journal.tar.gz")}
+            >journal.tar.gz</a>
+          </aside>
+          <main>
+            <pre tabindex="0" aria-label={site.tr("Journal source code", "Code source de Journal")}>
+              <code></code>
+            </pre>
+          </main>
+        </body>
+      </html>
+    })
+}

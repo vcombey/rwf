@@ -12,6 +12,10 @@ _Avoid_: Journal, demo site
 The example publishing application that demonstrates RWF features together.
 _Avoid_: Starter
 
+**Static export**
+
+The website build runs the RWF application offline and saves each page as an `index.html`. GitHub Pages serves these files and their assets.
+
 **Path parameter**
 
 A variable part of a URL. For `/posts/42`, the OpenAPI path `/posts/{id}` captures `42` as `id`. Its GET action lives in `routes/posts/[id]/get.rt`.

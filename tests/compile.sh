@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Offline tests only. No HTTP listener may be started from these binaries.
+# Offline tests and static rendering only. No HTTP listener may be started from these binaries.
 set -euo pipefail
 name=$1 main=${2:-main.rt}
 shift

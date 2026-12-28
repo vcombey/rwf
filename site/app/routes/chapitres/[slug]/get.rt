@@ -1,0 +1,10 @@
+#![dialect(Rattle)]
+use crate::rwf::*;
+use crate::generated::*;
+use crate::website::Site;
+use crate::guide;
+
+pub async fn action(_config: Config, slug: String) -> Action<ChapterResponse> {
+    let site = Site::load();
+    Ok(ChapterResponse::Status200(guide::chapter(&site, &slug)?))
+}

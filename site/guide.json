@@ -1,5 +1,15 @@
 [
   {
+    "overview": {
+      "title": [
+        "RWF Guide",
+        "Guide RWF"
+      ],
+      "intro": [
+        "RWF is a full-stack web framework for Rattle. Follow the learning path below to build your first app, then jump into any feature guide for design details and reference.",
+        "RWF est un framework web full-stack pour Rattle. Suivez le parcours ci-dessous pour créer votre première application, puis consultez les guides thématiques pour les choix de conception et la documentation de référence."
+      ]
+    },
     "name": [
       "Getting Started",
       "Premiers pas"
@@ -1238,6 +1248,10 @@
           "Depuis la racine du dépôt, conservez les variables PostgreSQL de l’installation. Gardez le serveur et la base sur la boucle locale. Cette version expérimentale est inadaptée à la production."
         ],
         "tips": [
+          [
+            "To build this documentation for GitHub Pages, run <code>bash site/build.sh</code> and <code>bash site/check.sh</code> from the repository root. RWF renders the GET routes in <code>site/app</code> for both languages. Publish the contents of <code>dist/</code>.",
+            "Pour générer cette documentation pour GitHub Pages, lancez <code>bash site/build.sh</code> puis <code>bash site/check.sh</code> à la racine du dépôt. RWF produit les pages des routes GET de <code>site/app</code> dans les deux langues. Publiez le contenu de <code>dist/</code>."
+          ],
           [
             "Transfer the entire output directory, including static files and openapi.json.",
             "Transférez tout le répertoire de sortie, avec les fichiers statiques et openapi.json."
