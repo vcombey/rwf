@@ -156,9 +156,14 @@ try {
   await panel.getByText('accepted',{exact:true}).first().waitFor();
   await panel.getByText('Saved to outbox',{exact:true}).first().waitFor();
   await shot('timeline');
-  await page.emulateMedia({colorScheme:'dark'});
-  await shot('dark');
+  const theme=()=>panel.evaluate(node=>getComputedStyle(node).colorScheme);
   await page.emulateMedia({colorScheme:'light'});
+  assert.equal(await theme(),'dark');
+  await shot('dark');
+  await button('Use light theme').click();
+  assert.equal(await theme(),'light');
+  await button('Use dark theme').click();
+  assert.equal(await theme(),'dark');
   await page.setViewportSize({width:375,height:660});
   await shot('timeline-mobile');
   await button('Network').click();

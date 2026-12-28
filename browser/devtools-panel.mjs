@@ -23,6 +23,7 @@ export function mount(state, history, api) {
       <header>
         <span class="brand">${icon('orbit')}<b>RWF</b> DevTools</span>
         <span id="net"></span>
+        ${tool('theme','Use light theme','sun')}
         ${tool('expand','Expand inspector')}${tool('close','Close inspector')}
       </header>
       <nav id="tabs" aria-label="Inspector views">
@@ -88,6 +89,22 @@ export function mount(state, history, api) {
     <button id="badge" aria-label="RWF DevTools" aria-controls="panel" aria-expanded="false">
       ${icon('orbit')}<b>RWF</b><span id="label"></span>
     </button>`;
+  const themeKey='rwf.devtools.theme';
+  function setTheme(theme) {
+    host.dataset.theme=theme;
+    const light=theme==='light';
+    const button=el('theme');
+    button.title=light?'Use dark theme':'Use light theme';
+    button.setAttribute('aria-label',button.title);
+    button.innerHTML=icon(light?'moon':'sun');
+  }
+  try {
+    if (localStorage.getItem(themeKey)==='light') setTheme('light');
+  } catch { /* Storage may be disabled. Keep the dark default. */ }
+  el('theme').onclick=()=>{
+    setTheme(host.dataset.theme==='light'?'dark':'light');
+    try { localStorage.setItem(themeKey,host.dataset.theme); } catch { /* Document only. */ }
+  };
   document.documentElement.append(host);
   const list=el('list'), panel=el('panel');
   let view='Timeline',filter='All',frame,scope;

@@ -3,7 +3,9 @@
 Run `rwf dev` and open an HTML page on localhost. Click **RWF** at the bottom
 left or focus the button with Tab and press Enter. Escape closes the panel
 when focus is inside it. The panel runs in the page, including the offline
-shell. It needs no extension. The panel follows the system color scheme.
+shell. It needs no extension. The panel defaults to dark even on a light
+desktop. Use the sun or moon in the header to switch themes. The browser
+remembers the choice for this origin when local storage is available.
 On larger screens, use the expand button beside Close for more space.
 `rwf build` omits the inspector modules and row provenance.
 
