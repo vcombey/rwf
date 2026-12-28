@@ -5,7 +5,7 @@
 // payload serialization.
 use crate::crypto;
 use crate::encoding::quote;
-use crate::mailer::{Address, Attachment, MailError};
+use crate::mail_types::{Address, Attachment, MailError};
 use std::fmt::Write;
 
 fn ascii_eq_ci(a: &str, b: &str) -> bool {

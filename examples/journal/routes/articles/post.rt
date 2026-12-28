@@ -8,9 +8,10 @@ pub async fn validate(_user: SignedIn, input: CreateArticleInput) -> Task<Create
 }
 
 pub async fn action<F: RedirectOrJson<PublishedArticle>>(user: SignedIn, input: ArticleForm) -> Action<CreateArticleResponse<F>> {
+    let id = ArticleId::new(request_uuid("article")).map_err(|_| Failure::Database)?;
     let row = sql!(as PublishedArticle, "
-      INSERT INTO articles (slug, author_id, title, description, body, tags)
-      VALUES (journal_slug({input.title}), {user.id}, {input.title}, {input.description}, {input.body}, journal_tags(coalesce({input.tags}, '')))
+      INSERT INTO articles (id, slug, author_id, title, description, body, tags)
+      VALUES ({id}, journal_slug({input.title}, {id}), {user.id}, {input.title}, {input.description}, {input.body}, journal_tags(coalesce({input.tags}, '')))
       RETURNING slug
     ").await?;
     Ok(CreateArticleResponse::Success(F::select(row, |a| url!(/article/{a.slug}).page())))

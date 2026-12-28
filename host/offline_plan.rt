@@ -1,0 +1,6 @@
+#![dialect(Rust)]
+// Replaced by the checked plan only in an opted-in build.
+pub const SCHEMA: &str = "";
+pub const QUERY: &str = "";
+pub const GUARD: &str = "";
+pub const ROUTES: &[&str] = &[];

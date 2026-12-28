@@ -11,10 +11,14 @@ jobs:
           persist-credentials: false
       - name: Check launcher and project discovery
         run: bash tests/cli.sh
+      - name: Check DevTools timelines and performance warnings
+        run: node --test devtools/diagnostics.test.mjs
       - name: Check shared layouts in Chromium
         run: bash tests/layouts.sh
       - name: Test migrations and fixtures on a private socket
-        run: bash tests/db.sh
+        run: |
+          bash tests/db.sh
+          bash tests/offline.sh
       - name: Test the formatter
         env:
           CHROMIUM: /usr/bin/google-chrome
@@ -106,7 +110,8 @@ jobs:
                    createdb "$suite"
                    export PGDATABASE=$suite
                    psql -X -v ON_ERROR_STOP=1 -1 -f /repo/examples/journal/Migrations/000_journal_schema.sql \
-                     -f /repo/examples/journal/Fixtures.sql -f /repo/src/refresh.sql
+                     -f /repo/examples/journal/Migrations/001_offline.sql \
+                     -f /repo/examples/journal/Fixtures.sql -f /repo/src/refresh.sql -f /repo/src/offline.sql
                    bash "/repo/tests/$suite.sh"
                  done'
   journal-policies:
@@ -126,15 +131,16 @@ jobs:
           bash tests/streaming.sh --prepare "$tmp/streaming"
           chmod 755 "$tmp"
           until docker exec "$db" pg_isready -h 127.0.0.1 -U postgres; do sleep 1; done
-          docker exec -i "$db" psql -X -v ON_ERROR_STOP=1 -U postgres <examples/journal/Migrations/000_journal_schema.sql
+          for migration in examples/journal/Migrations/*.sql; do
+            docker exec -i "$db" psql -X -v ON_ERROR_STOP=1 -U postgres <"$migration"
+          done
           docker run --rm --user 0 --platform linux/amd64 --entrypoint /bin/bash \
-            --network "container:$db" -e PGUSER=postgres -v "$tmp:/inputs:ro" \
+            --network "container:$db" -e PGUSER=postgres -e PGHOST=127.0.0.1 \
+            -v "$(command -v node):/usr/local/bin/node:ro" -v "$tmp:/inputs:ro" \
             -v "$PWD:/repo:ro" -w /opt/rattle/rattle \
             ghcr.io/ngomes82/rattle-toolchain@sha256:501c5389f850cc1356c63205587d2d76e04bedc8c134a5a1dbdc0458b72d5972 \
             -ec 'sha256sum -c ../binaries.sha256
-                 if [[ ! -f /usr/include/curl/curl.h || ! -f /usr/include/openssl/evp.h ]]; then
-                   apt-get update && apt-get install -y --no-install-recommends libcurl4-openssl-dev libssl-dev
-                 fi
+                 apt-get update && apt-get install -y --no-install-recommends libcurl4-openssl-dev libssl-dev postgresql-client
                  owner=$(stat -c %U /opt/rattle/rattle)
                  export RATTLE_ROOT=$PWD
                  su -p -s /bin/bash "$owner" -c "set -e

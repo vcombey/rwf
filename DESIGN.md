@@ -120,4 +120,4 @@ These are measurements on one isolated Linux x86-64 preview environment. They ar
 
 - **41.** Keep the preview on isolated Linux x86-64 and local PostgreSQL. This is not a production deployment profile.
 - **47.** Use Rattle revision `3237c1496bb7566637d2bacf51c67d8c984d4e56`. Package distribution and a general static exporter are separate projects.
-- **48.** The server, PostgreSQL driver and generator run in Rattle. Shell, jq, a YAML reader, Bazel and a browser for formatting remain build tools. Browser code remains JavaScript. Do not add a second application runtime.
+- **48.** The server, PostgreSQL driver and generator run in Rattle. Shell, jq, a YAML reader, Bazel and a browser for formatting remain build tools. Browser code remains JavaScript for applications without `offline.rt`. Applications that declare `offline.rt` conditionally add an optional `rustc` `wasm32-unknown-unknown` build over PGlite for **Offline fallback**; see [ADR 0010](docs/adr/0010-wasm-local-first-target.md).

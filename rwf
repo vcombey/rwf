@@ -77,7 +77,9 @@ export PGDATABASE=${PGDATABASE-$PGUSER}
 valid_port() { [[ $1 =~ ^[0-9]{1,5}$ ]] && (( 10#$1 >= 1 && 10#$1 <= 65535 )); }
 valid_port "$PGPORT" || fail 'Invalid database port'
 if [[ $mode == install-refresh ]]; then
-    exec psql -X -v ON_ERROR_STOP=1 -1 -f "$root/src/refresh.sql"
+    files=(-f "$root/src/refresh.sql")
+    if [[ -f $app/offline.rt ]]; then files+=(-f "$root/src/offline.sql"); fi
+    exec psql -X -v ON_ERROR_STOP=1 -1 "${files[@]}"
 fi
 [[ -n ${RATTLE_ROOT:-} ]] || fail 'Set RATTLE_ROOT to the Rattle Bazel workspace on Linux x86-64'
 build() { bash "$root/tools/build.sh" "$mode" "$app" "$contract" "$1"; }

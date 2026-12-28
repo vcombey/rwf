@@ -412,6 +412,17 @@ async fn dispatch_inner(method:&str,url:&str,h:&Map,bytes:&[u8],fields:&Map,expe
         let Ok(text)=std::str::from_utf8(bytes) else {return Response::new(400);};
         text
     };
+    if !crate::offline_plan::SCHEMA.is_empty() && expected.is_empty()
+        && (path=="/_rwf/offline/viewer" || path.starts_with("/_rwf/sync/")) {
+        let mut response = crate::offline::endpoint(method,path,h,body,&locale).await;
+        response.operation = match path {
+            "/_rwf/offline/viewer" => "rwf.offline.viewer",
+            "/_rwf/sync/snapshot" => "rwf.sync.snapshot",
+            "/_rwf/sync/delta" => "rwf.sync.delta",
+            _ => "unmatched",
+        };
+        return response;
+    }
     if expected.is_empty() && generated::MCP && method == "POST" && path == "/mcp" {
         let mut a = Action::new("@mcp", "", false, true, &locale, h);
         a.form = media == "application/json";
@@ -678,6 +689,9 @@ async fn run(
                 || target.contains('\r')
             {
                 return Response::new(500);
+            }
+            if a.kind == "out" && !crate::offline_plan::SCHEMA.is_empty() {
+                res.header("RWF-Logout","true");
             }
             if a.kind != "location" {
                 let (_, set) = rotate(&a.extra, a.kind == "out");

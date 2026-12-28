@@ -663,12 +663,16 @@ pub fn emit(
     files: &Strings,
     out: &mut String,
 ) -> String {
-    if files.contains_key("auth.rt") {
+    target(c,routes,src,files,out,None)
+}
+
+pub fn target(c:&Contract, routes:&Vec<Route>, src:&Value, files:&Strings, out:&mut String, browser:Option<&Value>) -> String {
+    if browser.is_none() && files.contains_key("auth.rt") {
         out.push_str("pub use crate::auth::login_url;\n");
     } else {
         out.push_str("pub fn login_url()->Option<Url>{None}\n");
     }
-    let loading = crate::loading::emit(c,routes,src,files,out);
+    let loading = if browser.is_some() { Strings::new() } else { crate::loading::emit(c,routes,src,files,out) };
     let mut urls = Strings::new();
     let mut kinds = Strings::new();
     let mut arms = String::new();
@@ -679,6 +683,7 @@ pub fn emit(
     let mut forms = Strings::new();
     let mut previews = String::new();
     for (func,n) in [("not_found",404),("error",500)] {
+        if browser.is_some() { continue; }
         let suffix = format!("/{func}.rt");
         let mut handlers:Vec<_> = files.iter().filter(|(p,_)|p.starts_with("routes/") && p.ends_with(&suffix)).collect();
         handlers.sort_by_key(|(path,_)| path.matches('/').count());
@@ -713,6 +718,11 @@ pub fn emit(
         }
         let key = loading.get(path).map(|s|s.as_str()).unwrap_or("");
         urls.insert(format!("{method} {path}"),url(c,r,&kind,&plain,key));
+        if let Some(selected) = browser {
+            if !selected.has(wire) { continue; }
+            assert!(credentials.is_empty() && r.stream_media.is_empty() && (method=="GET" || access=="signed"),
+                "offline.rt: {wire} requires a server capability or an unsigned mutation");
+        }
         let mut reads = String::new();
         let mut params = String::new();
         let mut header_fields = String::new();
@@ -896,7 +906,7 @@ pub fn emit(
             specs.push_str(&format!("Self::{v}=>crate::rpc::Tool{{name:{wire:?},method:{method:?},path:{path:?},media:{mime:?},descriptor:{:?}}},",descriptor(c,r,&body)));
         }
     }
-    if files.contains_key("mcp.rt") {
+    if browser.is_none() && files.contains_key("mcp.rt") {
         out.push_str(&format!("pub enum McpTool{{{tools}}} impl McpTool{{#[total] fn spec(self)->crate::rpc::Tool{{ match self{{{specs}}} }} }}\n"));
         let info = c.document.at("info");
         let server = format!(

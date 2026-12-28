@@ -50,7 +50,7 @@ grep -q 'pub type SessionUser = UserId;' generated.rt
 grep -q 'pub mod db' generated.rt
 grep -q 'pub struct Articles' generated.rt
 grep -q 'p0:ArticleCommentId,p1:UserId,p2:ArticleSlug' generated.rt
-grep -q 'p0:ArticleTitle,p1:UserId,p2:ArticleDescription,p3:ArticleBody' generated.rt
+grep -q 'p0:ArticleId,p1:ArticleTitle,p2:UserId,p3:ArticleDescription,p4:ArticleBody' generated.rt
 bash "$tests/compile.sh" journal
 bash "$tests/native_host.sh" ./journal
 

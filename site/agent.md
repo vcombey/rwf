@@ -28,6 +28,13 @@ Use `--app examples/journal` to work on Journal from the framework root.
 
 ## Prepare the runtime
 
+For projects with `offline.rt` (including Journal), install Node.js 20+, psql and recent
+stable Rust with `rustup target add wasm32-unknown-unknown`. Apply every migration in
+order including Journal’s `001_offline.sql`. Check role provisioning with the database
+administrator and run `rwf install-refresh` before serving. Use HTTPS or localhost.
+Keep authentication and private fields out of browser projections. The starter
+has no offline prerequisites.
+
 Use a dedicated Linux x86-64 environment with AVX2. On another architecture
 look for an existing compatible Linux VM or container. Check the architecture,
 compiler and available resources before attempting a large toolchain build.
@@ -120,6 +127,32 @@ For a one-off test in a container, `rwf build --out ../preview` checks the
 generator and application and creates a self-contained app directory.
 Choose a fresh output path. Run `cd ../preview && ./app --serve 8000`
 with the same database settings. Use a client inside the container for loopback requests.
+
+## Trace browser behavior in development
+
+On HTML pages served by `rwf dev`, read `window.rwfDevtools.snapshot()` or open
+RWF at the bottom left. Use the actual source on `rwf.route.response`
+(`local` or `network`). A ready PGlite replica can still serve routes over
+the network. To capture a whole journey, listen to console JSON lines whose
+`event_name` starts with `rwf.` before navigating. Deduplicate by `event_id`
+across tabs. Each document keeps its latest 250 events.
+
+Follow a write by `trace_id` from `rwf.route.fallback` to `rwf.outbox.queued`
+and `rwf.outbox.accepted`, `conflict` or `rejected`. Group reconciliation
+requests by `sync_id`. Check `rwf.sync.apply` and `rwf.sync.complete` after
+replay. Match `request_id` to the server's `http.response` log. Include
+the relevant event names and outcome in bug reports. Keep form values,
+cookies, raw worker messages and session data out of reports.
+
+Use `const d = window.rwfDevtools` in the relevant browser tab. Read
+`d.health()` for warnings, `d.explainLastAction()` for a timeline and
+`d.explainSync()` for the latest cycle. Run `await d.explainRoute(path)` for a
+local GET and `await d.database()` for rule counts and subscription usage.
+A local 404 alone cannot establish server visibility. Check
+`await d.pendingWrites()` before drawing conclusions about replay.
+The Network simulation persists across tabs and reloads. Restore
+`await d.setNetwork('online')` after testing. The optional stdio MCP server
+in `devtools/mcp.mjs` uses its own temporary browser profile.
 
 ## Verify and hand off
 

@@ -13,6 +13,18 @@ pub struct Context {
     pub user: Option<SessionUser>,
     pub locale: String,
 }
+impl Context { pub fn is_offline(&self) -> bool { crate::channel::is_offline() } }
+
+// This identifier is public. Authentication tokens always use server entropy.
+pub fn request_uuid(label: &str) -> String {
+    let (user, key) = crate::channel::request_identity();
+    let mut bytes = crate::crypto::sha256(format!("rwf:request-uuid:v1:{}:{user}:{key}:{label}",user.len()).as_bytes());
+    bytes[6] = (bytes[6] & 15) | 128;
+    bytes[8] = (bytes[8] & 63) | 128;
+    let s = crate::crypto::hex(&bytes);
+    format!("{}-{}-{}-{}-{}", &s[..8], &s[8..12], &s[12..16], &s[16..20], &s[20..32])
+}
+pub fn expected_version() -> Option<String> { crate::channel::expected_version() }
 pub struct Visitor { pub user: Option<SessionUser> }
 pub struct SignedIn { pub id: SessionUser, pub context: Context }
 
@@ -675,7 +687,6 @@ pub fn form<R:Supports<method::POST>>(url: RouteUrl<R>, fields: Vec<Html>, submi
     Html::trusted(out)
 }
 
-impl Encode for () { fn encode(&self) -> String { String::new() } }
 
 pub trait RedirectOrJson<T> {
     type Output;

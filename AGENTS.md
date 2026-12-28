@@ -15,6 +15,20 @@ Update the bilingual guide whenever you add a feature, change developer-facing b
   rm -r "$tmp"
   ```
 
+## Browser diagnostics
+
+For HTML apps running under `rwf dev`, read [RWF DevTools](docs/devtools.md).
+Inspect `window.rwfDevtools.snapshot()` or capture the JSON console stream
+before navigation. Check `rwf.route.response.source` to distinguish local
+rendering from a server response. Follow `trace_id` through queued writes,
+`sync_id` through reconciliation and `request_id` into server logs.
+Use `RWF_TRACE=1` with `tests/offline-browser.mjs` to capture a JSONL trace.
+Start with `window.rwfDevtools.health()`, `explainLastAction()` and
+`explainSync()` on the same object. For a missing GET, use
+`await window.rwfDevtools.explainRoute(path)` and inspect the rule counts
+from `database()`. Avoid including SQL results in reports. Optional MCP
+and Playwright setup is documented in [RWF DevTools](docs/devtools.md).
+
 ## Verification
 
 - Format check: `./rwf fmt --check examples/journal starter`

@@ -130,6 +130,7 @@ pub fn write(out: &mut impl Write, mut r: Response, head: bool, bytes: Option<Ve
         404 => "Not Found",
         405 => "Method Not Allowed",
         406 => "Not Acceptable",
+        409 => "Conflict",
         422 => "Unprocessable Content",
         500 => "Internal Server Error",
         501 => "Not Implemented",
@@ -167,7 +168,12 @@ pub async fn respond(req: Request, out: &mut impl Write, socket: Option<std::rc:
             );
             return;
         }
-        if let Some(name) = path.strip_prefix("/static/") {
+        let asset = path.strip_prefix("/static/").or_else(|| {
+            if path!="/_rwf/offline/viewer" && !crate::offline_plan::SCHEMA.is_empty() && path.starts_with("/_rwf/offline/") {
+                path.strip_prefix("/_rwf/")
+            } else { None }
+        });
+        if let Some(name) = asset {
             if name.split('/').all(|s| {
                 !s.is_empty()
                     && !s.starts_with('.')
@@ -177,6 +183,8 @@ pub async fn respond(req: Request, out: &mut impl Write, socket: Option<std::rc:
                 if let Ok(bytes) = std::fs::read(format!("static/{name}")) {
                     let mime = match name.rsplit('.').next().unwrap() {
                         "js" | "mjs" => "text/javascript",
+                        "wasm" => "application/wasm",
+                        "json" => "application/json",
                         "css" => "text/css",
                         "svg" => "image/svg+xml",
                         "woff2" => "font/woff2",
@@ -184,9 +192,13 @@ pub async fn respond(req: Request, out: &mut impl Write, socket: Option<std::rc:
                         "ico" => "image/x-icon",
                         _ => "application/octet-stream",
                     };
+                    let mut res = Response::text(200, mime, String::new());
+                    res.operation = if path.starts_with("/_rwf/offline/") { "rwf.offline.asset" } else { "static" };
+                    res.elapsed_ms = start.elapsed().as_millis();
+                    if path=="/_rwf/offline/sw.js" { res.header("Service-Worker-Allowed","/"); }
                     write(
                         out,
-                        Response::text(200, mime, String::new()),
+                        res,
                         head,
                         Some(bytes),
                     );

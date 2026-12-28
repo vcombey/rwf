@@ -22,6 +22,10 @@ if [[ -f coil_dep/src/lib.rs ]]; then
     args+=("coil=coil_dep/src/lib.rs,core,std" "rwf_rules=rwf_host/rules.rt,core")
     deps+=,coil,rwf_rules
 fi
+if [[ -f postgres.rt ]] && grep -q '^use rwf_postgres as postgres;' "$main"; then
+    args+=("rwf_postgres=postgres.rt,core,std,coil,rwf_rules" "rwf_support=rwf_support.rt,core,std,rwf_rules")
+    deps+=,rwf_postgres,rwf_support
+fi
 if [[ -f policy.rt ]]; then
     args+=(policy=policy.rt)
     deps+=,policy

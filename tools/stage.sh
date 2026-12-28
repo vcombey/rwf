@@ -34,7 +34,7 @@ case $1 in
             }
             find . -type d ! -name . \( -name '.*' -o -name build -o -name generated -o -name Gen -o -name vendor -o -name node_modules -o -name dist -o -name static -o -name tests -o -name proofs -o -name specs \) -prune -o -type f -name '*.rt' -print0 |
             pack
-        ) | jq -sc 'add // {}' > "$out/source.json"
+        ) | jq -sc '(add // {}) | del(.["offline.rt"])' > "$out/source.json"
         if command -v yaml2json >/dev/null; then
             yaml2json <"$contract/openapi.yaml" >"$out/openapi.input.json"
         elif command -v yq >/dev/null; then
@@ -129,13 +129,13 @@ if [[ $1 == app ]]; then
     fi
     if jq -e 'any(.[]; test("\\bmail::"))' "$out/source.json" >/dev/null; then
         cp "$root/native/mail_native.c" "$root/native/mail_native.rt" "$out/"
-        printf '%s\n' 'pub mod mailer;' 'mod mail_mime;' 'mod mail_native;' >>"$out/modules.txt"
+        printf '%s\n' 'pub mod mailer;' 'mod mail_types;' 'mod mail_mime;' 'mod mail_native;' >>"$out/modules.txt"
         printf '\npub use crate::mailer as mail;\npub use crate::mailer::{Address, Attachment, Mail, MailError, RenderedMail, Sent};\n' >>"$out/rwf.rt"
         cc_deps+=(":mail_native")
         axioms+=("app::mail_native::*")
         cc_rules+=('cc_library(name = "mail_native", srcs = ["mail_native.c"], linkopts = ["-lcurl", "-pthread"])')
     else
-        rm -f "$out/mailer.rt" "$out/mail_mime.rt"
+        rm -f "$out/mailer.rt" "$out/mail_mime.rt" "$out/mail_types.rt"
     fi
     if (( ${#cc_deps[@]} > 0 )); then
         cc_deps_str=$(printf '"%s", ' "${cc_deps[@]}")
@@ -151,4 +151,36 @@ if [[ $1 == app ]]; then
         } >"$out/BUILD.native"
         mv "$out/BUILD.native" "$out/BUILD.bazel"
     fi
+fi
+
+if [[ $1 == app && -f $3/offline.rt ]]; then
+    # Keep each theorem within AnTT's evaluation budget. Verify the driver
+    # and shared codecs independently, including in Journal with OAuth + mail.
+    cat > "$out/rwf_support.rt" <<'SUPPORT'
+#![dialect(Rust)]
+pub mod encoding;
+pub mod json;
+pub mod pattern;
+pub mod crypto;
+SUPPORT
+    if [[ -f $out/mail_types.rt ]]; then
+        # The MIME encoder and its validated inputs need no runtime or C FFI.
+        printf '%s\n' 'pub mod mail_types;' 'pub mod mail_mime;' >> "$out/rwf_support.rt"
+        sed -i -e 's/^mod mail_types;$/use rwf_support::{mail_types, mail_mime};/' \
+            -e '/^mod mail_mime;$/d' "$out/modules.txt"
+    fi
+    sed -i -e 's/^mod encoding;$/use rwf_support::{encoding, json, pattern, crypto};/' \
+        -e '/^mod json;$/d' -e '/^mod pattern;$/d' -e '/^mod crypto;$/d' "$out/modules.txt"
+    sed -i 's/pub(crate) fn sha256/pub fn sha256/' "$out/crypto.rt"
+    sed -i 's/^mod postgres;$/use rwf_postgres as postgres;/' "$out/modules.txt"
+    sed -i 's/pub(crate) async fn checked_inner/pub async fn checked_inner/' "$out/postgres.rt"
+    sed -i '/ deps = /s/deps = \[/deps = [":rwf_postgres", ":rwf_support", /' "$out/BUILD.bazel"
+    cat >> "$out/BUILD.bazel" <<'BUILD'
+rattle_library(name = "rwf_support", root = "rwf_support.rt", specs = [], proofs = [],
+    srcs = ["rwf_support.rt", "encoding.rt", "json.rt", "pattern.rt", "crypto.rt"] +
+           glob(["mail_types.rt", "mail_mime.rt"], allow_empty = True),
+    deps = ["//" + package_name() + "/rwf_host:rwf_rules", "@rattle//library/std"])
+rattle_library(name = "rwf_postgres", root = "postgres.rt", srcs = ["postgres.rt"], specs = [], proofs = [],
+    deps = ["//" + package_name() + "/rwf_host:rwf_rules", "//" + package_name() + "/coil_dep:coil", "@rattle//library/std"])
+BUILD
 fi

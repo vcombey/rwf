@@ -34,7 +34,10 @@ if ! psql -tAc "SELECT to_regclass('public.users')" | grep -q users; then
         -f /opt/rwf/sql/000_journal_schema.sql \
         -f /opt/rwf/sql/Fixtures.sql >/dev/null
 fi
-psql -X -v ON_ERROR_STOP=1 -1 -f /opt/rwf/sql/refresh.sql >/dev/null
+if ! psql -tAc "SELECT to_regprocedure('public.journal_slug(text,uuid)')" | grep -q journal_slug; then
+    psql -X -v ON_ERROR_STOP=1 -1 -f /opt/rwf/sql/001_offline.sql >/dev/null
+fi
+psql -X -v ON_ERROR_STOP=1 -1 -f /opt/rwf/sql/refresh.sql -f /opt/rwf/sql/offline.sql >/dev/null
 
 reset_pid=
 app_pid=
@@ -51,7 +54,7 @@ if [[ ${RWF_DEMO_RESET_HOURS:-0} =~ ^[1-9][0-9]*$ ]]; then
         while true; do
             sleep "$reset_seconds"
             {
-                echo "TRUNCATE users, articles, article_comments, article_favorites, follows, journal_logins RESTART IDENTITY CASCADE;"
+                echo "TRUNCATE users, articles, article_comments, article_favorites, follows, journal_logins, rwf_runtime.idempotency_keys RESTART IDENTITY CASCADE;"
                 cat /opt/rwf/sql/Fixtures.sql
             } | psql -X -v ON_ERROR_STOP=1 -1 >/dev/null 2>&1 || true
         done

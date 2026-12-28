@@ -198,6 +198,7 @@ paths:
         '303': {$ref: '#/components/responses/Redirect'}
         '400': {$ref: '#/components/responses/400'}
         '403': {$ref: '#/components/responses/403'}
+        '409': {description: This article changed since the editor opened.}
         '415': {description: Unsupported request body.}
         '422':
           description: The submitted form and its field errors.

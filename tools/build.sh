@@ -50,6 +50,9 @@ if [[ $mode == sync ]]; then
     bash "$root/tools/sync.sh" "$app" "$pkg/missing.json"
     exit
 fi
+if [[ -f $app/offline.rt ]]; then
+    node "$root/tools/offline/catalog.mjs" "$app" "$pkg" "$mode"
+fi
 generator=$workspace/bazel-bin/${gen##*/}/app
 cache=
 if [[ $mode == dev && $session =~ ^rwf-[a-zA-Z0-9]+$ ]]; then
@@ -68,10 +71,14 @@ if [[ $mode == dev && $session =~ ^rwf-[a-zA-Z0-9]+$ ]]; then
 else
     (cd "$pkg" && "$generator")
 fi
+if [[ -f $pkg/offline.json ]]; then
+    node "$root/tools/offline/wasm.mjs" "$pkg"
+fi
 if [[ $mode == generate ]]; then
     mkdir "$dest"
     if [[ -f $pkg/oauth_crypto.c ]]; then cp "$pkg/oauth_crypto.c" "$dest/"; fi
     if [[ -f $pkg/mail_native.c ]]; then cp "$pkg/mail_native.c" "$dest/"; fi
+    if [[ -f $pkg/offline.json ]]; then cp "$pkg"/{offline.json,routes.wasm} "$dest/"; fi
     cp -R "$pkg/coil_dep" "$pkg/rwf_host" "$dest/"
     cp "$pkg"/{BUILD.bazel,sources.json,openapi.json} "$dest/"
     (cd "$pkg" && find . \( -name "*.rt" -o -name "*.antt" \) -type f -print0 | tar -cf - --null -T -) | tar -xf - -C "$dest"
@@ -92,5 +99,6 @@ if [[ $mode != check ]]; then
     fi
     cp "$pkg/coil_dep/LICENSE" "$dest/COIL-LICENSE"
     cp "$pkg/openapi.json" "$dest/"
-    bash "$root/tools/assets.sh" "$dest/static" "$contract"
+    bash "$root/tools/assets.sh" "$dest/static" "$contract" "$mode"
+    if [[ -f $pkg/offline.json ]]; then bash "$root/tools/offline/assets.sh" "$pkg" "$dest/static" "$mode"; fi
 fi

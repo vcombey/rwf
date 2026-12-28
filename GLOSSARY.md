@@ -81,3 +81,44 @@ _Avoid_: Background job, newsletter
 **Mail sink**:
 A local non-network delivery backend (`file`, `memory` or `log`) selected via `RWF_MAIL_TRANSPORT` for development previews and offline tests.
 _Avoid_: Mock server
+
+**Browser replica**:
+A PostgreSQL database persisted in the browser for a single viewer identity, holding the subset of application data defined by its **Sync scope**.
+_Avoid_: Local DB, client cache
+
+**RWF DevTools**:
+The built-in inspector on HTML pages served by `rwf dev`. Its panel and
+structured browser logs use the same event records.
+
+**Row provenance**:
+The download rules that selected a row in the latest authorized server
+projection. RWF DevTools displays every matching rule and counts a row
+once under the first match when reporting unique totals.
+
+**Action timeline**:
+The events for one browser action, grouped by its diagnostic trace ID,
+including any related reconciliation cycles and replay outcome.
+
+**Reconciliation**:
+The worker checks the session, replays pending writes and updates the
+**Browser replica** from a server snapshot or delta.
+
+**Offline-capable route**:
+An application route marked to execute in the browser against the **Browser replica** as well as on the server.
+_Avoid_: Local route
+
+**Sync scope**:
+The application-declared set of tables, allow-listed columns, PostgreSQL row-level access policies, and **Sync slices** replicated from the server into a **Browser replica**.
+_Avoid_: Sync config
+
+**Sync slice**:
+A named selection of rows within a **Sync scope**, loaded either eagerly on startup or on demand for a visited destination.
+_Avoid_: Sync stream, shape, bucket
+
+**Offline fallback**:
+The automatic shift of an **Offline-capable route** from the server to the **Browser replica** when the server is unreachable.
+_Avoid_: Offline mode
+
+**Mutation outbox**:
+The persistent queue stored inside a **Browser replica** holding offline write requests to be replayed in order against the server once connectivity returns.
+_Avoid_: Action queue, sync queue
