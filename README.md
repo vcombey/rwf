@@ -42,6 +42,8 @@ pub async fn validate(_user: SignedIn, _slug: ArticleSlug, input: CommentInput) 
 
 The [GET](examples/journal/routes/article/[slug]/comments/get.rt) implements `CommentFormMessages`. Its associated type `Body` specifies the business error for that field. Match `Reason::Broken(problem)` and `Reason::Denied(error)` to select the translated message for HTML and JSON. The action only receives a complete, validated `CommentForm`.
 
+Each non-secret property in a generated GET view has its own `Control<F>`. For example, [Journal’s title component](examples/journal/components/fields.rt) accepts `Control<ArticleFormTitleField>`. Passing `form.body` fails at compile time. The [create page](examples/journal/routes/editor/get.rt) passes `form.title` directly. The [edit page](examples/journal/routes/editor/[slug]/get.rt) uses `form.title.or(a.title)`, which requires the SQL domain `ArticleTitle`. A submitted value, even an empty string, takes precedence over that initial value. Use `field.text()` for display and `field.feedback()` for errors and hints. Passwords expose only feedback.
+
 To migrate a field hook, replace the mutable string callback with `validate` over the generated operation input. Pass one rule per non-secret field in alphabetical order to `fields`, or use `fields_async` for database checks as in [registration](examples/journal/routes/register/post.rt). Use `keep` and `Never` for a field with no business rule. Move the old POST `issue` mapping and optional `preview_message` to the view. For a conflict at write time, use the generated form denial with the corresponding field error.
 
 ## View components

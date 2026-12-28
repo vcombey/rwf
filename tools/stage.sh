@@ -168,6 +168,9 @@ pub mod encoding;
 pub mod json;
 pub mod pattern;
 pub mod crypto;
+pub mod wire;
+pub mod http_client;
+mod coil_transport;
 SUPPORT
     if [[ -f $out/mail_types.rt ]]; then
         # The MIME encoder and its validated inputs need no runtime or C FFI.
@@ -175,7 +178,8 @@ SUPPORT
         sed -i -e 's/^mod mail_types;$/use rwf_support::{mail_types, mail_mime};/' \
             -e '/^mod mail_mime;$/d' "$out/modules.txt"
     fi
-    sed -i -e 's/^mod encoding;$/use rwf_support::{encoding, json, pattern, crypto};/' \
+    sed -i -e 's/^mod encoding;$/use rwf_support::{encoding, json, pattern, crypto, wire, http_client};/' \
+        -e '/^mod wire;$/d' -e '/^mod http_client;$/d' -e '/^mod coil_transport;$/d' \
         -e '/^mod json;$/d' -e '/^mod pattern;$/d' -e '/^mod crypto;$/d' "$out/modules.txt"
     sed -i 's/pub(crate) fn sha256/pub fn sha256/' "$out/crypto.rt"
     sed -i 's/^mod postgres;$/use rwf_postgres as postgres;/' "$out/modules.txt"
@@ -183,9 +187,9 @@ SUPPORT
     sed -i '/ deps = /s/deps = \[/deps = [":rwf_postgres", ":rwf_support", /' "$out/BUILD.bazel"
     cat >> "$out/BUILD.bazel" <<'BUILD'
 rattle_library(name = "rwf_support", root = "rwf_support.rt", specs = [], proofs = [],
-    srcs = ["rwf_support.rt", "encoding.rt", "json.rt", "pattern.rt", "crypto.rt"] +
+    srcs = ["rwf_support.rt", "encoding.rt", "json.rt", "pattern.rt", "crypto.rt", "wire.rt", "http_client.rt", "coil_transport.rt"] +
            glob(["mail_types.rt", "mail_mime.rt"], allow_empty = True),
-    deps = ["//" + package_name() + "/rwf_host:rwf_rules", "@rattle//library/std"])
+    deps = ["//" + package_name() + "/rwf_host:rwf_rules", "//" + package_name() + "/coil_dep:coil", "@rattle//library/std"])
 rattle_library(name = "rwf_postgres", root = "postgres.rt", srcs = ["postgres.rt"], specs = [], proofs = [],
     deps = ["//" + package_name() + "/rwf_host:rwf_rules", "//" + package_name() + "/coil_dep:coil", "@rattle//library/std"])
 BUILD

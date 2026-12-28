@@ -45,17 +45,52 @@ pub fn labeled(id: &str, label: &str, field: &Feedback, preview: bool, children:
     }
 }
 
-pub fn textarea(prefix: &str, field: Control, label: &str, rows: &str) -> Html {
-    let key = field.feedback.name;
+pub fn textarea<F: FormField>(prefix: &str, field: Control<F>, label: &str, rows: &str) -> Html where F::Initial: Encode {
+    let key = field.feedback().name;
     let value = field.text();
     let id = format!("{prefix}-{key}");
-    labeled(&id,label,&field.feedback,false,html! {
+    labeled(&id,label,field.feedback(),false,html! {
       <ui-textarea><textarea name={key} data-slot="textarea" id={id} rows={rows}>{value}</textarea></ui-textarea>
     })
 }
 
-pub fn account_field<R: Fragment<method::POST>>(prefix: &str, field: Control, label: &str, action: RouteUrl<R>) -> Html {
-    let key = field.feedback.name;
+fn editor_field<F: FormField>(field: Control<F>, label: &str) -> Html where F::Initial: Encode {
+    let key = field.feedback().name;
+    let value = field.text();
+    let id = format!("editor-{key}");
+    let hint = if key == "tags" {
+        html! {
+          <ui-field-description id="editor-tags-hint" data-slot="field-description">
+            Separate each tag with a comma.
+          </ui-field-description>
+        }
+    } else { html! {} };
+    html! {
+      <Labeled id={&id} {label} field={field.feedback()} preview={false}>
+        <ui-input><input type="text" name={key} value={value} data-slot="input" id={id} /></ui-input>
+        {hint}
+      </Labeled>
+    }
+}
+
+pub fn article_title(field: Control<ArticleFormTitleField>) -> Html {
+    editor_field(field, "Title")
+}
+
+pub fn article_description(field: Control<ArticleFormDescriptionField>) -> Html {
+    editor_field(field, "Description")
+}
+
+pub fn article_body(field: Control<ArticleFormBodyField>) -> Html {
+    textarea("editor", field, "Body", "12")
+}
+
+pub fn article_tags(field: Control<ArticleFormTagsField>) -> Html {
+    editor_field(field, "Tags")
+}
+
+pub fn account_field<R: Fragment<method::POST>, F: FormField>(prefix: &str, field: Control<F>, label: &str, action: RouteUrl<R>) -> Html where F::Initial: Encode {
+    let key = field.feedback().name;
     let value = field.text();
     let id = format!("{prefix}-{key}");
     let target = format!("#{key}-feedback");
@@ -68,7 +103,7 @@ pub fn account_field<R: Fragment<method::POST>>(prefix: &str, field: Control, la
     let kind = match key { "image" => "url", "email" => "email", _ => "text" };
     let autocomplete = if key == "image" { "url" } else { key };
     let headers = format!("{{\"RWF-Validate\":\"{key}\"}}");
-    labeled(&id,label,&field.feedback,true,html! {
+    labeled(&id,label,field.feedback(),true,html! {
       <ui-input>
         <input
           type={kind}

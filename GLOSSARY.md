@@ -28,6 +28,10 @@ A variable part of a URL. For `/posts/42`, the OpenAPI path `/posts/{id}` captur
 
 A rule declared by the request schema, such as a minimum length. RWF checks it before calling the field’s business rule.
 
+**Form control**
+
+A `Control<F>` carries the display state and feedback for one non-secret property of a request model. The generated field type `F` determines which initial value the view can supply. A rejected submission can still be displayed exactly as entered.
+
 **Business error**
 
 A reason for rejecting a field after it satisfies its schema. Each field has an associated error type. The view maps this error to a message.
