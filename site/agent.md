@@ -144,6 +144,16 @@ replay. Match `request_id` to the server's `http.response` log. Include
 the relevant event names and outcome in bug reports. Keep form values,
 cookies, raw worker messages and session data out of reports.
 
+Use `const d = window.rwfDevtools` in the relevant browser tab. Read
+`d.health()` for warnings, `d.explainLastAction()` for a timeline and
+`d.explainSync()` for the latest cycle. Run `await d.explainRoute(path)` for a
+local GET and `await d.database()` for rule counts and subscription usage.
+A local 404 alone cannot establish server visibility. Check
+`await d.pendingWrites()` before drawing conclusions about replay.
+The Network simulation persists across tabs and reloads. Restore
+`await d.setNetwork('online')` after testing. The optional stdio MCP server
+in `devtools/mcp.mjs` uses its own temporary browser profile.
+
 ## Verify and hand off
 
 From the same environment, open http://127.0.0.1:8000/ and check the status

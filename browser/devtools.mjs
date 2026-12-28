@@ -1,5 +1,7 @@
 // rwf dev prepends the public OpenAPI path templates at build time.
 import {mount} from './devtools-panel.mjs';
+import {actions,cycle,finding} from './devtools-diagnostics.mjs';
+import {simulation} from './devtools-network.mjs';
 
 // Plain HTTP on a LAN can serve an HTML app without service workers or randomUUID.
 function diagnosticId() {
@@ -9,14 +11,46 @@ function diagnosticId() {
 const history = [];
 const tab = diagnosticId();
 const state = {online:navigator.onLine, last_route:null, replica:'Disabled', sync:'Idle',
-  pending:0, failed:0, tables:{}, worker:null, live:'Closed'};
+  pending:0, failed:0, tables:{}, worker:null, live:'Closed',network:'online',paused:false};
 let seq = 0, panel;
 const snapshot = () => structuredClone({state,events:history});
 function clear() {
   history.length = 0;
   panel?.update();
 }
-window.rwfDevtools = Object.freeze({snapshot,clear});
+let worker;
+export function attach(send) { worker=send; }
+async function inspect(op,input) {
+  if (!worker) throw Error('Wait for a ready offline replica.');
+  return worker(op,input);
+}
+const channel=typeof BroadcastChannel==='function'?new BroadcastChannel('rwf-devtools'):null;
+function network(mode) {
+  state.network=mode;
+  trace('simulation.network',{source:'browser',reason:mode});
+  window.dispatchEvent(new CustomEvent('rwf:network',{detail:mode}));
+}
+if (channel) channel.onmessage=()=>simulation().then(network);
+async function setNetwork(mode) {
+  if (!navigator.serviceWorker?.controller && mode!=='online') throw Error('Wait for the Service Worker.');
+  network(await simulation(mode));
+  channel?.postMessage('changed');
+  if (mode==='online' && worker && !state.paused) await inspect('sync');
+}
+const api=Object.freeze({
+  snapshot,clear,
+  actions:()=>actions(snapshot().events),
+  explainLastAction:id=>api.actions().find(a=>!id || a.trace_id===id) ?? null,
+  explainSync:id=>cycle(snapshot().events,id),
+  explainRoute:path=>inspect('route',path),
+  database:()=>inspect('database'),
+  query:sql=>inspect('query',sql),
+  pendingWrites:()=>inspect('writes'),
+  health:()=>structuredClone({...state,issues:history.filter(e=>e.event_name==='rwf.diagnostic.warning')}),
+  setNetwork,pauseSync:(pause=true)=>inspect('pause',pause),syncNow:()=>inspect('sync'),
+  resetReplica:()=>inspect('reset')
+});
+window.rwfDevtools=api;
 
 // The logger is a projection, never a dump of an HTMX or worker message.
 const paths = templates.sort((a,b) => a.includes('{') - b.includes('{')).map(path => [path,path.split('/')]);
@@ -46,6 +80,7 @@ function project(fields) {
 
 export function trace(name, fields={}) {
   const e = {event_name:'rwf.'+name,seq:++seq,at:new Date().toISOString(),tab_id:tab,...project(fields)};
+  if (name==='diagnostic.warning') e.message=fields.message;
   e.event_id ??= diagnosticId();
   if (name==='route.response' || name==='route.document' || name==='route.cold') state.last_route = e;
   if (e.pending!==undefined) state.pending = e.pending;
@@ -57,9 +92,12 @@ export function trace(name, fields={}) {
     case 'replica.ready': state.replica='Ready'; break;
     case 'replica.error': state.replica='Unavailable'; break;
     case 'replica.purge':
+      worker=undefined;
       Object.assign(state,{tables:{},pending:0,failed:0,replica:'Cleared',sync:'Idle'});
       break;
     case 'sync.start': state.sync='Syncing'; break;
+    case 'sync.paused': state.paused=true; break;
+    case 'sync.resumed': state.paused=false; break;
     case 'sync.complete':
       state.sync='Current';
       if (state.replica==='Locked') state.replica='Ready';
@@ -75,6 +113,9 @@ export function trace(name, fields={}) {
   console.info(JSON.stringify(e));
   window.dispatchEvent(new CustomEvent('rwf:trace',{detail:structuredClone(e)}));
   panel?.update();
+  const warning=finding(history);
+  if (warning) trace('diagnostic.warning',{source:'browser',reason:warning[0],message:warning[1],
+    trace_id:e.trace_id,sync_id:e.sync_id});
 }
 
 const requests = new WeakMap();
@@ -108,9 +149,12 @@ export function install() {
   document.addEventListener('rwf:refresh-error',refreshError);
   window.addEventListener('online',connectivity);
   window.addEventListener('offline',connectivity);
-  panel = mount(state,history,clear);
+  panel = mount(state,history,api);
 }
 install();
+if (navigator.serviceWorker?.controller) simulation().then(mode=>{
+  if (mode!=='online') network(mode);
+}).catch(()=>{});
 if (!document.querySelector('[data-rwf-offline-shell]')) {
   trace('route.document',{source:'network',method:'GET',path:location.pathname});
 }

@@ -162,8 +162,14 @@ function receive(data) {
   scope.retry = setTimeout(() => { scope.retry = null; scan(); }, scope.delay);
 }
 
+let simulatedOutage=false;
+if (inspect) window.addEventListener('rwf:network',({detail})=>{
+  simulatedOutage=['offline','unavailable'].includes(detail);
+  if (simulatedOutage) disconnect();
+  else scan();
+});
 function connect() {
-  if (suspended || recovering || socket || reconnectTimer || !scopes.size) return;
+  if (simulatedOutage || suspended || recovering || socket || reconnectTimer || !scopes.size) return;
   const url = new URL('/_rwf/live', location.href);
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
   const current = new WebSocket(url, 'rwf3');

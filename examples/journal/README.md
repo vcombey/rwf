@@ -84,4 +84,25 @@ jq -c 'select(.event_name == "rwf.outbox.conflict")' "$tmp/journal.jsonl"
 rm -r "$tmp"
 ```
 
+### Test RWF DevTools
+
+Start Journal with `rwf dev --port 8000` and the disposable fixture database
+above. Insert the window fixtures once. Open **RWF → Database** to check
+`/article/test-window-60` before and after visiting it online. The article
+is added by `visited_article`. Use **Network** to disconnect, edit a favorite
+when signed in, return to **Online** and follow the replay in **Timeline**.
+
+Run the following from the RWF checkout with Node.js 20+.
+
+```sh
+npm ci --prefix devtools --ignore-scripts
+devtools/node_modules/.bin/playwright install chromium --only-shell
+node --test devtools/diagnostics.test.mjs
+node devtools/journal.test.mjs http://127.0.0.1:8000
+RWF_NO_SHARED_WORKER=1 node devtools/journal.test.mjs http://127.0.0.1:8000
+node devtools/mcp.test.mjs http://127.0.0.1:8000
+```
+
+See the [inspector API, MCP commands and Playwright helpers](../../docs/devtools.md).
+
 The launcher uses Bazel targets with `proved = True`. The scope of those checks depends on the upstream Rattle libraries and compiler settings. No production security guarantee is implied.

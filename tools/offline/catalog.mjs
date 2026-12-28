@@ -16,9 +16,10 @@ function check(ok, message) {
 // must never silently broaden the replica.
 function parse(text) {
   const tables = new Map(), slices = new Map(), links = new Map(), functions = [];
-  let pinLimit;
-  function take(pattern) {
+  let pinLimit, line;
+  function take(pattern, declaration=false) {
     text = text.replace(/^(?:\s|\/\/[^\n]*\n)*/, '');
+    if (declaration) line = source.slice(0,source.length-text.length).split('\n').length;
     const match = pattern.exec(text);
     check(match, 'unexpected input near ' + text.slice(0, 60));
     text = text.slice(match[0].length);
@@ -34,7 +35,7 @@ function parse(text) {
   check(new Set(routes).size === routes.length, 'duplicate route');
   while (text.trim()) {
     if (/^(?:\s|\/\/[^\n]*\n?)*$/.test(text)) break;
-    const [kind] = take(/^(sync_table|sync_slice|follow_fk|covered_fk|sync_function|sync_budget)!\(\s*/);
+    const [kind] = take(/^(sync_table|sync_slice|follow_fk|covered_fk|sync_function|sync_budget)!\(\s*/,true);
     if (kind === 'sync_budget') {
       const [limit] = take(/^pins\s*=\s*([1-9]\d*)/);
       check(pinLimit === undefined && Number(limit) <= 100, 'expected a single pin limit from 1 to 100');
@@ -46,7 +47,7 @@ function parse(text) {
         columns.every(c => /^[a-z][a-z0-9_]*$/.test(c)), 'invalid projection ' + name);
       check(!/^(journal_logins|rwf_.*)$/.test(name) &&
         !columns.some(c => /(^|_)(password|secret|token)(_|$)/.test(c)), 'secret projection ' + name);
-      tables.set(name, {name, columns, all: !!all});
+      tables.set(name, {name, columns, line, all: !!all});
     } else if (kind === 'sync_function') {
       const [signature] = take(/^([a-z]\w*\([a-z, \[\]]*\))/);
       functions.push(signature);
@@ -57,12 +58,12 @@ function parse(text) {
         'slice must use the projected search path ' + name);
       const demand = mode === 'on_demand';
       check(demand ? arg && type !== 'Visitor' : !arg || type === 'Visitor', 'invalid parameter ' + name);
-      slices.set(name, {name, table, sql, arg, type, demand});
+      slices.set(name, {name, table, sql, arg, type, demand, line});
     } else {
       const [child, column, parent] = take(/^([a-z]\w*)\.([a-z]\w*)\s*->\s*([a-z]\w*)/);
       const key = child + '.' + column;
       check(!links.has(key), 'duplicate FK ' + key);
-      links.set(key, {child, column, parent, follow: kind === 'follow_fk'});
+      links.set(key, {child, column, parent, line, follow: kind === 'follow_fk'});
     }
     take(/^\s*\);/);
   }
@@ -149,30 +150,52 @@ function compile(config) {
     }
     ctes.set(name, query);
   }
-  for (const {name, pk, columns, all} of tables.values()) {
-    const keys = [];
-    if (all) keys.push('SELECT ' + pk + ' FROM ' + name);
+  for (const table of tables.values()) {
+    const {name, pk, columns, all} = table;
+    const keys = [], rules = [];
+    function select(sql, rule) {
+      keys.push(sql);
+      rules.push(rule);
+    }
+    if (all) select('SELECT ' + pk + ' FROM ' + name,{name:'eager = all',kind:'all',line:table.line});
     for (const slice of slices.values()) {
-      if (slice.table === name) keys.push('SELECT ' + pk + ' FROM _rwf_' + slice.name);
+      if (slice.table !== name) continue;
+      const {demand,arg,sql}=slice;
+      select('SELECT ' + pk + ' FROM _rwf_' + slice.name, {
+        name:slice.name,kind:demand?'on_demand':'eager',pin:demand?arg:undefined,
+        limit:Number(sql.match(/\blimit\s+(\d+)\s*$/i)?.[1]) || undefined,
+        line:slice.line
+      });
     }
     for (const {parent, child, column, follow} of links.values()) {
       if (parent !== name || !follow) continue;
       check(pk.length === 1, 'follow_fk requires a single parent key');
-      keys.push('SELECT ' + column + ' AS ' + pk + ' FROM ' + child + ' JOIN _rwf_' + child +
-        ' USING (' + tables.get(child).pk + ') WHERE ' + column + ' IS NOT NULL');
+      select('SELECT ' + column + ' AS ' + pk + ' FROM ' + child + ' JOIN _rwf_' + child +
+        ' USING (' + tables.get(child).pk + ') WHERE ' + column + ' IS NOT NULL',
+        {name:child+'.'+column,kind:'follow_fk',line:links.get(child+"."+column).line});
     }
     check(keys.length, 'no rows selected for ' + name);
-    ctes.set(name, keys.map(q => '(' + q + ')').join(' UNION '));
+    if (dev) {
+      // Tag the exact key sets before deduplication. Never project these
+      // reasons without the final join against the RLS-protected table.
+      table.rules = rules;
+      const tagged = keys.map((q,i) => 'SELECT '+pk+', '+i+' AS _reason FROM ('+q+') picked');
+      ctes.set('_why_'+name,'SELECT '+pk+', array_agg(DISTINCT _reason ORDER BY _reason) AS _rules FROM ('+
+        tagged.join(' UNION ALL ')+') sources GROUP BY '+pk);
+      ctes.set(name,'SELECT '+pk+' FROM _rwf__why_'+name);
+    } else ctes.set(name, keys.map(q => '(' + q + ')').join(' UNION '));
     // Keep PG text format even for int8, timestamps and arrays. Only the
     // previously authorised keys supplied by this client can be removed.
     const allRows = '_rows_' + name;
     ctes.set(allRows, 'SELECT jsonb_build_array(' + pk.map(k => 't.' + k + '::text') +
       ')::text AS k, jsonb_build_array(' + columns.map(k => 't.' + k + '::text') +
-      ') AS v FROM ' + name + ' t JOIN _rwf_' + name + ' USING (' + pk + ')');
+      ') AS v' + (dev?', picked._rules AS origins':'') + ' FROM ' + name +
+      ' t JOIN _rwf_' + (dev?'_why_':'') + name + ' picked USING (' + pk + ')');
     const known = "coalesce($1::jsonb->'known'->'" + name + "','{}'::jsonb)";
-    changes.push("SELECT '" + name + "' AS tbl,k,v,encode(sha256(convert_to(v::text,'UTF8')),'hex') AS revision FROM _rwf_" +
-      allRows + " WHERE (" + known + "->>k) IS DISTINCT FROM encode(sha256(convert_to(v::text,'UTF8')),'hex') UNION ALL " +
-      "SELECT '" + name + "',key,NULL,NULL FROM jsonb_object_keys(" + known + ") key WHERE NOT EXISTS (SELECT FROM _rwf_" + allRows + ' WHERE k=key)');
+    const revision = "encode(sha256(convert_to(" + (dev?'jsonb_build_array(v,origins)':'v') + "::text,'UTF8')),'hex')";
+    changes.push("SELECT '" + name + "' AS tbl,k,v," + revision + " AS revision" + (dev?',origins':'') + " FROM _rwf_" +
+      allRows + " WHERE (" + known + "->>k) IS DISTINCT FROM " + revision + " UNION ALL " +
+      "SELECT '" + name + "',key,NULL,NULL" + (dev?',NULL':'') + " FROM jsonb_object_keys(" + known + ") key WHERE NOT EXISTS (SELECT FROM _rwf_" + allRows + ' WHERE k=key)');
   }
   const sorted = [], visiting = new Set();
   function visit(key) {
@@ -196,7 +219,8 @@ function compile(config) {
   return {ddl: [...ddl, ...constraints].join('\n'), query, guard};
 }
 
-const [app, dest] = process.argv.slice(2);
+const [app, dest, mode] = process.argv.slice(2);
+const dev = mode==='dev';
 const source = readFileSync(app + '/offline.rt', 'utf8');
 const config = parse(source);
 const {ddl, query, guard} = compile(config);
@@ -212,7 +236,7 @@ if (dest) {
     }
     check(false, 'unknown operation ' + name);
   });
-  const tables = Object.fromEntries([...config.tables].map(([key,{columns,pk}]) => [key,{columns,pk}]));
+  const tables = Object.fromEntries([...config.tables].map(([key,{columns,pk,rules}]) => [key,{columns,pk,rules}]));
   const pins = [...new Set([...config.slices.values()].filter(s => s.demand).map(s => s.arg))];
   for (const slice of config.slices.values()) {
     if (!slice.demand) continue;

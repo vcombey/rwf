@@ -11,6 +11,8 @@ jobs:
           persist-credentials: false
       - name: Check launcher and project discovery
         run: bash tests/cli.sh
+      - name: Check DevTools timelines and performance warnings
+        run: node --test devtools/diagnostics.test.mjs
       - name: Check shared layouts in Chromium
         run: bash tests/layouts.sh
       - name: Test migrations and fixtures on a private socket

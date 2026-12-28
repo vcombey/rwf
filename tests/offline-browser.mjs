@@ -262,6 +262,15 @@ try {
     assert.ok(action.every(e=>e.trace_id && e.trace_id===action[0].trace_id));
     assert.ok(action.some(e=>e.event_name==='rwf.outbox.queued'));
     assert.ok(action.some(e=>e.event_name==='rwf.outbox.conflict'));
+    const diagnosis=await conflict.evaluate(async id=>{
+      const api=window.rwfDevtools;
+      const write=(await api.pendingWrites()).find(w=>w.trace_id===id);
+      const summary=api.explainLastAction(id);
+      return {outcome:summary.outcome,quarantined:write?.outcome,
+        replay:summary.steps.some(s=>s.event_name==='rwf.outbox.response' && s.status===409)};
+    },action[0].trace_id);
+    assert.deepEqual(diagnosis,{outcome:'conflict',quarantined:'conflict',replay:true});
+    await assert.rejects(conflict.evaluate(()=>window.rwfDevtools.resetReplica()),/Reset blocked/);
   }
   const authoritative = await api.get(article,{headers:{Accept:'application/json'}});
   assert.ok((await authoritative.text()).includes('Server version'));

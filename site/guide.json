@@ -897,8 +897,12 @@
             "Avec <code>rwf dev</code>, ouvrez RWF en bas à gauche. Routes indique si la réponse vient du serveur ou de PGlite. Sync distingue la copie initiale des mises à jour. Dans Outbox, dépliez un renvoi au serveur. Follow action retrouve la modification initiale et Follow sync affiche le cycle de réconciliation. Retrouvez les 250 derniers événements avec Export JSONL ou <code>window.rwfDevtools.snapshot()</code>."
           ],
           [
-            "An absent article may be outside the downloaded window. Reopen it online to subscribe.",
-            "Un article absent peut se trouver hors de la fenêtre téléchargée. Rouvrez-le en ligne pour le synchroniser."
+            "In Database, Check GET probes an article locally without subscribing. An absent article may be outside the download window. Open it online, then expand articles to find the matching rules and their lines in offline.rt. Run SELECT reads only projected data.",
+            "Dans Database, Check GET teste un article en local sans créer d’abonnement. Un article absent peut se trouver hors de la fenêtre téléchargée. Ouvrez-le en ligne, puis dépliez articles pour voir les règles correspondantes et leurs lignes dans offline.rt. Run SELECT lit uniquement les données projetées."
+          ],
+          [
+            "Select Offline in Network, change a favorite, then return to Online. The simulation applies to tabs on this origin and survives reloads. Timeline groups local rendering and replay. Issues includes performance warnings. Agents can use <code>window.rwfDevtools.health()</code> and <code>window.rwfDevtools.explainLastAction()</code>.",
+            "Choisissez Offline dans Network, modifiez un favori puis revenez sur Online. La simulation concerne les onglets de cette origine et persiste après rechargement. Timeline regroupe le rendu local et le renvoi au serveur. Issues signale aussi les problèmes de performance. Les agents peuvent appeler <code>window.rwfDevtools.health()</code> et <code>window.rwfDevtools.explainLastAction()</code>."
           ]
         ],
         "steps": [

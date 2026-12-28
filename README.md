@@ -218,7 +218,12 @@ Inspect server and local route responses, WebSocket refreshes, the last sync
 and queued writes. Expand an event to see its IDs or export the latest 250
 events as JSON Lines. In the console, use `window.rwfDevtools.snapshot()`.
 See [how to trace a write across reconnection](docs/devtools.md).
-The inspector is omitted from `rwf build`.
+**Timeline** groups actions and replay. **Database** explains row membership
+using rules from `offline.rt`, probes local GET routes and runs bounded
+read-only queries. **Network** simulates outages and latency across tabs.
+Use `window.rwfDevtools.health()` for warnings or connect the optional
+[stdio MCP server and Playwright helpers](docs/devtools.md#optional-mcp-server-and-playwright-helpers).
+The inspector and row provenance are omitted from `rwf build`.
 
 ## Offline routes (experimental)
 

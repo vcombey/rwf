@@ -32,6 +32,8 @@ export async function apply(commit, plan, snapshot, pins, previous) {
   const {schema,epoch,cursor,changes} = snapshot;
   if (schema !== plan.schema) throw Error('RWF schema changed');
   const known = structuredClone(previous?.known ?? {});
+  const origins = Object.values(plan.tables).some(t=>t.rules) ? structuredClone(previous?.origins ?? {}) : undefined;
+  const next = {schema,epoch,cursor,pins,known,...(origins?{origins}:{})};
   await commit(async tx => {
     if (!previous) {
       // Reset only application tables. Preserve queued and quarantined requests.
@@ -49,10 +51,15 @@ export async function apply(commit, plan, snapshot, pins, previous) {
           FOR EACH ROW WHEN (current_setting('rwf.collect',true)='yes') EXECUTE FUNCTION replica._capture()`);
       }
     }
-    for (const {tbl,k,v,revision} of changes) {
+    for (const {tbl,k,v,revision,origins:rules} of changes) {
       if (!Object.hasOwn(plan.tables,tbl)) throw Error('Unexpected sync table');
       const {columns,pk} = plan.tables[tbl];
       const versions = known[tbl] ??= {};
+      if (origins) {
+        const byKey=origins[tbl] ??= {};
+        if (v) byKey[k]=rules;
+        else delete byKey[k];
+      }
       if (!v) {
         const where = pk.map((c,i) => c + '=$' + (i+1)).join(' AND ');
         await tx.query('DELETE FROM replica.' + tbl + ' WHERE ' + where, JSON.parse(k));
@@ -66,7 +73,7 @@ export async function apply(commit, plan, snapshot, pins, previous) {
       }
     }
     await tx.query('INSERT INTO public._rwf_meta VALUES(1,$1) ON CONFLICT(id) DO UPDATE SET state=excluded.state',
-      [JSON.stringify({schema,epoch,cursor,pins,known})]);
+      [JSON.stringify(next)]);
   });
-  return {schema,epoch,cursor,pins,known};
+  return next;
 }

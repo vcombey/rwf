@@ -51,7 +51,7 @@ if [[ $mode == sync ]]; then
     exit
 fi
 if [[ -f $app/offline.rt ]]; then
-    node "$root/tools/offline/catalog.mjs" "$app" "$pkg"
+    node "$root/tools/offline/catalog.mjs" "$app" "$pkg" "$mode"
 fi
 generator=$workspace/bazel-bin/${gen##*/}/app
 cache=

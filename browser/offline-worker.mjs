@@ -3,6 +3,8 @@ import {setup, apply, render} from './offline-sql.mjs';
 
 const base = new URL('./',import.meta.url);
 const DEV = false;
+const inspector = null;
+let paused=false;
 const ports = new Set();
 let plan, wasm, viewer, state, db, pending = false, reset = false, stopped = false, locked = false;
 let queue = Promise.resolve(), retry = 1000, timer;
@@ -40,7 +42,7 @@ async function exchange(endpoint, url, init, meta={}) {
   const fields={source:'network',endpoint,method:init?.method || 'GET',...meta};
   trace(kind+'.request',fields);
   try {
-    const response=await fetch(url,init);
+    const response=await inspector.simulatedFetch(url,init);
     trace(kind+'.response',{...fields,status:response.status,request_id:response.headers.get('X-Request-Id'),
       duration_ms:Math.round(performance.now()-started)});
     return response;
@@ -133,6 +135,10 @@ async function replay() {
 }
 async function sync(path,trigger='timer',trace_id) {
   if (stopped) return;
+  if (DEV && paused && !['manual','reset'].includes(trigger) && state?.schema===plan.schema) {
+    trace('sync.paused',{source:'sync',trigger});
+    return;
+  }
   clearTimeout(timer);
   const started=performance.now();
   let stage='viewer';
@@ -157,8 +163,9 @@ async function sync(path,trigger='timer',trace_id) {
     stage='replay';
     await replay();
     if (pending) return;
-    const pins = pin(path || '');
-    let previous = reset || state?.schema !== plan.schema ? undefined : state;
+    const rebuild=DEV && trigger==='reset';
+    const pins = rebuild?{}:pin(path || '');
+    let previous = reset || rebuild || state?.schema !== plan.schema ? undefined : state;
     for (;;) {
       stage=previous?'delta':'snapshot';
       const snapshot = await request('/_rwf/sync/' + stage,{
@@ -176,15 +183,16 @@ async function sync(path,trigger='timer',trace_id) {
       if (DEV) {
         const removals=snapshot.changes.filter(change=>change.v===null).length;
         trace('sync.apply',{source:'local',endpoint:previous?'delta':'snapshot',
-          reason:reset?'after_replay':previous?'incremental':'bootstrap',
+          reason:trigger==='reset'?'manual_reset':reset?'after_replay':previous?'incremental':'bootstrap',
           duration_ms:Math.round(performance.now()-applying),upserts:snapshot.changes.length-removals,removals,tables:counts()});
       }
-      if (reset) emit('changed');
+      if (reset || rebuild) emit('changed');
       reset = false;
       break;
     }
     retry = 1000;
     trace('sync.complete',{source:'sync',duration_ms:Math.round(performance.now()-started)});
+    return true;
   } catch (error) {
     retry = Math.min(60000,retry*2);
     trace('sync.retry',{source:'sync',stage,retry_ms:retry,pending:queued,failed,
@@ -261,9 +269,33 @@ async function local(req) {
 async function handle(message) {
   if (message.type==='init') return init(message);
   if (message.type==='purge') return purge(message.viewer);
-  if (message.type==='sync') return sync(message.path,message.trigger,message.trace_id);
+  if (message.type==='sync') return sync(message.path,
+    ['settle','mutation','visible','reconnect'].includes(message.trigger)?message.trigger:'timer',message.trace_id);
   if (message.type==='pending') return locked || pending;
   if (message.type==='local') return local(message.req);
+  if (DEV && message.type==='inspect') {
+    if (!db || stopped || !state || message.user!==viewer.user) throw Error('Replica unavailable');
+    const {op,input}=message;
+    if (op==='pause') {
+      paused=!!input;
+      trace(paused?'sync.paused':'sync.resumed',{source:'sync',trigger:'manual'});
+      if (!paused) await sync(message.path,'resume');
+      return;
+    }
+    if (op==='reset') {
+      if (locked || (await db.query('SELECT 1 FROM public._rwf_outbox LIMIT 1')).rows.length)
+        throw Error('Reset blocked. Resolve all queued or failed writes first.');
+      // Fetch first, then replace the projection in one transaction.
+      if (!await sync('','reset')) throw Error('Reset failed. Previous replica preserved.');
+      return;
+    }
+    if (op==='sync') {
+      if (!await sync(message.path,'manual')) throw Error('Sync unavailable');
+      return;
+    }
+    if (locked) throw Error('Session changed');
+    return inspector.inspect(message,{db,plan,state,viewer,wasm,action});
+  }
   throw Error('Unknown offline command');
 }
 function attach(port) {

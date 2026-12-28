@@ -1,4 +1,5 @@
 // CACHE and ASSETS are generated from the exact public build artifacts.
+const send = DEV ? simulatedFetch : fetch.bind(self);
 self.addEventListener('install', event => event.waitUntil((async () => {
   const cache = await caches.open(CACHE);
   await cache.addAll(ASSETS.map(url => new Request(url,{cache:'reload'})));
@@ -13,7 +14,7 @@ async function transport(event) {
   const req = event.request, url = new URL(req.url);
   const write = req.method!=='GET';
   const client = await clients.get(event.clientId);
-  if (!client) return fetch(req);
+  if (!client) return send(req);
   const call = (type,data) => new Promise((resolve,reject) => {
     const channel = new MessageChannel();
     const timeout = setTimeout(() => reject(Error('Replica not ready')),20000);
@@ -34,7 +35,7 @@ async function transport(event) {
   } else {
     const started = performance.now();
     try {
-      const response = await fetch(network,{signal:AbortSignal.timeout(15000)});
+      const response = await send(network,{signal:AbortSignal.timeout(15000)});
       if (![502,503,504].includes(response.status)) return response;
       fallback('gateway',{status:response.status,request_id:response.headers.get('X-Request-Id'),
         duration_ms:Math.round(performance.now()-started)});
@@ -75,14 +76,17 @@ self.addEventListener('fetch',event => {
   } else if (req.headers.has('X-RWF-Offline') && req.headers.has('HX-Request')) {
     event.respondWith(transport(event));
   } else if (req.headers.has('HX-Request')) {
-    event.respondWith(fetch(req).catch(async () => {
+    event.respondWith(send(req).catch(async () => {
       const client = await clients.get(event.clientId);
       client?.postMessage({type:'unavailable'});
       return new Response('Not available offline.',{status:503,headers:{'Content-Type':'text/plain'}});
     }));
   } else if (req.mode==='navigate' && req.method==='GET') {
-    event.respondWith(fetch(req).catch(() => new Response(
+    event.respondWith(send(req).then(response=>{
+      if (DEV && response.status===503 && !response.url) throw Error('Simulated outage');
+      return response;
+    }).catch(() => new Response(
       '<!doctype html><meta charset="utf-8"><p data-rwf-offline-shell>Opening offline…</p><script type="module" src="/_rwf/offline/offline-client.mjs"></script>',
       {headers:{'Content-Type':'text/html','Cache-Control':'no-store'}})));
-  }
+  } else if (DEV) event.respondWith(send(req));
 });

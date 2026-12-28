@@ -1,6 +1,7 @@
 // A shadow root outside <body> keeps the inspector independent of HTMX swaps,
 // Auto Refresh, the application's stylesheet and the HTML history cache.
-export function mount(state, history, clear) {
+import {views} from './devtools-views.mjs';
+export function mount(state, history, api) {
   const host = document.createElement('rwf-devtools');
   const root = host.attachShadow({mode:'open'});
   root.innerHTML = `
@@ -33,12 +34,32 @@ export function mount(state, history, clear) {
       #scope,.links{display:flex;gap:6px;padding:0 12px 8px;font-size:12px}
       #scope button,.links button{color:#abceff;background:#263142}
       #scope button:hover,.links button:hover{background:#37465e}
-      #list{background:#101216;overflow:auto;min-height:110px;height:275px;overscroll-behavior:contain}
+      #list,.view{background:#101216;overflow:auto;min-height:110px;height:285px;overscroll-behavior:contain}
+      #tabs{gap:4px;flex-wrap:wrap}
+      #tabs button{flex:1;background:#242a33;font-weight:550}
+      #tabs button[aria-pressed=true],#controls button[aria-pressed=true]{color:#8cf0cd;background:#193932}
+      nav{flex-wrap:wrap;gap:2px}
+      #timeline details details{margin-left:14px;border-left:2px solid #324153}
+      #timeline b{font-size:12px;text-transform:capitalize}
+      #controls,#database{padding:10px 12px}
+      .view button{background:#242d38;margin:3px 2px;font-size:12px}
+      .view button:hover{background:#37465e}
+      .view aside,#notice{overflow-wrap:anywhere;padding:7px 8px}
+      #notice{color:#ffcb83;font-size:12px}
+      #notice:empty{display:none}
+      textarea,input{display:block;width:100%;margin:5px 0 4px;background:#1a1f26;color:#c7e4ff;
+        border:1px solid #424e5c;padding:8px;resize:vertical;font:12px/1.5 monospace;border-radius:6px}
+      textarea{min-height:58px}
+      #probe{display:flex;align-items:center;gap:4px} #probe button{white-space:nowrap}
+      #timeline>details>details summary{padding:7px 10px}
+      #timeline .step{font:12px system-ui}
+      #timeline .elapsed{font-size:11px;color:#bcc4ce}
+      #rebuild{color:#ffae9f}
       details{border-top:1px solid #252b34}
       summary{padding:9px 13px;gap:8px;list-style:none}
       summary::-webkit-details-marker{display:none}
       summary:hover,details[open]{background:#1e232b}
-      summary:after{content:"›";color:#939ba8} details[open] summary:after{transform:rotate(90deg)}
+      summary:after{content:"›";color:#939ba8} details[open]>summary:after{transform:rotate(90deg)}
       .tag{font-weight:600;font-size:11px;min-width:51px;color:#b5c3d4}
       .sync{color:#c6a9ff}.local{color:#6be1ba}.network{color:#8cbfff}.outbox{color:#ffcb83}.warn{color:#ff9e92}
       code,pre,time{font:11.5px/1.5 ui-monospace,monospace}
@@ -60,11 +81,34 @@ export function mount(state, history, clear) {
       </div>
       <div class="line"><code id="last"></code></div>
       <div class="line" id="rows"></div>
+      <nav id="tabs" aria-label="Inspect">
+        <button>Timeline</button><button>Database</button><button>Network</button>
+      </nav>
       <nav aria-label="Filter events">
         <button>All</button><button>Routes</button><button>Sync</button><button>Outbox</button><button>Issues</button>
       </nav>
       <div id="scope" hidden><button id="reset" aria-label="Show all events"></button></div>
       <div id="list"></div>
+      <div id="timeline" class="view" hidden></div>
+      <div id="database" class="view" hidden>
+        <div id="probe"><input id="path" aria-label="Local route" placeholder="/path" autocomplete="off"><button id="check">Check GET</button></div>
+        <div id="availability"></div>
+        <button id="reload">Refresh counts</button>
+        <div id="schema"></div>
+        <textarea id="sql" aria-label="Read-only SQL" spellcheck="false" placeholder="SELECT * FROM articles LIMIT 10"></textarea>
+        <button id="execute">Run SELECT</button><small>Projected tables only · up to 100 rows</small>
+        <div id="result"></div>
+      </div>
+      <div id="controls" class="view" hidden>
+        <aside>Simulate requests across tabs and workers on this origin. The setting persists until you select Online.</aside>
+        <button data-mode="online">Online</button><button data-mode="offline">Offline</button>
+        <button data-mode="slow">Slow +750 ms</button><button data-mode="unavailable">Server 503</button>
+        <aside>Pause automatic reconciliation or run a single cycle.</aside>
+        <button id="pause">Pause sync</button><button id="now">Sync now</button>
+        <aside>Replace local rows and pins with a fresh snapshot. Pending and failed writes block reset.</aside>
+        <button id="rebuild">Reset replica</button>
+      </div>
+      <div id="notice" role="status"></div>
       <footer><small id="count"></small><button id="clear">Clear</button><button id="save">Export JSONL</button></footer>
     </section>
     <button id="badge" aria-label="RWF DevTools" aria-controls="panel" aria-expanded="false">RWF<span id="label"></span></button>`;
@@ -72,9 +116,12 @@ export function mount(state, history, clear) {
   const el = id => root.getElementById(id);
   const set = (id,value) => { el(id).textContent=value; };
   const list = el('list');
-  let filter = 'All', frame, scope;
+  let filter = 'Timeline', frame, scope;
+  const extra=views(root,state,api,row);
   function show(open) {
     el('panel').hidden = !open;
+    if (!open) extra.clear();
+    else if (filter==='Database') extra.load();
     el('badge').setAttribute('aria-expanded',String(open));
     update();
     el(open?'close':'badge').focus();
@@ -82,7 +129,7 @@ export function mount(state, history, clear) {
   el('badge').onclick = () => show(el('panel').hidden);
   el('close').onclick = () => show(false);
   root.addEventListener('keydown',event => { if (event.key==='Escape') show(false); });
-  el('clear').onclick = () => { scope=undefined; clear(); };
+  el('clear').onclick = () => { scope=undefined; extra.clear(); api.clear(); };
   el('save').onclick = () => {
     const link=document.createElement('a');
     link.href=URL.createObjectURL(new Blob(history.map(e=>JSON.stringify(e)+'\n'),{type:'application/x-ndjson'}));
@@ -92,15 +139,17 @@ export function mount(state, history, clear) {
   };
   const buttons = [...root.querySelectorAll('nav button')];
   function select(category, focus) {
+    extra.clear();
     filter=category;
     scope=focus;
     list.scrollTop=0;
+    if (category==='Database') extra.load();
     update();
   }
   for (const button of buttons) button.onclick=()=>select(button.textContent);
-  el('reset').onclick=()=>{ select('All'); buttons[0].focus(); };
+  el('reset').onclick=()=>{ select('All'); buttons.find(b=>b.textContent==='All').focus(); };
   function issue(e) {
-    return e.status>=400 || /\.(error|retry|auth|conflict|rejected|fallback)$/.test(e.event_name);
+    return e.status>=400 || /\.(warning|error|retry|auth|conflict|rejected|fallback)$/.test(e.event_name);
   }
   function explain(e) {
     switch (e.event_name) {
@@ -128,7 +177,7 @@ export function mount(state, history, clear) {
     const info=[e.method,e.route || e.endpoint,e.reason || e.trigger,e.outbox_id?'#'+e.outbox_id:'',
       e.retry_ms?'retry in '+e.retry_ms+' ms':'',e.duration_ms!=null?e.duration_ms+' ms':'',
       e.upserts!=null?'+'+e.upserts+' / −'+e.removals:''].filter(Boolean);
-    item.querySelector('small').textContent=info.join(' ');
+    item.querySelector('small').textContent=e.message || info.join(' ');
     item.querySelector('time').textContent=e.at.slice(11,19);
     const text=explain(e);
     if (text) {
@@ -159,22 +208,37 @@ export function mount(state, history, clear) {
     frame=null;
     const {pending,failed,replica,last_route:last}=state;
     const alert=failed || ['Unavailable','Locked'].includes(replica);
-    host.style.setProperty('--dot',alert?'#ff9e92':pending || !state.online?'#ffcb83':'#6be1ba');
-    set('label',failed?failed+' failed':pending?pending+' pending':!state.online?'Offline':alert?replica:
+    const simulated=state.network!=='online';
+    host.style.setProperty('--dot',alert?'#ff9e92':pending || !state.online || simulated || state.paused?'#ffcb83':'#6be1ba');
+    set('label',failed?failed+' failed':pending?pending+' pending':simulated?'Sim · '+state.network:state.paused?'Paused':!state.online?'Offline':alert?replica:
       last?.source==='local'?'Local':'Server');
     if (el('panel').hidden) return;
-    set('net',state.online?'Online':'Offline');
+    set('net',simulated?'Sim · '+state.network:state.online?'Online':'Offline');
     set('replica',replica);
-    set('sync',state.sync);
+    set('sync',state.paused?'Paused':state.sync);
     set('pending',pending+' queued'+(failed?' · '+failed+' failed':''));
     set('last',last?[last.source==='local'?'Local':'Server',last.method,last.route,last.status].filter(Boolean).join('  '):'Opening…');
     const tables=Object.entries(state.tables);
     el('rows').hidden=!tables.length;
     set('rows','Last sync · '+tables.map(([name,count])=>name.replace(/^article_/,'')+' '+count).join(' · '));
     if (!history.length) scope=undefined;
+    for (const id of ['database','controls']) {
+      const label=id==='database'?'Database':'Network';
+      buttons.find(b=>b.textContent===label).hidden=state.replica==='Disabled';
+    }
     el('scope').hidden=!scope;
     if (scope) set('reset',(scope.key==='sync_id'?'Sync ':'Action ')+scope.id.slice(0,8)+'  ×');
     for (const button of buttons) button.setAttribute('aria-pressed',String(!scope && filter===button.textContent));
+    el('timeline').hidden=filter!=='Timeline';
+    el('database').hidden=filter!=='Database';
+    el('controls').hidden=filter!=='Network';
+    list.hidden=['Timeline','Database','Network'].includes(filter);
+    extra.draw(filter);
+    if (list.hidden) {
+      list.replaceChildren();
+      set('count',history.length+' events · UTC');
+      return;
+    }
     const entries=history.filter(e=>scope?e[scope.key]===scope.id:filter==='All' || (filter==='Issues'?issue(e):
       filter==='Routes'?/^rwf\.(route|live)\./.test(e.event_name):
       filter==='Sync'?/^rwf\.(sync|replica)\./.test(e.event_name):e.event_name.startsWith('rwf.outbox.')));

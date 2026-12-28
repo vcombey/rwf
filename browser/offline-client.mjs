@@ -150,6 +150,7 @@ async function boot() {
   }
   if (response) inspector?.trace('replica.identity',{source:'network',endpoint:'viewer',method:'GET',
     request_id:response.headers.get('X-Request-Id'),status:response.status,duration_ms:Math.round(performance.now()-start)});
+  if (inspector && response?.status===503 && previous && cold) response=null;
   if (response && !response.ok) throw Error('Viewer unavailable');
   viewer = response ? await response.json() : {...previous,csrf:''};
   if (previous && previous.user!==viewer.user) {
@@ -176,6 +177,7 @@ async function boot() {
     inspector?.trace('route.cold',{source:'local',method:'GET',path:location.pathname,status:result.status});
   } else connect();
   ready = true;
+  inspector?.attach((op,input)=>call('inspect',{op,input,path:location.pathname,user:viewer.user}));
   inspector?.trace('replica.ready',{source:'local',routes:routes.length,duration_ms:Math.round(performance.now()-start)});
   notify('offline-ready');
 }

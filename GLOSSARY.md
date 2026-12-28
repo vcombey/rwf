@@ -90,6 +90,15 @@ _Avoid_: Local DB, client cache
 The built-in inspector on HTML pages served by `rwf dev`. Its panel and
 structured browser logs use the same event records.
 
+**Row provenance**:
+The download rules that selected a row in the latest authorized server
+projection. RWF DevTools displays every matching rule and counts a row
+once under the first match when reporting unique totals.
+
+**Action timeline**:
+The events for one browser action, grouped by its diagnostic trace ID,
+including any related reconciliation cycles and replay outcome.
+
 **Reconciliation**:
 The worker checks the session, replays pending writes and updates the
 **Browser replica** from a server snapshot or delta.
