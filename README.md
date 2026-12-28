@@ -207,7 +207,7 @@ Use a fresh output directory for each build. Pass `--app DIR` to choose an appli
 - [browser](browser) contains browser modules. Downloads are [pinned by checksum](tools/archives.json).
 - Run `bash tests/openapi.sh` for the [OpenAPI compatibility corpus](tests/openapi/README.md). It covers selected GitHub operations and Stripe data models, including inline records, typed dictionaries and nullable payloads.
 - Run `bash tests/cli.sh` and `bash tests/formatting.sh` for the launcher and formatter. See [Journal](examples/journal/README.md) for database and browser tests.
-- Build the bilingual site with `bash site/build.sh`, then run `bash site/check.sh`. The default path is `/rwf/`. Set `PAGES_BASE_PATH=''` for a root deployment. The site reads examples directly from the source tree.
+- The [bilingual website](site/app) is an RWF application. Run `bash site/build.sh` then `bash site/check.sh` with a fresh `dist/`. The static export uses `yq` v4 or `yaml2json` and a Linux x86-64 Rattle workspace or Docker/Podman. It compiles the generator and app without proofs, renders each GET route offline in both languages and writes HTML and assets to `dist/` for GitHub Pages. No database or running server is required. The default prefix is `/rwf/`. Export `PAGES_BASE_PATH=''` before both commands for a root deployment.
 
 [MIT license](LICENSE) · [Space Grotesk](site/assets/space-grotesk.OFL.txt) · [Instrument Serif](site/assets/instrument-serif.OFL.txt)
 

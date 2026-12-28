@@ -1,0 +1,320 @@
+#![dialect(Rattle)]
+use crate::rwf::*;
+use crate::website::{document, Site};
+use crate::json::Value;
+
+// The export prepares one localized catalog. Only editorial paragraphs carry
+// inline markup. Source snippets, titles and search strings are ordinary text.
+fn text_of<'a>(value: &'a Value, key: &str) -> &'a str {
+    value.get(key).unwrap().text().unwrap()
+}
+
+fn items<'a>(value: &'a Value, key: &str) -> &'a [Value] {
+    value.get(key).unwrap().list().unwrap()
+}
+
+fn prose(value: &Value, key: &str) -> Html {
+    Html::trusted(text_of(value, key).to_string())
+}
+
+fn chapters(site: &Site) -> Vec<&Value> {
+    items(&site.data, "groups").iter().flat_map(|group| items(group, "pages")).collect()
+}
+
+pub fn count(site: &Site) -> usize { chapters(site).len() }
+
+fn link(site: &Site, page: &Value) -> Html {
+    html! {
+      <a href={site.chapter(text_of(page, "slug"))}>{text_of(page, "label")}</a>
+    }
+}
+
+fn library(site: &Site) -> Html {
+    let mut groups = html! {};
+    for group in items(&site.data, "groups") {
+        let pages = items(group, "pages");
+        groups.append(html! {
+          <div class="nav-group">
+            <h3>{text_of(group, "name")}</h3>
+            <ul>
+              for page in pages {
+                <li>{link(site, page)}</li>
+              }
+            </ul>
+          </div>
+        });
+    }
+    groups
+}
+
+fn layout(site: &Site, route: Url, title: &str, body: Html) -> Html {
+    let language = site.tr("fr", "en");
+    let other = site.root(&format!("{}{}", site.tr("/fr", ""), route.as_str()));
+    let search = site.tr("Search the guide", "Rechercher dans le guide");
+    let label = site.tr("Guide chapters", "Chapitres du guide");
+    document(html! {
+      <html lang={site.locale} hx-boost="true">
+        <head>
+          <meta charset="utf-8" />
+          <meta name="viewport" content="width=device-width, initial-scale=1" />
+          <link rel="icon" href={site.root("/assets/mark.png")} />
+          <title>{title}</title>
+          <link rel="preload" as="style" href={site.root("/assets/landing.css")} />
+          <link rel="stylesheet" href={site.root("/assets/site.css")} />
+          {crate::website::scripts(site)}
+        </head>
+        <body hx-history="false">
+          <a class="skip" href="#contenu">{site.tr("Skip to content", "Aller au contenu")}</a>
+          <header class="mast">
+            <div class="bar">
+              <a class="brand" href={site.link(url!(/))}>RWF<span>{"/ Guide"}</span></a>
+              <a class="guide-language" href={other} hreflang={language} lang={language}>
+                {site.tr("Français", "English")}
+              </a>
+              <form role="search" method="get" action={site.link(url!(/recherche/))}>
+                <input type="search" name="q" value="" aria-label={search} placeholder={search} />
+                <button type="submit">{site.tr("Search", "Rechercher")}</button>
+              </form>
+            </div>
+          </header>
+          <div class="spread">
+            <nav
+              class="library"
+              aria-label={label}
+              hx-target="#guide-page"
+              hx-select="#guide-page > *"
+              hx-swap="innerHTML show:#contenu:top"
+              hx-sync="#guide-page:replace"
+            >
+              <details open="open">
+                <summary>{label}</summary>
+                <a class="overview" href={site.link(url!(/guide/))}>
+                  {site.tr("Guide home", "Accueil du guide")}
+                </a>
+                {library(site)}
+              </details>
+            </nav>
+            <div id="guide-page">{body}</div>
+          </div>
+        </body>
+      </html>
+    })
+}
+
+pub fn results(site: &Site) -> Html {
+    let pages = chapters(site);
+    html! {
+      for page in pages {
+        <li data-search-text={text_of(page, "terms")}>
+          <a href={site.chapter(text_of(page, "slug"))}>{text_of(page, "title")}</a>
+          <p>{prose(page, "intro")}</p>
+        </li>
+      }
+    }
+}
+
+pub fn search(site: &Site) -> Html {
+    let title = site.tr("Search", "Recherche");
+    layout(site, url!(/recherche/), &format!("RWF · {title}"), html! {
+      <main id="contenu">
+        <section data-static-search="">
+          <h1>{title}</h1>
+          <ul class="results">{results(site)}</ul>
+          <p data-search-empty="" hidden="hidden">
+            {site.tr("No chapters found.", "Aucun chapitre trouvé.")}
+          </p>
+        </section>
+      </main>
+      <aside class="outline"></aside>
+    })
+}
+
+// Fragment and repository links are outside the application's route table.
+fn anchor(id: &str, title: &str) -> Html {
+    Html::trusted(format!("<li><a href=\"#{}\">{}</a></li>", escape(id), escape(title)))
+}
+
+fn outline(title: &str, entries: Html) -> Html {
+    html! {
+      <aside class="outline">
+        <nav aria-label={title}>
+          <h2>{title}</h2>
+          <ul>{entries}</ul>
+        </nav>
+      </aside>
+    }
+}
+
+pub fn overview(site: &Site) -> Html {
+    let intro = site.data.get("overview").unwrap();
+    let groups = items(&site.data, "groups");
+    let first = items(&groups[0], "pages");
+    let mut links = html! {};
+    let mut stages = html! {};
+    for group in groups {
+        let name = text_of(group, "name");
+        let id = text_of(group, "id");
+        links.append(anchor(id, name));
+        let pages = items(group, "pages");
+        stages.append(html! {
+          <section class="stage" id={id}>
+            <h2>{name}</h2>
+            <ul>
+              for page in pages {
+                <li>
+                  <a href={site.chapter(text_of(page, "slug"))}>{text_of(page, "title")}</a>
+                  <p>{prose(page, "intro")}</p>
+                </li>
+              }
+            </ul>
+          </section>
+        });
+    }
+    layout(site, url!(/guide/), "Guide · RWF", html! {
+      <main id="contenu">
+        <h1>{text_of(intro, "title")}</h1>
+        <p class="lede">{prose(intro, "intro")}</p>
+        <div class="guide-actions">
+          <a class="start" href={site.chapter(text_of(&first[0], "slug"))}>
+            {text_of(&first[0], "label")}
+          </a>
+          <a class="start-secondary" href={site.chapter(text_of(&first[1], "slug"))}>
+            {text_of(&first[1], "label")}
+          </a>
+        </div>
+        <div class="stages">{stages}</div>
+      </main>
+      {outline(site.tr("Learning Path", "Parcours"), links)}
+    })
+}
+
+fn repository(site: &Site, path: &str, label: &str) -> Html {
+    let repo = text_of(&site.data, "repo");
+    Html::trusted(format!("<a hx-boost=\"false\" href=\"{}/{}\">{}</a>", escape(repo), escape(path), escape(label)))
+}
+
+fn example(site: &Site, part: &Value) -> Html {
+    let code = text_of(part, "code");
+    let Some(file) = part.get("file") else {
+        return html! {
+          <pre><code>{code}</code></pre>
+        };
+    };
+    let path = text_of(part, "path");
+    let line = part.get("line").and_then(|n| n.integer().ok());
+    let source = if file.text().unwrap().starts_with("examples/journal/") {
+        let suffix = line.map(|n| format!(":{n}")).unwrap_or_default();
+        html! {
+          <a hx-boost="false" href={site.source(&format!("{path}{suffix}"))}>
+            {path}
+            {" ↗"}
+          </a>
+        }
+    } else {
+        let suffix = line.map(|n| format!("#L{n}")).unwrap_or_default();
+        repository(site, &format!("{path}{suffix}"), &format!("{path} ↗"))
+    };
+    html! {
+      {source}
+      <pre><code data-language={text_of(part, "language")}>{code}</code></pre>
+    }
+}
+
+fn decisions(site: &Site, page: &Value) -> Html {
+    let refs = items(page, "decisions");
+    let mut links = html! {};
+    if refs.is_empty() { return links; }
+    for item in refs {
+        let path = text_of(item, "path");
+        let number = path.split('-').next().unwrap();
+        let label = format!("ADR {number} · {}", text_of(item, "title"));
+        links.append(html! {
+          <li>{repository(site, &format!("docs/adr/{path}"), &label)}</li>
+        });
+    }
+    html! {
+      <aside class="design-rationale">
+        <strong>{site.tr("Related decisions", "Décisions associées")}</strong>
+        <ul>{links}</ul>
+      </aside>
+    }
+}
+
+fn pager(site: &Site, pages: &[&Value], index: usize) -> Html {
+    let mut previous = html! {};
+    let mut next = html! {};
+    if index > 0 {
+        previous = html! {
+          <small>{site.tr("Previous", "Précédent")}</small>
+          {link(site, pages[index - 1])}
+        };
+    }
+    if let Some(page) = pages.get(index + 1) {
+        next = html! {
+          <small>{site.tr("Next", "Suivant")}</small>
+          {link(site, page)}
+        };
+    }
+    html! {
+      <nav class="pager" aria-label={site.tr("Chapter navigation", "Navigation entre chapitres")}>
+        <div>{previous}</div>
+        <div>{next}</div>
+      </nav>
+    }
+}
+
+pub fn chapter(site: &Site, slug: &str) -> Task<Html> {
+    let pages = chapters(site);
+    let index = pages.iter().position(|p| text_of(p, "slug") == slug).ok_or(Failure::Missing)?;
+    let page = pages[index];
+    let mut sections = html! {};
+    let mut links = html! {};
+    for part in items(page, "parts") {
+        let id = text_of(part, "id");
+        let name = text_of(part, "name");
+        links.append(anchor(id, name));
+        let mut lead = html! {};
+        if !text_of(part, "lead").is_empty() {
+            lead = html! {
+              <p>{prose(part, "lead")}</p>
+            };
+        }
+        sections.append(html! {
+          <section id={id}>
+            <h2>{name}</h2>
+            {lead}
+            {example(site, part)}
+            <p>{prose(part, "detail")}</p>
+          </section>
+        });
+    }
+    let heading = if matches!(page.get("practical"), Some(Value::Bool(true))) {
+        site.tr("Practical notes", "Repères pratiques")
+    } else {
+        site.tr("Troubleshooting", "Dépannage")
+    };
+    links.append(anchor("troubleshooting", heading));
+    let tips = items(page, "tips");
+    let title = text_of(page, "title");
+    Ok(layout(site, url!(/chapitres/{slug.to_string()}/), &format!("{title} · RWF"), html! {
+      <main id="contenu">
+        <a class="context" href={site.link(url!(/guide/))}>
+          {site.tr("RWF Guide", "Guide RWF")}
+        </a>
+        <h1>{title}</h1>
+        <p>{prose(page, "intro")}</p>
+        {sections}
+        <section id="troubleshooting">
+          <h2>{heading}</h2>
+          <ul>
+            for tip in tips {
+              <li>{Html::trusted(tip.text().unwrap().to_string())}</li>
+            }
+          </ul>
+        </section>
+        {decisions(site, page)}
+        {pager(site, &pages, index)}
+      </main>
+      {outline(site.tr("On this page", "Sur cette page"), links)}
+    }))
+}

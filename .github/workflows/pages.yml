@@ -23,7 +23,7 @@ jobs:
           persist-credentials: false
       - uses: actions/configure-pages@v5
         id: pages
-      - name: Build and check both languages
+      - name: Export and check both languages with RWF
         env:
           PAGES_BASE_PATH: ${{ steps.pages.outputs.base_path }}
           POSTHOG_PROJECT_TOKEN: ${{ vars.POSTHOG_PROJECT_TOKEN }}

@@ -7,6 +7,16 @@ repo=$(cd "$(dirname "$0")/.." && pwd -P)
 cd "$root"
 fail() { echo "Broken link $link in $page" >&2; exit 1; }
 jq -e -s 'map(map(.slug)) | .[0]==.[1] and (.[0]|unique|length)==(.[0]|length)' assets/{en,fr}.json >/dev/null
+for locale in en fr; do
+    prefix=
+    if [[ $locale == fr ]]; then prefix=fr/; fi
+    for route in "" guide/ recherche/ code/; do
+        [[ -s ${prefix}${route}index.html ]]
+    done
+    jq -r '.[].slug' "assets/$locale.json" | while read -r slug; do
+        [[ -s ${prefix}chapitres/$slug/index.html ]]
+    done
+done
 # Landing interactions pair the highlighted tokens across code, forms and SQL.
 for page in index.html fr/index.html; do
     grep -q 'data-link="article.author.following"' "$page"
@@ -25,12 +35,15 @@ for page in index.html fr/index.html; do
     done
 done
 for page in code/index.html fr/code/index.html; do
+    grep -Fq "class=\"source-home\" href=\"$base/${page%code/index.html}\"><img src=\"$base/assets/mark.png\"" "$page"
     grep -q 'class="source-tree"' "$page"
     grep -q 'assets/explorer.mjs' "$page"
 done
 diff -u <(git -C "$repo/examples/journal" ls-files) <(jq -r 'keys[]' assets/source.json)
 diff -u <(jq -r '"journal/" + keys[]' assets/source.json) <(tar -tzf assets/journal.tar.gz)
 find . -name index.html | while read -r page; do
+    grep -q '^<!DOCTYPE html>' "$page"
+    grep -q '<html data-rwf-page=""' "$page"
     if grep -Eq '@(lang|root|other|locale|body|library|title|chapters|count)|\{\{[^{}]*\|[^{}]*\}\}' "$page"; then
         echo "Unexpanded marker in $page" >&2
         exit 1

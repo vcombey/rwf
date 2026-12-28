@@ -82,6 +82,9 @@ check_prompt 1280 /
 width 1280
 visit /
 wait_for "document.querySelector('#code-link') && window.htmx"
+wait_for "document.querySelector('.offline-action button:not([hidden])')"
+evaluate "document.querySelector('.offline-action button').click()"
+wait_for "document.querySelector('.offline-demo').dataset.step === '1'"
 evaluate "document.querySelector('#code-link').click()"
 wait_for "document.querySelector('.source-tree [aria-current]')"
 evaluate "$(cat <<'JS'
@@ -178,6 +181,10 @@ wait_for "document.querySelector('aside').offsetWidth"
 evaluate "document.querySelector('[data-path=\"routes/articles/post.rt\"]').click()"
 wait_for "document.querySelector('pre .syntax-parameter') && !document.querySelector('aside').offsetWidth && document.querySelector('pre').scrollWidth <= innerWidth+1"
 
+wait_for "document.querySelector('.source-home img')?.naturalWidth && !document.querySelector('.source-home').textContent.trim()"
+evaluate "document.querySelector('.source-home').click()"
+wait_for "location.href === '$base/' && document.querySelector('#hero-title')"
+
 visit /fr/chapitres/journal/
 wait_for "document.querySelector('#write') && document.body.scrollWidth <= innerWidth"
 visit /fr/guide/
@@ -206,6 +213,9 @@ evaluate "document.querySelector('.library a[href$=\"/journal/\"]').click()"
 wait_for "document.querySelector('#write') && document.querySelector('.guide-language').pathname.endsWith('/chapitres/journal/')"
 evaluate "document.querySelector('#write a').click()"
 wait_for "document.querySelector('[aria-current]')?.dataset.path==='routes/articles/post.rt'"
+wait_for "document.querySelector('.source-home img')?.naturalWidth && !document.querySelector('.source-home').textContent.trim()"
+evaluate "document.querySelector('.source-home').click()"
+wait_for "location.href === '$base/fr/' && document.querySelector('#hero-title')"
 if grep -q 'Runtime.exceptionThrown' "$tmp/events"; then
     jq -r 'select(.method=="Runtime.exceptionThrown") | .params.exceptionDetails.exception.description' "$tmp/events" >&2
     exit 1

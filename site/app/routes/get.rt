@@ -1,0 +1,10 @@
+#![dialect(Rattle)]
+use crate::rwf::*;
+use crate::generated::*;
+use crate::website::Site;
+use crate::landing;
+
+pub async fn action(_config: Config) -> Action<LandingResponse> {
+    let site = Site::load();
+    Ok(LandingResponse::Status200(landing::page(&site)))
+}
