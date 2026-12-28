@@ -57,14 +57,27 @@ try {
     await assert.rejects(api('query',sql));
   assert.equal((await api('query','SELECT count(*) FROM articles'))[0].values.count,51);
   await button('RWF DevTools').click();
+  await panel.getByText('Replica ready',{exact:true}).first().waitFor();
+  await panel.getByText('Session checked',{exact:true}).first().click();
+  const pair=JSON.parse(await panel.locator('.steps details[open] pre').first().textContent());
+  assert.equal(pair.request.event_name,'rwf.sync.request');
+  assert.equal(pair.response.event_name,'rwf.sync.response');
+  assert.equal(pair.request.sync_id,pair.response.sync_id);
+  await panel.getByText('Session checked',{exact:true}).first().click();
+  await shot('initial');
+  await button('Expand inspector').click();
+  await button('Restore inspector').click();
+  await button('Events').click();
+  await button('Sync').click();
+  await panel.getByText('sync.apply',{exact:true}).first().waitFor();
+  await shot('events');
   await button('Database').click();
   await panel.getByText('articles',{exact:true}).click();
   await button('Browse articles').waitFor();
+  await shot('database');
   await button('Check GET').click();
   await panel.getByText(/200 · rendered/).waitFor();
   await shot('probe');
-  await panel.getByText('recent_articles',{exact:true}).evaluate(node=>node.scrollIntoView({block:'start'}));
-  await shot('database');
   await panel.getByLabel('Read-only SQL').fill(statement);
   await button('Run SELECT').click();
   await panel.getByText(/Window 60 ·/).click();
@@ -140,14 +153,29 @@ try {
   assert.ok((await api('health')).issues.some(e=>e.reason==='snapshot_after_write'));
   await button('RWF DevTools').click();
   await button('Timeline').click();
-  await panel.getByText('accepted',{exact:true}).first().click();
+  await panel.getByText('accepted',{exact:true}).first().waitFor();
   await panel.getByText('Saved to outbox',{exact:true}).first().waitFor();
   await shot('timeline');
+  await page.emulateMedia({colorScheme:'dark'});
+  await shot('dark');
+  await page.emulateMedia({colorScheme:'light'});
   await page.setViewportSize({width:375,height:660});
+  await shot('timeline-mobile');
   await button('Network').click();
   const box=await panel.boundingBox();
   assert.ok(box.x>=0 && box.y>=0 && box.x+box.width<=375 && box.y+box.height<=660);
   await shot('mobile');
+  await page.setViewportSize({width:320,height:568});
+  for (const name of ['Timeline','Events','Database','Network']) {
+    await button(name).click();
+    await page.waitForFunction(name=>document.querySelector('rwf-devtools').shadowRoot
+      .querySelector('[data-tab="'+name+'"]').getAttribute('aria-pressed')==='true',name);
+    const overflow=await panel.evaluate(el=>[el,...el.querySelectorAll('nav,footer,.view')]
+      .some(n=>n.scrollWidth>n.clientWidth+1));
+    assert.ok(!overflow,name+' must fit small screens');
+  }
+  await page.keyboard.press('Escape');
+  await panel.waitFor({state:'hidden'});
   for (const value of ['test-window-60','Window 60',username,csrf,statement]) assert.ok(!JSON.stringify(logs).includes(value));
   assert.deepEqual(errors,[]);
   console.log('PASS overlap deduplication, protected reset, pause, replay, diagnostics, timeline, mobile and redaction');

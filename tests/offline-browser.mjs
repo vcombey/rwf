@@ -93,6 +93,7 @@ try {
     const badge=guest.getByRole('button',{name:'RWF DevTools',exact:true});
     await badge.click();
     const panel=guest.getByRole('region',{name:'RWF inspector'});
+    await panel.getByRole('button',{name:'Events',exact:true}).click();
     await panel.getByRole('button',{name:'Sync',exact:true}).click();
     await panel.getByText('sync.apply',{exact:true}).first().click();
     await panel.getByRole('button',{name:'Follow sync'}).click();
@@ -254,6 +255,7 @@ try {
   if (tracing) {
     await conflict.getByRole('button',{name:'RWF DevTools',exact:true}).click();
     const panel=conflict.getByRole('region',{name:'RWF inspector'});
+    await panel.getByRole('button',{name:'Events',exact:true}).click();
     await panel.getByRole('button',{name:'Issues'}).click();
     await panel.getByText('outbox.conflict · 409',{exact:true}).click();
     await panel.getByRole('button',{name:'Follow action'}).click();

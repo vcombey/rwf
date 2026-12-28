@@ -34,7 +34,7 @@ if [[ ${3:-} == dev ]]; then
     # Ship only route templates. No extra OpenAPI request, even on a cold offline start.
     jq -c '.paths | keys' "$spec" | sed 's/^/const templates = /;s/$/;/' > "$dest/devtools.mjs"
     cat "$root/browser/devtools.mjs" >> "$dest/devtools.mjs"
-    cp "$root"/browser/devtools-{panel,diagnostics,network,views}.mjs "$dest/"
+    cp "$root"/browser/devtools-{panel,diagnostics,network,views,style,icons}.mjs "$dest/"
     printf '\nimport "./devtools.mjs";\n' >> "$dest/rwf-htmx.mjs"
     sed -i 's|^const inspect = null;$|import {trace as inspect} from "./devtools.mjs";|' "$dest/rwf-auto-refresh.mjs"
     sed -i "s|^let simulatedOutage=false;$|let simulatedOutage=['offline','unavailable'].includes(window.rwfDevtools.health().network);|" "$dest/rwf-auto-refresh.mjs"

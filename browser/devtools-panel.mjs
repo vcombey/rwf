@@ -1,153 +1,147 @@
-// A shadow root outside <body> keeps the inspector independent of HTMX swaps,
-// Auto Refresh, the application's stylesheet and the HTML history cache.
+// Keep the inspector outside <body> so HTMX and Auto Refresh leave it in place.
 import {views} from './devtools-views.mjs';
+import {style} from './devtools-style.mjs';
+import {icon} from './devtools-icons.mjs';
+
 export function mount(state, history, api) {
-  const host = document.createElement('rwf-devtools');
-  const root = host.attachShadow({mode:'open'});
-  root.innerHTML = `
-    <style>
-      :host{all:initial;position:fixed;left:14px;bottom:14px;z-index:2147483647;
-        color:#f4f5f8;font:13px/1.45 system-ui,sans-serif;color-scheme:dark;direction:ltr}
-      *{box-sizing:border-box} [hidden]{display:none!important}
-      button,summary{cursor:pointer;color:inherit;font:inherit}
-      button{border:0;background:transparent;padding:5px 8px;border-radius:6px}
-      button:hover,button[aria-pressed=true]{color:white;background:#323740}
-      :focus-visible{outline:2px solid #85ddc6;outline-offset:1px}
-      button#badge,section{background:#16191e;border:1px solid #40454c;box-shadow:0 6px 24px #0003}
-      #badge{display:flex;align-items:center;gap:8px;padding:8px 13px;border-radius:24px;
-        font-weight:650;font-size:12px;letter-spacing:.03em}
-      #badge:before{content:"";height:8px;width:8px;border-radius:50%;background:var(--dot)}
-      #badge:hover{border-color:var(--dot)}
-      #label{font-weight:500;letter-spacing:0;border-left:1px solid #444b57;padding-left:9px}
-      section{display:flex;flex-direction:column;width:min(425px,calc(100vw - 28px));
-        max-height:min(595px,calc(100dvh - 82px));border-radius:16px;overflow:auto;margin-bottom:10px}
-      header,footer,nav,summary,.line{display:flex;align-items:center;gap:5px}
-      header{padding:10px 12px 8px 16px;font-weight:650;font-size:14px}
-      #net{margin-left:auto;font-size:12px;font-weight:500;color:var(--dot)}
-      #close{line-height:1;font-size:19px}
-      #stats{display:grid;grid-template-columns:repeat(3,1fr);padding:4px 16px 10px;gap:8px}
-      small{display:block;color:#aab1bf;font-size:11px;font-weight:450}
-      strong{font-size:13px;font-weight:550}
-      .line{padding:7px 16px;border-top:1px solid #313741;color:#bcc4ce;font-size:12px}
-      #last{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-      nav{padding:6px 8px;color:#c1c6d1;border-top:1px solid #313741;font-size:12px}
-      #scope,.links{display:flex;gap:6px;padding:0 12px 8px;font-size:12px}
-      #scope button,.links button{color:#abceff;background:#263142}
-      #scope button:hover,.links button:hover{background:#37465e}
-      #list,.view{background:#101216;overflow:auto;min-height:110px;height:285px;overscroll-behavior:contain}
-      #tabs{gap:4px;flex-wrap:wrap}
-      #tabs button{flex:1;background:#242a33;font-weight:550}
-      #tabs button[aria-pressed=true],#controls button[aria-pressed=true]{color:#8cf0cd;background:#193932}
-      nav{flex-wrap:wrap;gap:2px}
-      #timeline details details{margin-left:14px;border-left:2px solid #324153}
-      #timeline b{font-size:12px;text-transform:capitalize}
-      #controls,#database{padding:10px 12px}
-      .view button{background:#242d38;margin:3px 2px;font-size:12px}
-      .view button:hover{background:#37465e}
-      .view aside,#notice{overflow-wrap:anywhere;padding:7px 8px}
-      #notice{color:#ffcb83;font-size:12px}
-      #notice:empty{display:none}
-      textarea,input{display:block;width:100%;margin:5px 0 4px;background:#1a1f26;color:#c7e4ff;
-        border:1px solid #424e5c;padding:8px;resize:vertical;font:12px/1.5 monospace;border-radius:6px}
-      textarea{min-height:58px}
-      #probe{display:flex;align-items:center;gap:4px} #probe button{white-space:nowrap}
-      #timeline>details>details summary{padding:7px 10px}
-      #timeline .step{font:12px system-ui}
-      #timeline .elapsed{font-size:11px;color:#bcc4ce}
-      #rebuild{color:#ffae9f}
-      details{border-top:1px solid #252b34}
-      summary{padding:9px 13px;gap:8px;list-style:none}
-      summary::-webkit-details-marker{display:none}
-      summary:hover,details[open]{background:#1e232b}
-      summary:after{content:"›";color:#939ba8} details[open]>summary:after{transform:rotate(90deg)}
-      .tag{font-weight:600;font-size:11px;min-width:51px;color:#b5c3d4}
-      .sync{color:#c6a9ff}.local{color:#6be1ba}.network{color:#8cbfff}.outbox{color:#ffcb83}.warn{color:#ff9e92}
-      code,pre,time{font:11.5px/1.5 ui-monospace,monospace}
-      code{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-      .info{min-width:0;flex:1}
-      time{color:#aab1bf;font-size:10px}
-      pre{margin:0;padding:0 13px 10px;white-space:pre-wrap;overflow-wrap:anywhere;color:#c5cad6}
-      footer{padding:7px 9px;border-top:1px solid #313741;font-size:12px}
-      footer small{margin:0 auto 0 6px}
-      p{text-align:center;color:#aab1bf;padding:16px}
-      aside{font-size:12px;padding:0 13px 10px;color:#d4d8de}
-    </style>
+  const host=document.createElement('rwf-devtools');
+  const root=host.attachShadow({mode:'open'});
+  const el=id=>root.getElementById(id);
+  const set=(id,value)=>{el(id).textContent=value};
+  const tool=(id,name,symbol=id)=>`<button id="${id}" title="${name}" aria-label="${name}">${icon(symbol)}</button>`;
+  const tabs=['Timeline','Events','Database','Network'];
+  const filters=['All','Routes','Sync','Outbox','Issues'];
+  const modes=[
+    ['online','network','Online','Normal connection'],
+    ['slow','slow','Slow network','+750 ms per request'],
+    ['offline','offline','Offline','Drop requests'],
+    ['unavailable','server','Server unavailable','HTTP 503']
+  ];
+  root.innerHTML=`
+    <style>${style}</style>
     <section id="panel" role="region" aria-label="RWF inspector" hidden>
-      <header>RWF DevTools<span id="net"></span><button id="close" aria-label="Close inspector">×</button></header>
-      <div id="stats">
-        <div><small>PGlite</small><strong id="replica"></strong></div>
-        <div><small>Reconciliation</small><strong id="sync"></strong></div>
-        <div><small>Outbox</small><strong id="pending"></strong></div>
+      <header>
+        <span class="brand">${icon('orbit')}<b>RWF</b> DevTools</span>
+        <span id="net"></span>
+        ${tool('expand','Expand inspector')}${tool('close','Close inspector')}
+      </header>
+      <nav id="tabs" aria-label="Inspector views">
+        ${tabs.map(name=>`<button data-tab="${name}">${icon(name.toLowerCase())}${name}</button>`).join('')}
+      </nav>
+      <div id="timeline" class="view"></div>
+      <div id="events" hidden>
+        <nav id="filters" aria-label="Filter events">
+          ${filters.map(name=>`<button>${name}</button>`).join('')}
+        </nav>
+        <div id="scope" hidden><button id="reset" aria-label="Show all events"><span></span>${icon('close')}</button></div>
+        <div id="list" class="view"></div>
+        <div class="toolbar">
+          <small id="count"></small>
+          <button id="clear">${icon('clear')}Clear</button>
+          <button id="save">${icon('save')}Export JSONL</button>
+        </div>
       </div>
-      <div class="line"><code id="last"></code></div>
-      <div class="line" id="rows"></div>
-      <nav id="tabs" aria-label="Inspect">
-        <button>Timeline</button><button>Database</button><button>Network</button>
-      </nav>
-      <nav aria-label="Filter events">
-        <button>All</button><button>Routes</button><button>Sync</button><button>Outbox</button><button>Issues</button>
-      </nav>
-      <div id="scope" hidden><button id="reset" aria-label="Show all events"></button></div>
-      <div id="list"></div>
-      <div id="timeline" class="view" hidden></div>
       <div id="database" class="view" hidden>
-        <div id="probe"><input id="path" aria-label="Local route" placeholder="/path" autocomplete="off"><button id="check">Check GET</button></div>
-        <div id="availability"></div>
-        <button id="reload">Refresh counts</button>
+        <div class="heading"><h2>Replica</h2><small id="size"></small>${tool('reload','Refresh counts','sync')}</div>
         <div id="schema"></div>
-        <textarea id="sql" aria-label="Read-only SQL" spellcheck="false" placeholder="SELECT * FROM articles LIMIT 10"></textarea>
-        <button id="execute">Run SELECT</button><small>Projected tables only · up to 100 rows</small>
-        <div id="result"></div>
+        <div id="pins"></div>
+        <div class="group">
+          <h2>Local route</h2>
+          <div id="probe"><input id="path" aria-label="Local route" placeholder="/path" autocomplete="off"><button id="check">Check GET</button></div>
+          <div id="availability"></div>
+        </div>
+        <div class="group">
+          <h2>SQL editor</h2>
+          <textarea id="sql" aria-label="Read-only SQL" spellcheck="false" placeholder="SELECT * FROM articles LIMIT 10"></textarea>
+          <div class="pair"><small>Read only · 100 rows max</small><button id="execute" class="primary">${icon('play')}Run SELECT</button></div>
+          <div id="result"></div>
+        </div>
       </div>
       <div id="controls" class="view" hidden>
-        <aside>Simulate requests across tabs and workers on this origin. The setting persists until you select Online.</aside>
-        <button data-mode="online">Online</button><button data-mode="offline">Offline</button>
-        <button data-mode="slow">Slow +750 ms</button><button data-mode="unavailable">Server 503</button>
-        <aside>Pause automatic reconciliation or run a single cycle.</aside>
-        <button id="pause">Pause sync</button><button id="now">Sync now</button>
-        <aside>Replace local rows and pins with a fresh snapshot. Pending and failed writes block reset.</aside>
-        <button id="rebuild">Reset replica</button>
+        <div class="group">
+          <h2>Connection</h2>
+          <p>Applies to all tabs on this origin, including after reload.</p>
+          <div class="modes">
+            ${modes.map(([mode,symbol,label,note])=>`<button data-mode="${mode}" aria-label="${mode==='slow'?'Slow +750 ms':mode==='unavailable'?'Server 503':label}">
+              ${icon(symbol)}<span>${label}</span><small>${note}</small><i></i>
+            </button>`).join('')}
+          </div>
+        </div>
+        <div class="group">
+          <h2>Reconciliation</h2>
+          <p id="sync-note"></p>
+          <div class="pair"><button id="pause">${icon('pause')}<span></span></button><button id="now">${icon('sync')}Sync now</button></div>
+        </div>
+        <div class="group pair">
+          <div><h2>Reset local data</h2><p id="reset-note"></p></div>
+          <button id="rebuild">Reset replica</button>
+        </div>
       </div>
       <div id="notice" role="status"></div>
-      <footer><small id="count"></small><button id="clear">Clear</button><button id="save">Export JSONL</button></footer>
+      <footer>
+        <button id="db-status" title="Inspect replica">${icon('database')}<span></span></button>
+        <button id="sync-status" title="View sync events">${icon('sync')}<span></span></button>
+        <button id="write-status" title="View outbox">${icon('outbox')}<span></span></button>
+        <button id="issues" title="View issues">${icon('issues')}<span></span></button>
+      </footer>
     </section>
-    <button id="badge" aria-label="RWF DevTools" aria-controls="panel" aria-expanded="false">RWF<span id="label"></span></button>`;
+    <button id="badge" aria-label="RWF DevTools" aria-controls="panel" aria-expanded="false">
+      ${icon('orbit')}<b>RWF</b><span id="label"></span>
+    </button>`;
   document.documentElement.append(host);
-  const el = id => root.getElementById(id);
-  const set = (id,value) => { el(id).textContent=value; };
-  const list = el('list');
-  let filter = 'Timeline', frame, scope;
+  const list=el('list'), panel=el('panel');
+  let view='Timeline',filter='All',frame,scope;
   const extra=views(root,state,api,row);
   function show(open) {
-    el('panel').hidden = !open;
+    panel.hidden=!open;
     if (!open) extra.clear();
-    else if (filter==='Database') extra.load();
+    else if (view==='Database') extra.load();
     el('badge').setAttribute('aria-expanded',String(open));
-    update();
+    // Reopening after an offline edit must expose current control states immediately.
+    if (frame) cancelAnimationFrame(frame);
+    draw();
     el(open?'close':'badge').focus();
   }
-  el('badge').onclick = () => show(el('panel').hidden);
-  el('close').onclick = () => show(false);
-  root.addEventListener('keydown',event => { if (event.key==='Escape') show(false); });
-  el('clear').onclick = () => { scope=undefined; extra.clear(); api.clear(); };
-  el('save').onclick = () => {
+  el('badge').onclick=()=>show(panel.hidden);
+  el('close').onclick=()=>show(false);
+  el('expand').onclick=()=>{
+    const wide=panel.classList.toggle('wide');
+    const label=wide?'Restore inspector':'Expand inspector';
+    el('expand').title=label;
+    el('expand').setAttribute('aria-label',label);
+    el('expand').innerHTML=icon(wide?'shrink':'expand');
+  };
+  root.addEventListener('keydown',event=>{
+    if (event.key==='Escape' && !panel.hidden) {
+      event.stopPropagation();
+      show(false);
+    }
+  });
+  el('clear').onclick=()=>{scope=undefined; api.clear()};
+  el('save').onclick=()=>{
     const link=document.createElement('a');
     link.href=URL.createObjectURL(new Blob(history.map(e=>JSON.stringify(e)+'\n'),{type:'application/x-ndjson'}));
     link.download='rwf-trace.jsonl';
     link.click();
     setTimeout(()=>URL.revokeObjectURL(link.href),1000);
   };
-  const buttons = [...root.querySelectorAll('nav button')];
-  function select(category, focus) {
-    extra.clear();
+  const nav=[...el('tabs').children], options=[...el('filters').children];
+  function select(name,category='All',focus) {
+    if (view!==name) extra.clear();
+    view=name;
     filter=category;
     scope=focus;
     list.scrollTop=0;
-    if (category==='Database') extra.load();
+    if (view==='Database') extra.load();
     update();
   }
-  for (const button of buttons) button.onclick=()=>select(button.textContent);
-  el('reset').onclick=()=>{ select('All'); buttons.find(b=>b.textContent==='All').focus(); };
+  for (const button of nav) button.onclick=()=>select(button.dataset.tab);
+  for (const button of options) button.onclick=()=>select('Events',button.textContent);
+  el('reset').onclick=()=>{select('Events'); options[0].focus()};
+  el('db-status').onclick=()=>select('Database');
+  el('sync-status').onclick=()=>select('Events','Sync');
+  el('write-status').onclick=()=>select('Events','Outbox');
+  el('issues').onclick=()=>select('Events','Issues');
   function issue(e) {
     return e.status>=400 || /\.(warning|error|retry|auth|conflict|rejected|fallback)$/.test(e.event_name);
   }
@@ -194,7 +188,7 @@ export function mount(state, history, api) {
         button.textContent=label;
         button.onclick=()=>{
           item.open=false;
-          select('All',{key,id:e[key]});
+          select('Events','All',{key,id:e[key]});
           requestAnimationFrame(()=>el('reset').focus());
         };
         links.append(button);
@@ -204,41 +198,47 @@ export function mount(state, history, api) {
     item.querySelector('pre').textContent=JSON.stringify(e,null,2);
     return item;
   }
+  function status(id,label,warning=false) {
+    const button=el(id);
+    button.querySelector('span').textContent=label;
+    button.classList.toggle('warn',warning);
+  }
   function draw() {
     frame=null;
     const {pending,failed,replica,last_route:last}=state;
-    const alert=failed || ['Unavailable','Locked'].includes(replica);
-    const simulated=state.network!=='online';
-    host.style.setProperty('--dot',alert?'#ff9e92':pending || !state.online || simulated || state.paused?'#ffcb83':'#6be1ba');
-    set('label',failed?failed+' failed':pending?pending+' pending':simulated?'Sim · '+state.network:state.paused?'Paused':!state.online?'Offline':alert?replica:
+    const unavailable=['Unavailable','Locked'].includes(replica);
+    const offline=state.network!=='online' || !state.online;
+    host.dataset.signal=failed || unavailable?'error':pending || offline || state.paused?'busy':'ok';
+    const connection=state.network==='online'?(state.online?'Online':'Offline'):
+      ({offline:'Offline',slow:'Slow',unavailable:'503'})[state.network]+' · Sim';
+    set('label',failed?failed+' failed':pending?pending+' pending':offline?connection:state.paused?'Paused':unavailable?replica:
       last?.source==='local'?'Local':'Server');
-    if (el('panel').hidden) return;
-    set('net',simulated?'Sim · '+state.network:state.online?'Online':'Offline');
-    set('replica',replica);
-    set('sync',state.paused?'Paused':state.sync);
-    set('pending',pending+' queued'+(failed?' · '+failed+' failed':''));
-    set('last',last?[last.source==='local'?'Local':'Server',last.method,last.route,last.status].filter(Boolean).join('  '):'Opening…');
-    const tables=Object.entries(state.tables);
-    el('rows').hidden=!tables.length;
-    set('rows','Last sync · '+tables.map(([name,count])=>name.replace(/^article_/,'')+' '+count).join(' · '));
-    if (!history.length) scope=undefined;
-    for (const id of ['database','controls']) {
-      const label=id==='database'?'Database':'Network';
-      buttons.find(b=>b.textContent===label).hidden=state.replica==='Disabled';
+    if (panel.hidden) return;
+    set('net',connection);
+    el('net').classList.toggle('warn',offline);
+    const disabled=replica==='Disabled';
+    for (const button of nav) {
+      button.hidden=disabled && ['Database','Network'].includes(button.dataset.tab);
+      button.setAttribute('aria-pressed',String(view===button.dataset.tab));
     }
-    el('scope').hidden=!scope;
-    if (scope) set('reset',(scope.key==='sync_id'?'Sync ':'Action ')+scope.id.slice(0,8)+'  ×');
-    for (const button of buttons) button.setAttribute('aria-pressed',String(!scope && filter===button.textContent));
-    el('timeline').hidden=filter!=='Timeline';
-    el('database').hidden=filter!=='Database';
-    el('controls').hidden=filter!=='Network';
-    list.hidden=['Timeline','Database','Network'].includes(filter);
-    extra.draw(filter);
-    if (list.hidden) {
+    for (const id of ['db-status','sync-status','write-status']) el(id).hidden=disabled;
+    status('db-status','PGlite '+replica.toLowerCase(),unavailable);
+    status('sync-status',state.paused?'Paused':state.sync==='Current'?'Synced':state.sync,state.sync==='Retrying');
+    status('write-status',failed?failed+' failed':pending+' queued',failed>0);
+    el('write-status').title=failed?failed+' failed, '+pending+' queued':'View outbox';
+    const issues=history.filter(issue).length;
+    status('issues',String(issues),issues>0);
+    el('issues').setAttribute('aria-label','View issues ('+issues+')');
+    for (const name of tabs) el(name==='Network'?'controls':name.toLowerCase()).hidden=view!==name;
+    extra.draw(view);
+    if (view!=='Events') {
       list.replaceChildren();
-      set('count',history.length+' events · UTC');
       return;
     }
+    if (!history.length) scope=undefined;
+    el('scope').hidden=!scope;
+    if (scope) el('reset').querySelector('span').textContent=(scope.key==='sync_id'?'Sync ':'Action ')+scope.id.slice(0,8);
+    for (const button of options) button.setAttribute('aria-pressed',String(!scope && filter===button.textContent));
     const entries=history.filter(e=>scope?e[scope.key]===scope.id:filter==='All' || (filter==='Issues'?issue(e):
       filter==='Routes'?/^rwf\.(route|live)\./.test(e.event_name):
       filter==='Sync'?/^rwf\.(sync|replica)\./.test(e.event_name):e.event_name.startsWith('rwf.outbox.')));

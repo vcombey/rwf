@@ -3,7 +3,9 @@
 Run `rwf dev` and open an HTML page on localhost. Click **RWF** at the bottom
 left or focus the button with Tab and press Enter. Escape closes the panel
 when focus is inside it. The panel runs in the page, including the offline
-shell. It needs no extension. `rwf build` omits the inspector modules and row provenance.
+shell. It needs no extension. The panel follows the system color scheme.
+On larger screens, use the expand button beside Close for more space.
+`rwf build` omits the inspector modules and row provenance.
 
 ## Read the panel
 
@@ -12,23 +14,25 @@ describe the last route response. A green indicator alone cannot tell you
 whether the server answered. A page may render locally while a separate
 request checks the server. With no `offline.rt`, PGlite stays disabled.
 
-| Filter | What to look for |
+| View | What to look for |
 | --- | --- |
-| Timeline | Expand a user action for local rendering, the HTTP result, replay and related sync cycles |
+| Timeline | The latest action opens first. On a fresh page the timeline shows document loading, Wasm startup and initial sync. |
+| Events | Filter individual records by Routes, Sync, Outbox or Issues. Export the entire history or clear it. |
 | Database | Inspect projected tables and rules, run a read-only query or probe a local GET |
 | Network | Simulate a connection, pause reconciliation, sync once or reset the replica |
-| Routes | Document loads, HTMX requests, fallback reasons, local renders and WebSocket refreshes |
-| Sync | Replica startup, session checks, snapshot and delta requests, local application and retry delays |
-| Outbox | Durable writes, HTTP replay, accepted writes, conflicts and rejections |
-| Issues | Failed requests, local fallback, retry, authentication and conflict events |
 
-Expand a row for its JSON. Use **Follow action** to isolate one route and
+Bars compare each duration to the longest measured step in that action.
+Durations can overlap. A request and its immediate response share a line
+in **Timeline**. Expand it to inspect both JSON records. The bottom status
+bar links to PGlite, sync cycles, queued writes and issues.
+
+In **Events**, use **Follow action** to isolate one route and
 its queued write by `trace_id`. On a replay event, **Follow sync** switches
 to the reconciliation cycle that sent it, grouped by `sync_id`. Select any
 filter or dismiss the active ID to leave this view.
 
-**Last sync** counts rows in the most recent
-server projection. Local edits can change the current PGlite rows until the
+**Events → Sync** shows the last server projection in the JSON of
+`rwf.sync.apply`. Local edits can change the current PGlite rows until the
 next reconciliation. **Clear** clears the document's event history. It
 leaves the replica, queued writes and the browser console alone.
 **Export JSONL** downloads the entire retained history, including events
@@ -120,7 +124,7 @@ transaction. It does not navigate or pin the URL. A local 404 cannot prove
 whether the server has a matching row. Visit the URL online and wait for
 sync. Expand **articles** to see how `visited_article` adds the extra row.
 
-Use **Run SELECT** to inspect the row and all matching rules.
+Use **Run SELECT** or Ctrl/Command+Enter to inspect the row and all matching rules.
 
 ```sql
 SELECT title, slug FROM articles WHERE slug = 'test-window-60'

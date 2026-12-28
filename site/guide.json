@@ -893,8 +893,8 @@
             "Attendez l’événement <code>rwf:offline-ready</code> avant de couper le réseau. La première visite télécharge PGlite et enregistre la copie initiale dans IndexedDB."
           ],
           [
-            "In <code>rwf dev</code>, open RWF at the bottom left. Routes shows whether the server or PGlite answered. Sync shows snapshots and deltas. In Outbox, expand a replay and select Follow action for the original edit or Follow sync for the reconciliation cycle. Use Export JSONL or <code>window.rwfDevtools.snapshot()</code> for the last 250 events.",
-            "Avec <code>rwf dev</code>, ouvrez RWF en bas à gauche. Routes indique si la réponse vient du serveur ou de PGlite. Sync distingue la copie initiale des mises à jour. Dans Outbox, dépliez un renvoi au serveur. Follow action retrouve la modification initiale et Follow sync affiche le cycle de réconciliation. Retrouvez les 250 derniers événements avec Export JSONL ou <code>window.rwfDevtools.snapshot()</code>."
+            "In <code>rwf dev</code>, open RWF at the bottom left. Timeline opens the latest action or the page load. In Events, filter by Routes, Sync, Outbox or Issues. Expand a replay and select Follow action for the original edit or Follow sync for the reconciliation cycle. Use Export JSONL or <code>window.rwfDevtools.snapshot()</code> for the last 250 events.",
+            "Avec <code>rwf dev</code>, ouvrez RWF en bas à gauche. Timeline affiche la dernière action ou le chargement de la page. Dans Events, filtrez par Routes, Sync, Outbox ou Issues. Dépliez un renvoi au serveur. Follow action retrouve la modification initiale et Follow sync affiche le cycle de réconciliation. Retrouvez les 250 derniers événements avec Export JSONL ou <code>window.rwfDevtools.snapshot()</code>."
           ],
           [
             "In Database, Check GET probes an article locally without subscribing. An absent article may be outside the download window. Open it online, then expand articles to find the matching rules and their lines in offline.rt. Run SELECT reads only projected data.",
