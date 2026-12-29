@@ -131,7 +131,7 @@ Rattle requires Linux x86-64 with AVX2. On ARM, the container runtime must suppo
 
 ### Native toolchain
 
-On Linux x86-64, `rwf start` detects `rattle` on PATH or uses `RATTLE_ROOT`. For a native setup, prepare a writable [Rattle workspace at 3237c14](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle) with its compiler and pinned Bazel version. Install jq, either yaml2json (Haskell yaml) or Mike Farah’s yq v4, curl, tar and OpenSSL. Install PostgreSQL 14+ for SQL apps, plus libcurl and OpenSSL development headers for Journal. The formatter also uses Chrome or Chromium. Set `CHROMIUM` to its executable if needed.
+On Linux x86-64, `rwf start` detects `rattle` on PATH or uses `RATTLE_ROOT`. For a native setup, prepare a writable [Rattle workspace at 3237c14](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle) with its compiler and pinned Bazel version. Install jq, either yaml2json (Haskell yaml) or Mike Farah’s yq v4, curl, tar and OpenSSL. Install PostgreSQL 14+ for SQL apps. Journal requires PostgreSQL 15+ for security invoker views, plus libcurl and OpenSSL development headers. The formatter also uses Chrome or Chromium. Set `CHROMIUM` to its executable if needed.
 
 For `rwf dev`, `check`, `generate`, `sync` and `build`, set `RATTLE_ROOT` to the directory containing `MODULE.bazel` and `build/rattle`. For SQL, use a dedicated local role and database with temporary object privileges. The driver requires passwordless loopback connections. Leave authentication on existing instances unchanged.
 
@@ -237,7 +237,7 @@ and queued writes. Expand an event to see its IDs or export the latest 250
 events as JSON Lines. In the console, use `window.rwfDevtools.snapshot()`.
 See [how to trace a write across reconnection](docs/devtools.md).
 **Timeline** groups actions and replay. **Database** explains row membership
-using rules from `offline.rt`, probes local GET routes and runs bounded
+using SQL views and rules from `offline.rt`, probes local GET routes and runs bounded
 read-only queries. **Network** simulates outages and latency across tabs.
 Use `window.rwfDevtools.health()` for warnings or connect the optional
 [stdio MCP server and Playwright helpers](docs/devtools.md#optional-mcp-server-and-playwright-helpers).
@@ -246,8 +246,15 @@ The inspector and row provenance are omitted from `rwf build`.
 ## Offline routes (experimental)
 
 [Journal](examples/journal/README.md) opts in through [offline.rt](examples/journal/offline.rt).
-A **Browser replica** stores projected PostgreSQL rows in PGlite. A **Sync scope** lists
-columns and **Sync slices** select keys under the restricted PostgreSQL role. During
+A **Browser replica** stores projected PostgreSQL rows in PGlite. Journal defines each
+**Eager view** in a [PostgreSQL 15+ migration](examples/journal/migrations/002_eager.sql).
+The view `offline.articles` selects original columns from `public.articles`, including
+the primary key. Reads use `rwf_sync` with the viewer’s row policies. Select required
+parents explicitly. Pair each view with a synchronous [refresh predicate](examples/journal/eager/article_comments.rt)
+in `eager/<table>.rt`. RWF checks dependent views when an upstream result changes.
+Use `rwf db check` to validate projections, grants and fixture constraints.
+
+During
 **Offline fallback**, the same HTML actions run as Wasm and a **Mutation outbox**
 queues signed-in writes for HTTP replay. See the [implementation status and limits](docs/local-first.md).
 

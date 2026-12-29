@@ -114,8 +114,9 @@ rows and the disk space occupied by projected tables and indexes. This size
 excludes the browser cache, runtime and outbox. The pin budget applies
 separately to each parameter.
 
-During a dev sync, PostgreSQL tags the keys from each rule and joins them
-to the final authorized projection under the same restricted role. The
+During a dev sync, the inspector links each row to its PostgreSQL view in
+the migration and to matching on-demand rules in `offline.rt`. These rules
+run under the same restricted role. The
 revision includes rule membership so an unchanged article can gain or lose
 a reason during a delta. The inspector assigns each row to its first
 matching rule for the **unique** count. **Matched** counts include overlaps.

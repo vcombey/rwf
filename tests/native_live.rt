@@ -4,6 +4,10 @@ static COUNTS: Mutex<[usize; 5]> = Mutex::new([0; 5]);
 pub fn count(index: usize) { COUNTS.lock().unwrap()[index] += 1; }
 fn calls() -> [usize; 5] { std::mem::replace(&mut *COUNTS.lock().unwrap(), [0; 5]) }
 
+static VIEWS: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
+pub fn count_view(name: &'static str) { VIEWS.lock().unwrap().push(name); }
+fn queries() -> Vec<&'static str> { std::mem::take(&mut *VIEWS.lock().unwrap()) }
+
 pub async fn test() {
     fn notice(table: &str) -> Arc<RefreshEvent> {
         Arc::new(RefreshEvent { table: table.to_string(), payload: None, bytes: 0 })
@@ -244,17 +248,29 @@ pub async fn test() {
 
     // Consume a real snapshot while #2 remains invisible. Send its complete
     // revision map back so only the late commit can appear in the delta.
+    // This test drives LISTEN and publication manually in consume().
+    STARTED.store(true, Ordering::Release);
+    READY.store(true, Ordering::Release);
     let mut sync = Map::new();
     sync.insert("x-rwf-sync".to_string(), crate::offline_plan::SCHEMA.to_string());
     let snapshot = crate::offline::endpoint("POST","/_rwf/sync/snapshot",&sync,"{}","en").await;
     assert_eq!(snapshot.status, 200);
     assert!(snapshot.body.contains("early-on-B") && !snapshot.body.contains("late-on-A"));
-    let known = db.query("WITH revisions AS (
+    async fn revisions(db: &mut postgres::Database, body: String) -> String {
+        let known = db.query("WITH revisions AS (
         SELECT row->>'tbl' AS tbl, jsonb_object_agg(row->>'k',row->>'revision') AS items
         FROM jsonb_array_elements($1::jsonb->'changes') row GROUP BY 1)
         SELECT (($1::jsonb - 'changes') || jsonb_build_object('known',jsonb_object_agg(tbl,items)))::text FROM revisions",
-        &[Some(snapshot.body)]).await.unwrap();
-    let request = known[0][0].as_deref().unwrap();
+        &[Some(body)]).await.unwrap();
+        known[0][0].clone().unwrap()
+    }
+    let known = revisions(&mut db, snapshot.body).await;
+    let request = known.as_str();
+
+    assert_eq!(queries().len(), 5);
+    let idle = crate::offline::endpoint("POST","/_rwf/sync/delta",&sync,request,"en").await;
+    assert_eq!(idle.status, 200);
+    assert!(queries().is_empty());
 
     a.query("COMMIT", &[]).await.unwrap();
     let late = consume(&mut listener, &mut cursor, 2).await;
@@ -267,11 +283,15 @@ pub async fn test() {
     assert_eq!(data.get("cursor").unwrap().text().unwrap(), "3");
     assert_eq!(data.get("changes").unwrap().list().unwrap().len(), 1);
     assert!(delta.body.contains("late-on-A"));
+    assert_eq!(queries(), vec!["article_comments", "users"]);
     println!("PASS commits 1,3,2: one shared lookup, no GET/SQL/render for B, refreshed A and HTTP delta at cursor 3");
 
     // A listener reconnect invalidates the in-memory cursor. Full recovery
     // must render even though the last ordinary predicate would say no.
     invalidate_log();
+    let recovered = crate::offline::endpoint("POST","/_rwf/sync/delta",&sync,request,"en").await;
+    assert!(recovered.body.contains("late-on-A"));
+    assert_eq!(queries().len(), 5);
     let gap = since(&mut cursor);
     assert!(gap.is_none());
     assert!(replay(&headers, key, "-", gap.as_deref()).await.unwrap().unwrap().1.contains("late-on-A"));
@@ -347,6 +367,31 @@ pub async fn test() {
     ));
     subscribe("-1", &mut subs).unwrap();
     assert!(subs.is_empty());
+    // Move the existing article out of the guest window. Its comments are
+    // irrelevant until a change to the article alone brings it back in.
+    db.query("INSERT INTO articles(author_id,title,body,created_at)
+        SELECT id,'Newer','body',now()+interval '1 day' FROM users,generate_series(1,50)
+        WHERE email=$1", &[Some(email.clone())]).await.unwrap();
+    listener.query("SELECT 1",&[]).await.unwrap();
+    assert_eq!(listener.pending().await.unwrap().len(), 50);
+    invalidate_log();
+    let window = crate::offline::endpoint("POST","/_rwf/sync/snapshot",&sync,"{}","en").await;
+    assert_eq!(window.status, 200);
+    assert!(!window.body.contains("late-on-A"));
+    let known = revisions(&mut db, window.body).await;
+    assert_eq!(queries().len(), 5);
+    publish(change(&mut db, &mut listener, comment,
+        &[Some(slug.clone()),Some("outside-window".to_string())]).await);
+    let skipped = crate::offline::endpoint("POST","/_rwf/sync/delta",&sync,&known,"en").await;
+    assert_eq!(skipped.status, 200);
+    assert!(queries().is_empty());
+    publish(change(&mut db, &mut listener,
+        "UPDATE articles SET created_at=now()+interval '2 days' WHERE slug=$1", &[Some(slug.clone())]).await);
+    let moved = crate::offline::endpoint("POST","/_rwf/sync/delta",&sync,&known,"en").await;
+    assert_eq!(moved.status, 200);
+    assert!(moved.body.contains("outside-window"));
+    assert_eq!(queries(), vec!["articles", "article_comments", "article_favorites", "users"]);
+    println!("PASS ignored out-of-window comment and refreshed dependent views on top-50 change");
     db.query("DELETE FROM users WHERE email=$1", &[Some(email)]).await
         .unwrap();
     println!(

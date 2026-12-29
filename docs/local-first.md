@@ -2,9 +2,9 @@
 
 **État expérimental.** Journal sert les pages depuis le serveur tant qu’il répond. Après une première visite en ligne, le navigateur peut exécuter 14 routes HTML avec WebAssembly et PGlite. Pour essayer le mode hors ligne, suivre [le guide de Journal](../examples/journal/README.md#run-locally) et attendre l’événement `rwf:offline-ready`.
 
-**Que reçoit le navigateur ?** [La configuration](../examples/journal/offline.rt) sélectionne les 50 articles les plus récents, les articles du visiteur, son profil et ses abonnements. Les 20 derniers slugs et les 20 derniers noms de profil visités ajoutent les articles correspondants et jusqu’à 30 articles par profil. Les commentaires, favoris et profils liés complètent cet ensemble. Les doublons sont éliminés par clé primaire. La limite de 50 ne borne donc ni le nombre total de lignes ni le nombre d’octets. La [migration](../examples/journal/migrations/001_offline.sql) exclut les adresses électroniques et les empreintes des mots de passe et limite les abonnements au visiteur.
+**Que reçoit le navigateur ?** [Les vues SQL](../examples/journal/migrations/002_eager.sql) sélectionnent les 50 articles les plus récents, les articles du visiteur, son profil et ses abonnements. Les 20 derniers slugs et les 20 derniers noms de profil visités ajoutent les articles correspondants et jusqu’à 30 articles par profil. Les commentaires, favoris et profils liés complètent cet ensemble. Chaque vue doit renvoyer une seule ligne par clé primaire. Un doublon interrompt la synchronisation. La limite de 50 ne borne donc ni le nombre total de lignes ni le nombre d’octets. La [migration](../examples/journal/migrations/001_offline.sql) exclut les adresses électroniques et les empreintes des mots de passe et limite les abonnements au visiteur.
 
-**Limites actuelles.** Le serveur recalcule les fenêtres par visiteur à chaque synchronisation HTTP. La taille des requêtes est limitée à 1 Mio, y compris les clés et empreintes des lignes déjà reçues. Le runtime conserve les conflits et signale les erreurs par des événements DOM. Journal ne fournit pas encore d’interface de résolution. Les données remises au navigateur restent consultables par toute personne ayant accès à son profil, y compris hors connexion. Une révocation à distance ne peut effacer une copie déjà téléchargée.
+**Limites actuelles.** Le serveur relit en entier chaque vue invalidée pour ce visiteur. La taille des requêtes est limitée à 1 Mio, y compris les clés et empreintes des lignes déjà reçues. Le runtime conserve les conflits et signale les erreurs par des événements DOM. Journal ne fournit pas encore d’interface de résolution. Les données remises au navigateur restent consultables par toute personne ayant accès à son profil, y compris hors connexion. Une révocation à distance ne peut effacer une copie déjà téléchargée.
 
 Les décisions structurantes sont consignées dans :
 - [ADR 0010 — Cible WebAssembly + PGlite et mode online-first](adr/0010-wasm-local-first-target.md)
@@ -52,7 +52,7 @@ Lorsqu’une application contient `offline.rt`, le générateur RWF produit deux
 La conception sépare strictement **deux responsabilités** :
 
 1. **Autorisation (*« Qu’est-ce que cet utilisateur a le droit de voir ? »*)** → **PostgreSQL RLS + Column-Level `GRANT`** sur le rôle dédié `rwf_sync` (*fail-closed*).
-2. **Sélection du volume (*« Quelle fenêtre télécharger dans PGlite ? »*)** → **`offline.rt`** (projections de colonnes, **Sync slices** `eager` / `on_demand`, et fermeture FK `follow_fk`).
+2. **Sélection du volume (*« Quelle fenêtre télécharger dans PGlite ? »*)** → vues PostgreSQL `offline.*` et sélections `on_demand` de `offline.rt`.
 
 ### 3.1 Rôle `rwf_sync`, RLS et Column-Level Security
 
@@ -65,45 +65,40 @@ La conception sépare strictement **deux responsabilités** :
   Ces paramètres sont réinitialisés automatiquement à la fin de la transaction et par `DISCARD ALL` dans le pool ([DESIGN.md](../DESIGN.md)).
 - **Portée du rôle** : `rwf_sync` est imposé sur tout le pipeline `/_rwf/sync` (où le client reçoit des lignes brutes pour PGlite). Les routes serveur normales continuent de tourner sous le rôle DB applicatif habituel (aucune casse sur `/login`, `/register` ou les apps existantes), tout en laissant les apps libres d’activer `FORCE ROW LEVEL SECURITY` partout si elles le souhaitent.
 - **Vérifications `pg_catalog` à la compilation et dans `rwf db check`** :
-  1. Chaque table présente dans `sync_table!` doit avoir `pg_class.relrowsecurity = true` ;
+  1. Chaque table source doit avoir `pg_class.relrowsecurity = true` ;
   2. Chaque table doit disposer d’au moins une `POLICY FOR SELECT` applicable à `rwf_sync` (ou `PUBLIC`) ;
-  3. RWF vérifie les privilèges `REVOKE ALL ON TABLE t FROM rwf_sync; GRANT SELECT (c1, c2, ...) ON TABLE t TO rwf_sync;` restreints **exclusivement** aux colonnes allow-listées dans `sync_table!` (ex. `users.password_hash` et `users.email` ne sont jamais lisibles par `rwf_sync`).
+  3. RWF vérifie les privilèges `REVOKE ALL ON TABLE t FROM rwf_sync; GRANT SELECT (c1, c2, ...) ON TABLE t TO rwf_sync;` restreints **exclusivement** aux colonnes projetées dans la vue (ex. `users.password_hash` et `users.email` ne sont jamais lisibles par `rwf_sync`).
 
-### 3.2 Structure de `offline.rt`
+### 3.2 Définir les vues et leurs prédicats
 
-[Le parseur](../tools/offline/catalog.mjs) accepte une syntaxe déclarative fermée dans le fichier racine `offline.rt`. Les déclarations sont traitées à la génération. Utiliser [Journal](../examples/journal/offline.rt) comme point de départ.
+1. Dans [offline.rt](../examples/journal/offline.rt), `routes()` liste les opérations à compiler pour le navigateur. Les vues `eager` sont communes à toutes ces routes.
+2. Sur PostgreSQL 15 ou ultérieur, créer une vue ordinaire `offline.<table>` avec `security_invoker = true` dans une [migration](../examples/journal/migrations/002_eager.sql). Accorder au rôle `rwf_sync` l’usage du schéma et la lecture de la vue. La session fournit `rwf.user_id` pour la transaction, vide pour un visiteur anonyme.
+3. Projeter les colonnes d’une même ligne de `public.<table>` sous leur nom d’origine, y compris toutes les colonnes de la clé primaire. Les filtres peuvent employer des expressions SQL. Le [contrôle de provenance](../tools/offline/views.mjs) exige des colonnes directes dans chaque branche d’un `UNION`. Une origine impossible à vérifier entraîne un refus, même si les noms et les types correspondent. RWF examine la représentation interne de PostgreSQL dans `pg_rewrite` et peut donc refuser certaines requêtes valides après un changement de version.
+4. Inclure les parents dans leurs propres vues SQL. Par exemple, `offline.users` sélectionne les auteurs des articles et des commentaires retenus. Les clés étrangères n’ajoutent aucune ligne. Les contraintes différées de PGlite vérifient le résultat. `rwf db check` teste aussi la sélection anonyme sur les données de test.
+5. Placer un prédicat pur et synchrone dans `eager/<table>.rt`. Le [prédicat des commentaires](../examples/journal/eager/article_comments.rt) examine les anciennes et nouvelles valeurs sans faire de SQL. `previous.viewer()` donne l’identité éventuelle. `previous.contains("article_favorites", &[user_id, article_id])` attend les valeurs textuelles dans l’ordre de la clé primaire. En cas de doute, renvoyer `true`. Un faux négatif peut laisser la copie périmée.
+6. Conserver les sélections `on_demand`, le budget et les fonctions SQL partagées dans `offline.rt`. Le serveur borne chaque liste de valeurs à `sync_budget!(pins = 20)` par défaut, puis résout les clés sous `rwf_sync`. Les vues peuvent lire ces clés dans le paramètre transactionnel JSON `rwf.requested`. Toute valeur demandée par le client reste soumise à la RLS. Les fonctions de `sync_function!` doivent être SQL, `IMMUTABLE` et exécutées avec les droits de l’appelant.
 
-1. Lister les routes dans `routes()`. Le nom `OfflineRoute::CreateArticle` correspond à l’`operationId` OpenAPI `createArticle`.
-2. Déclarer les colonnes, clé primaire comprise, dans `sync_table!`. Ajouter `eager = all` si la politique RLS borne déjà la table, comme pour les abonnements de Journal.
-3. Déclarer les fenêtres avec `sync_slice!`. Chaque requête renvoie les colonnes de la clé primaire. Les tranches `eager` sont toujours actives. Un argument `v: Visitor` donne accès à `{v.user}` sous forme d’UUID ou de NULL. Une tranche `on_demand` reçoit en texte un paramètre de chemin d’une route GET sélectionnée. Le nom du type est indicatif. Le serveur lie les valeurs via un paramètre JSON. Une tranche peut utiliser les clés d’une autre tranche ou d’une table via `@nom`.
-4. Régler `sync_budget!(pins = 20)` entre 1 et 100. La valeur par défaut est 20 par nom de paramètre. Le navigateur conserve les valeurs distinctes les plus récemment visitées. Le serveur plafonne également la liste reçue. Le client peut choisir les valeurs demandées, la RLS doit donc protéger chaque ligne même pour un paramètre forgé.
-5. Pour chaque clé étrangère projetée, utiliser `follow_fk!` pour inclure les parents ou `covered_fk!` pour indiquer qu’une tranche les fournit déjà. Cette seconde déclaration engage le développeur. Les contraintes différées font échouer la transaction PGlite si la couverture est incomplète. Les relations à clé composite ne sont pas prises en charge.
-6. Lister les fonctions SQL applicatives nécessaires avec `sync_function!`. Seules des fonctions SQL déclarées `IMMUTABLE` et exécutées avec les droits de l’appelant sont acceptées.
+Pour migrer une application existante, remplacer ensemble les déclarations de tables, les tranches `eager` et les déclarations de clés étrangères. Le format historique reste disponible en l’absence de vues.
 
 ### 3.3 Réduire les téléchargements de Journal
 
-Pour garder les dix derniers articles du fil, cinq articles par profil visité et trois valeurs distinctes par paramètre, modifier uniquement ces trois lignes dans [offline.rt](../examples/journal/offline.rt). La deuxième appartient à `recent_articles` et la troisième à `visited_profile`.
+Pour garder les dix derniers articles du fil, reprendre la définition de `offline.articles` dans une nouvelle migration avec `CREATE OR REPLACE VIEW` et remplacer `LIMIT 50` par `LIMIT 10`. Le visiteur connecté conserve tous ses articles grâce à la condition sur `author_id`. Pour garder cinq articles par profil visité et trois valeurs distinctes par paramètre, modifier [offline.rt](../examples/journal/offline.rt).
 
 ```diff
 -sync_budget!(pins = 20);
 +sync_budget!(pins = 3);
 
--  SELECT id FROM articles ORDER BY created_at DESC, id DESC LIMIT 50
-+  SELECT id FROM articles ORDER BY created_at DESC, id DESC LIMIT 10
-
 -  ORDER BY a.created_at DESC, a.id DESC LIMIT 30
 +  ORDER BY a.created_at DESC, a.id DESC LIMIT 5
 ```
 
-Cette variante conserve tous les articles du visiteur connecté via `viewer_articles`. Pour les borner aussi, ajouter un `ORDER BY created_at DESC, id DESC LIMIT 20` à cette requête. Les lignes qui sortent d’une sélection restent disponibles si une autre sélection les inclut encore.
+Avec les [60 articles de test](../tests/offline-window.sql) ajoutés aux fixtures, un visiteur anonyme reçoit dix articles en ouvrant le fil avec la variante ci-dessus. La visite en ligne de `/article/test-window-60` en ajoute un. La visite de `/profile/theo` en ajoute quatre autres, car Théo a publié quatre articles dans les fixtures. Les commentaires et les favoris suivent automatiquement cet ensemble via `offline.articles`.
 
-Avec les [60 articles de test](../tests/offline-window.sql) ajoutés aux fixtures, un visiteur anonyme reçoit dix articles en ouvrant le fil avec la variante ci-dessus. La visite en ligne de `/article/test-window-60` en ajoute un. La visite de `/profile/theo` en ajoute quatre autres, car Théo a publié quatre articles dans les fixtures. Les commentaires et les favoris suivent automatiquement cet ensemble via `@articles`.
-
-Après modification, lancer `./rwf db check --app examples/journal` puis reconstruire Journal avec `./rwf build --app examples/journal --out /chemin/vers/un-nouveau-dossier` ou laisser `rwf dev` le reconstruire. Le changement de configuration modifie l’empreinte du schéma. Recharger en ligne pour récupérer la nouvelle version. Un changement de fenêtre SQL seul ne demande aucune migration. Pour modifier les colonnes, mettre également à jour les droits du rôle `rwf_sync` dans une nouvelle migration.
+Après modification, lancer `./rwf db check --app examples/journal` puis appliquer la migration et reconstruire Journal avec `./rwf build --app examples/journal --out /chemin/vers/un-nouveau-dossier` ou laisser `rwf dev` le reconstruire. Le changement de configuration modifie l’empreinte du schéma. Recharger en ligne pour récupérer la nouvelle version. Pour modifier les colonnes, mettre également à jour les droits du rôle `rwf_sync` dans une nouvelle migration.
 
 ### 3.4 Sémantique du réplica partiel
 
-- **Agrégats par entité (`count(*)`)** : en synchronisant la tranche enfant complète pour chaque entité synchronisée (ex. tous les `article_favorites` et `article_comments` de `@articles`), les compteurs affichés sur les articles synchronisés restent exacts hors-ligne.
+- **Agrégats par entité (`count(*)`)** : en synchronisant la tranche enfant complète pour chaque entité synchronisée (ex. tous les `article_favorites` et `article_comments` de `offline.articles`), les compteurs affichés sur les articles synchronisés restent exacts hors-ligne.
 - **Listes globales bornées et ressources absentes** : le contexte de route expose `ctx.is_offline() -> bool`. Lorsqu’une route `GET` offline-capable lève `Failure::Missing` pendant un **Offline fallback** sur une ressource absente du **Browser replica** (ex. un ancien slug jamais visité), le runtime distingue cet état d’un vrai `404` serveur et affiche le message générique d’indisponibilité hors ligne.
 
 ---
@@ -115,7 +110,7 @@ Après modification, lancer `./rwf db check --app examples/journal` puis reconst
 Le **Browser replica** n’exécute pas les fichiers `migrations/*.sql` bruts (qui casseraient par exemple sur `users.password_hash text NOT NULL` sans valeur par défaut et exposeraient le schéma privé).
 
 À la génération, le compilateur interroge `pg_catalog` (comme [compiler/refresh.rt](../compiler/refresh.rt)) et émet le DDL PGlite contenant :
-- uniquement les tables et colonnes déclarées dans `sync_table!` ;
+- uniquement les tables et colonnes projetées par les vues ;
 - leurs clés primaires, contraintes `CHECK`/`UNIQUE`/`FOREIGN KEY` ne référençant que des colonnes allow-listées, sans recopier les index secondaires ;
 - les fonctions SQL déclarées par `sync_function!` (ex. `journal_tags`, `journal_slug`) ;
 - le runtime crée séparément `_rwf_meta` (curseur, époque, empreinte du schéma, clés, révisions et pages visitées) et `_rwf_outbox`.
@@ -132,9 +127,11 @@ Le [serveur](../host/offline.rt) lit les marqueurs et les données dans une tran
 
 ### 4.3 Coût et isolation
 
-Le Worker demande les changements après navigation, au retour en ligne, au retour au premier plan et toutes les 30 secondes au repos. Chaque appel réévalue toute la sélection. Les notifications servent de repères de rétention. Les données des notifications ne sont jamais diffusées au navigateur par cette API.
+Le Worker demande les changements après navigation, au retour en ligne, au retour au premier plan et toutes les 30 secondes au repos. Le [moteur](../host/eager_sync.rt) associe une empreinte de l’identité, des paramètres visités et des révisions à une position dans le journal partagé d’Auto Refresh. Il conserve au maximum 4 096 positions en mémoire. Les notifications suivent leur ordre de réception. Une transaction qui valide l’identifiant 2 après l’identifiant 3 reste détectable.
 
-Une tranche sans argument `Visitor` peut dépendre de l’identité via une politique RLS ou une jointure. Aucun résultat de tranche n’est partagé entre visiteurs. Avant d’ajouter une mise en cache partagée ou une invalidation par dépendance, il faudra établir quelles tranches sont publiques et mesurer le coût par connexion.
+Pour un delta connu, le moteur évalue les prédicats avant les lectures. Si le résultat d’une vue change, ses dépendances inverses issues de `pg_depend` sont vérifiées dans l’ordre. Une modification de `offline.articles` peut ainsi retirer des commentaires et des favoris, puis des profils. Même quand aucune vue ne doit être relue, le serveur vérifie la session, les marqueurs et les droits. Les données brutes des notifications restent sur le serveur.
+
+Une empreinte inconnue, un redémarrage, une interruption de l’écoute ou une perte d’événements impose une comparaison complète. Une notification encore en transit sera traitée lors du prochain delta. Le moteur ne matérialise pas les vues. Voir [l’étude sur la maintenance incrémentale](ivm.md).
 
 ---
 
@@ -235,7 +232,7 @@ Un seul propriétaire détient l’instance PGlite, l’état de connectivité e
 
 ### 7.2 Code et validation
 
-- [Configuration des fenêtres et projections](../examples/journal/offline.rt)
+- [Vues SQL](../examples/journal/migrations/002_eager.sql) et [sélections à la demande](../examples/journal/offline.rt)
 - [Rôle PostgreSQL, politiques RLS et fonctions partagées](../examples/journal/migrations/001_offline.sql)
 - [Création avec identifiant stable](../examples/journal/routes/articles/post.rt) et [édition conditionnelle](../examples/journal/routes/editor/%5Bslug%5D/post.rt)
 - [Procédure de test sur une base jetable](../examples/journal/README.md#offline-browser-integration) et [scénarios Chromium](../tests/offline-browser.mjs)

@@ -48,7 +48,7 @@ _Avoid_: Web Component
 RWF checks the **Refresh predicate** saved during rendering before calling the GET action again. It sends changed HTML to the open page over a WebSocket.
 
 **Refresh predicate**:
-A function that receives typed changes for each table a view watches and decides whether to render that view again.
+A function that decides whether a batch of changes can affect an open page or a selection in the **Sync scope** for a given viewer.
 
 **Shared layout**:
 The part of the page that surrounds the changing content and belongs to both the current route and the destination route.
@@ -120,11 +120,14 @@ An application route marked to execute in the browser against the **Browser repl
 _Avoid_: Local route
 
 **Sync scope**:
-The application-declared set of tables, allow-listed columns, PostgreSQL row-level access policies, and **Sync slices** replicated from the server into a **Browser replica**.
+The rows and columns selected by **Eager views** and requested **Sync slices** under PostgreSQL row-level policies for a **Browser replica**.
 _Avoid_: Sync config
 
+**Eager view**:
+An ordinary PostgreSQL view named `offline.<table>` that selects unchanged columns and the full primary key from `public.<table>` for a viewer. Each view has a **Refresh predicate**.
+
 **Sync slice**:
-A named selection of rows within a **Sync scope**, loaded either eagerly on startup or on demand for a visited destination.
+A named selection of keys within a **Sync scope**. Journal uses slices on demand for visited destinations.
 _Avoid_: Sync stream, shape, bucket
 
 **Offline fallback**:

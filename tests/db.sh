@@ -4,7 +4,7 @@ root=$(cd "$(dirname "$0")/.." && pwd -P)
 tmp=$(mktemp -d)
 trap 'rm -r "$tmp"' EXIT
 export PGHOST=unreachable.invalid PGPORT=1 DATABASE_URL=unused
-bash "$root/rwf" db check --app "$root/examples/journal" | grep -q '^Checked 3 SQL files'
+bash "$root/rwf" db check --app "$root/examples/journal" | grep -q '^Checked 4 SQL files'
 touch "$tmp/openapi.yaml"
 mkdir "$tmp/Migrations"
 if bash "$root/rwf" db check --app "$tmp" >"$tmp/log" 2>&1; then exit 1; fi

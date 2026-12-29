@@ -177,7 +177,7 @@ export function views(root,state,api,row) {
         label.append(text('code',preview),text('small',rules.map(r=>r.name).join(' · ') || (Object.hasOwn(values,'count')?'Aggregate':'Local or untracked')));
         summary.append(label);
         d.append(summary);
-        for (const rule of rules) d.append(text('aside',rule.name+' · offline.rt:'+rule.line,'local'));
+        for (const rule of rules) d.append(text('aside',rule.name+(rule.line?' · '+(rule.file||'offline.rt')+':'+rule.line:''),'local'));
         d.append(text('pre',JSON.stringify(values,(_,v)=>typeof v==='bigint'?String(v):v,2)));
         output.append(d);
       }
@@ -217,7 +217,7 @@ export function views(root,state,api,row) {
         for (const rule of table.rules) {
           const line=text('div','','rule');
           const info=text('div','','info');
-          info.append(text('code',rule.name),text('small',rule.kind.replaceAll('_',' ')+(rule.limit?' · limit '+rule.limit:'')+' · offline.rt:'+rule.line));
+          info.append(text('code',rule.name),text('small',rule.kind.replaceAll('_',' ')+(rule.limit?' · limit '+rule.limit:'')+(rule.line?' · '+(rule.file||'offline.rt')+':'+rule.line:'')));
           line.append(info,text('span',rule.rows),text('span',rule.matches));
           inner.append(line);
         }

@@ -130,6 +130,7 @@ jobs:
                    export PGDATABASE=$suite
                    psql -X -v ON_ERROR_STOP=1 -1 -f /repo/examples/journal/migrations/000_journal_schema.sql \
                      -f /repo/examples/journal/migrations/001_offline.sql \
+                     -f /repo/examples/journal/migrations/002_eager.sql \
                      -f /repo/examples/journal/fixtures.sql -f /repo/src/refresh.sql -f /repo/src/offline.sql
                    bash "/repo/tests/$suite.sh"
                  done'

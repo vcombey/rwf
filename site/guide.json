@@ -184,7 +184,7 @@
           "Create Journal tables",
           "Créer les tables de Journal"
         ],
-        "sample": "cd examples/journal\npsql -X -v ON_ERROR_STOP=1 -1 -f migrations/000_journal_schema.sql -f migrations/001_offline.sql\nrwf install-refresh",
+        "sample": "cd examples/journal\npsql -X -v ON_ERROR_STOP=1 -1 -f migrations/000_journal_schema.sql -f migrations/001_offline.sql -f migrations/002_eager.sql\nrwf install-refresh",
         "detail": [
           "The migration creates users, external login links, articles, comments and relationships on an empty database; sessions live in encrypted cookies rather than a database table. The second command installs notification triggers.",
           "La migration crée les comptes, les liaisons d’identité externe, les articles, les commentaires et les relations sur une base vide ; les sessions résident dans des cookies chiffrés plutôt que dans une table. La seconde commande installe les déclencheurs de notification."
@@ -916,8 +916,8 @@
             "Avec <code>rwf start</code> ou <code>rwf dev</code>, cliquez sur RWF en bas à gauche. Faites glisser le bouton ou sélectionnez-le avec Tab et déplacez-le avec les flèches. Le navigateur mémorise sa position pour ce site. La touche Début le remet en bas à gauche. Le mode sombre est activé par défaut. Cliquez sur le soleil ou la lune pour changer de thème. Timeline affiche la dernière action ou le chargement de la page. Dans Events, filtrez par Routes, Sync, Outbox ou Issues. Dépliez un renvoi au serveur. Follow action retrouve la modification initiale et Follow sync affiche le cycle de réconciliation. Retrouvez les 250 derniers événements avec Export JSONL ou <code>window.rwfDevtools.snapshot()</code>."
           ],
           [
-            "In Database, Check GET probes an article locally without subscribing. An absent article may be outside the download window. Open it online, then expand articles to find the matching rules and their lines in offline.rt. Run SELECT reads only projected data.",
-            "Dans Database, Check GET teste un article en local sans créer d’abonnement. Un article absent peut se trouver hors de la fenêtre téléchargée. Ouvrez-le en ligne, puis dépliez articles pour voir les règles correspondantes et leurs lignes dans offline.rt. Run SELECT lit uniquement les données projetées."
+            "In Database, Check GET probes an article locally without subscribing. An absent article may be outside the download window. Open it online, then expand articles to find the view in the SQL migration and any matching rules in offline.rt. Run SELECT reads only projected data.",
+            "Dans Database, Check GET teste un article en local sans créer d’abonnement. Un article absent peut se trouver hors de la fenêtre téléchargée. Ouvrez-le en ligne, puis dépliez articles pour voir la vue dans la migration SQL et les règles correspondantes dans offline.rt. Run SELECT lit uniquement les données projetées."
           ],
           [
             "Select Offline in Network, change a favorite, then return to Online. The simulation applies to tabs on this origin and survives reloads. Timeline groups local rendering and replay. Issues includes performance warnings. Agents can use <code>window.rwfDevtools.health()</code> and <code>window.rwfDevtools.explainLastAction()</code>.",
@@ -935,14 +935,14 @@
               "Choose what reaches the browser",
               "Choisir les données téléchargées"
             ],
-            "file": "examples/journal/offline.rt",
+            "file": "examples/journal/migrations/002_eager.sql",
             "lines": [
-              23,
-              38
+              5,
+              17
             ],
             "detail": [
-              "Each <code>sync_table!</code> lists the only columns that may leave PostgreSQL. With <code>eager = all</code>, PostgreSQL sends every row visible to the restricted role. Journal uses this for your follows. The public feed needs a limit, so <code>recent_articles</code> selects 50 keys. Your own articles are also included.",
-              "Chaque <code>sync_table!</code> énumère les seules colonnes que PostgreSQL peut transmettre. Avec <code>eager = all</code>, PostgreSQL envoie toutes les lignes visibles par le rôle restreint. Journal utilise cette option pour vos abonnements. Pour borner le fil public, <code>recent_articles</code> sélectionne 50 clés. Vos articles sont aussi inclus."
+              "On PostgreSQL 15+, create a view named <code>offline.articles</code> for <code>public.articles</code>. It selects the latest 50 articles, your articles and any requested articles. RWF sets <code>rwf.user_id</code> from the session for this transaction only. Project unchanged columns including the full primary key. Select required parent profiles explicitly in <code>offline.users</code>.",
+              "Sur PostgreSQL 15 ou ultérieur, créez la vue <code>offline.articles</code> pour <code>public.articles</code>. Elle retient les 50 derniers articles, les vôtres et les articles demandés. RWF fixe <code>rwf.user_id</code> à partir de la session pour cette seule transaction. Projetez les colonnes sans transformation, clé primaire complète comprise. Sélectionnez explicitement les profils nécessaires dans <code>offline.users</code>."
             ]
           },
           {
@@ -962,6 +962,22 @@
             ]
           },
           {
+            "id": "refresh",
+            "title": [
+              "Decide when to read a view again",
+              "Décider quand relire une vue"
+            ],
+            "file": "examples/journal/eager/article_comments.rt",
+            "lines": [
+              1,
+              7
+            ],
+            "detail": [
+              "Each view needs a synchronous <code>should_refresh</code> in <code>eager/&lt;table&gt;.rt</code>. Use the previous keys and typed changes without querying the database. A comment on an article outside the replica can be skipped. If <code>offline.articles</code> changes, RWF also checks its dependent views. A gap in notifications forces a full check.",
+              "Chaque vue exige un <code>should_refresh</code> synchrone dans <code>eager/&lt;table&gt;.rt</code>. Utilisez les clés précédentes et les changements typés sans interroger la base. Un commentaire sur un article absent de la réplique peut être ignoré. Si le résultat de <code>offline.articles</code> change, RWF vérifie aussi les vues qui en dépendent. Après une interruption des notifications, RWF vérifie toutes les vues."
+            ]
+          },
+          {
             "id": "pins",
             "title": [
               "Keep visited pages",
@@ -969,12 +985,12 @@
             ],
             "file": "examples/journal/offline.rt",
             "lines": [
-              39,
-              66
+              23,
+              37
             ],
             "detail": [
-              "<code>sync_budget!(pins = 20)</code> keeps the last 20 distinct slugs and the last 20 distinct usernames. Each visited profile adds up to 30 articles. Related slices load comments and favorites. <code>follow_fk!</code> includes the parent. Use <code>covered_fk!</code> only when another slice already supplies that parent.",
-              "<code>sync_budget!(pins = 20)</code> conserve les 20 derniers slugs distincts et les 20 derniers noms d’utilisateur distincts. Chaque profil visité ajoute jusqu’à 30 articles. Les tranches liées chargent les commentaires et favoris. <code>follow_fk!</code> inclut le parent. Réservez <code>covered_fk!</code> aux parents déjà fournis par une autre tranche."
+              "<code>sync_budget!(pins = 20)</code> keeps the last 20 distinct slugs and the last 20 distinct usernames. Each visited profile adds up to 30 articles. The server resolves these keys under <code>rwf_sync</code> and makes them available to views through <code>rwf.requested</code>.",
+              "<code>sync_budget!(pins = 20)</code> conserve les 20 derniers slugs distincts et les 20 derniers noms d’utilisateur distincts. Chaque profil visité ajoute jusqu’à 30 articles. Le serveur recherche ces clés sous le rôle <code>rwf_sync</code> et les transmet aux vues via <code>rwf.requested</code>."
             ]
           },
           {

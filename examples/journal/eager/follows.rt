@@ -1,0 +1,7 @@
+#![dialect(Rattle)]
+use crate::generated::db;
+use crate::rwf::*;
+
+pub fn should_refresh(previous: &SyncContext, changes: &[Change<db::Follows>]) -> bool {
+    any_change(changes, |f| previous.viewer() == Some(f.follower.as_str()))
+}

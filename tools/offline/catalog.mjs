@@ -1,3 +1,4 @@
+import {discover,viewPlan,emitViews} from './views.mjs';
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {readFileSync, writeFileSync} from 'node:fs';
@@ -67,7 +68,7 @@ function parse(text) {
     }
     take(/^\s*\);/);
   }
-  check(tables.size, 'no tables');
+
   return {routes, tables, slices, links, functions, pinLimit: pinLimit ?? 20};
 }
 
@@ -90,15 +91,15 @@ function catalog(table) {
     "FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum " +
     "WHERE a.attrelid=c.oid AND attname IN (" + fields + ") AND attnum>0 AND NOT attisdropped)," +
     "'constraints',(SELECT json_agg(json_build_object('kind',contype,'def',pg_get_constraintdef(oid)," +
-    "'cols',ARRAY(SELECT attname FROM unnest(conkey) k JOIN pg_attribute ON attrelid=c.oid AND attnum=k)," +
+    "'cols',ARRAY(SELECT attname FROM unnest(conkey) WITH ORDINALITY AS keys(k,ord) JOIN pg_attribute ON attrelid=c.oid AND attnum=k ORDER BY ord)," +
     "'parent',confrelid::regclass::text)) FROM pg_constraint WHERE conrelid=c.oid AND contype IN ('c','p','u','f'))) " +
     "FROM pg_class c,pg_roles r WHERE c.oid=" + rel + " AND r.rolname='rwf_sync';") || '{}');
   check(result.safe, name + ' requires RLS, a SELECT policy and a restricted non-owner rwf_sync');
-  check(psql('BEGIN; SET LOCAL ROLE rwf_sync; SELECT ' + guard + '; ROLLBACK;') === 't',
-    name + ' requires exactly GRANT SELECT (' + columns + ')');
   const constraints = result.constraints || [];
   table.pk = constraints.find(c => c.kind === 'p')?.cols;
   check(table.pk?.every(c => columns.includes(c)), name + ' must project its primary key');
+  check(psql('BEGIN; SET LOCAL ROLE rwf_sync; SELECT ' + guard + '; ROLLBACK;') === 't',
+    name + ' requires exactly GRANT SELECT (' + columns + ')');
   const defs = columns.map(column => {
     const c = result.cols?.[column];
     check(c, 'unknown column ' + name + '.' + column);
@@ -120,12 +121,22 @@ function compile(config) {
   const ddl = [], constraints = [], ctes = new Map(), changes = [];
   for (const table of tables.values()) {
     catalog(table);
+    if (table.view) {
+      const rel = "'offline." + table.name + "'::regclass";
+      const policies = "(SELECT md5(jsonb_agg(to_jsonb(p) ORDER BY policyname)::text) FROM pg_policies p " +
+        "WHERE schemaname='public' AND tablename='"+table.name+"')";
+      const policyDigest = psql("SET search_path=pg_catalog,public; SELECT "+policies+";");
+      table.guard += " AND "+policies+"='"+policyDigest+"' AND has_table_privilege("+rel+",'SELECT') AND EXISTS (SELECT FROM pg_class WHERE oid="+rel+
+        " AND 'security_invoker=true'=ANY(reloptions) AND md5(pg_get_viewdef(oid))='"+table.view.digest+"')";
+    }
     ddl.push(table.ddl);
+  }
+  for (const table of tables.values()) {
     for (const fk of table.foreign) {
       const key = table.name + '.' + fk.cols[0], link = links.get(key);
-      check(fk.cols.length === 1 && link?.parent === fk.parent && tables.has(fk.parent), 'uncovered FK ' + key);
-      link.used = true;
-      constraints.push('ALTER TABLE ' + table.name + ' ADD ' + fk.def.replace(/ NOT VALID$/, '') + ' DEFERRABLE INITIALLY DEFERRED;');
+      check(tables.has(fk.parent) && (config.views || (fk.cols.length === 1 && link?.parent === fk.parent)), 'uncovered FK ' + key);
+      if (link) link.used = true;
+      constraints.push('ALTER TABLE ' + table.name + ' ADD ' + fk.def.replace(/(?: DEFERRABLE(?: INITIALLY DEFERRED)?)?(?: NOT VALID)?$/, '') + ' DEFERRABLE INITIALLY DEFERRED;');
     }
   }
   for (const [key, link] of links) check(link.used, 'unknown FK ' + key);
@@ -150,6 +161,7 @@ function compile(config) {
     }
     ctes.set(name, query);
   }
+  if (config.views) return viewPlan(config, ddl.concat(constraints).join('\n'), ctes, dev, psql);
   for (const table of tables.values()) {
     const {name, pk, columns, all} = table;
     const keys = [], rules = [];
@@ -223,6 +235,9 @@ const [app, dest, mode] = process.argv.slice(2);
 const dev = mode==='dev';
 const source = readFileSync(app + '/offline.rt', 'utf8');
 const config = parse(source);
+discover(psql, app, config);
+config.checkFixtures = !dest;
+check(config.tables.size, 'no tables or offline views');
 const {ddl, query, guard} = compile(config);
 if (dest) {
   const contract = JSON.parse(readFileSync(dest + '/openapi.input.json'));
@@ -243,10 +258,12 @@ if (dest) {
     check(routes.some(r => r.method==='GET' && r.path.includes('{'+slice.arg+'}')),
       'no offline GET path parameter for ' + slice.name);
   }
-  const schema = createHash('sha256').update('replica-v2').update(source).update(ddl).digest('hex');
+  const definitions = [...config.tables.values()].map(t=>[t.view?.definition,t.code]);
+  const schema = createHash('sha256').update('replica-v3').update(source).update(ddl)
+    .update(JSON.stringify(definitions)).update(String(dev)).digest('hex');
   writeFileSync(dest + '/offline.json', JSON.stringify({schema, routes, tables, pins, pinLimit:config.pinLimit, ddl}));
   writeFileSync(dest + '/offline.routes.json', JSON.stringify(Object.fromEntries(config.routes.map(name => [name,true]))));
   writeFileSync(dest + '/offline_plan.rt', '#![dialect(Rust)]\n' +
     'pub const SCHEMA:&str="' + schema + '";\npub const GUARD:&str=' + JSON.stringify('SELECT ' + guard) +
-    ';\npub const QUERY:&str=' + JSON.stringify(query) + ';\npub const ROUTES:&[&str]=&' + JSON.stringify(config.routes) + ';\n');
+    ';\npub const QUERY:&str=' + JSON.stringify(query) + ';\npub const ROUTES:&[&str]=&' + JSON.stringify(config.routes) + ';\n' + emitViews(config));
 }

@@ -1,0 +1,15 @@
+#![dialect(Rattle)]
+use crate::generated::db;
+use crate::rwf::*;
+
+// A new article or a change to the sort key can displace the 50th row.
+pub fn should_refresh(previous: &SyncContext, changes: &[Change<db::Articles>]) -> bool {
+    changes.iter().any(|change| match change {
+        Change::Insert(_) => true,
+        Change::Delete(a) => previous.contains("articles", &[a.id.as_str()]),
+        Change::Update { old, new } => {
+            !old.created_at.same(&new.created_at) || !old.id.same(&new.id) || !old.author_id.same(&new.author_id)
+                || !old.slug.same(&new.slug) || previous.contains("articles", &[old.id.as_str()])
+        }
+    })
+}

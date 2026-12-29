@@ -275,6 +275,25 @@ fn decode_changes<T: Table>(events: &[Arc<RefreshEvent>]) -> Option<Vec<Change<T
     Some(out)
 }
 
+// Only primary keys from the previous authorized projection are exposed
+// to the predicate. The revision strings remain private to reconciliation.
+pub(crate) type Revisions = std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>;
+#[derive(Clone)]
+pub struct SyncContext {
+    pub(crate) user: String,
+    pub(crate) known: Arc<Revisions>,
+}
+impl SyncContext {
+    pub fn viewer(&self) -> Option<&str> {
+        if self.user.is_empty() { None } else { Some(&self.user) }
+    }
+    pub fn contains(&self, table: &str, key: &[&str]) -> bool {
+        let parts: Vec<String> = key.iter().map(|s| quote(s)).collect();
+        let k = format!("[{}]", parts.join(", "));
+        self.known.get(table).map_or(false, |rows| rows.contains_key(&k))
+    }
+}
+
 pub struct WatchSpec {
     pub(crate) tables: Vec<&'static str>,
     predicate: Box<dyn Fn(&[Arc<RefreshEvent>]) -> bool + Send + Sync>,

@@ -83,6 +83,11 @@ jobs:
           done
           curl -fsS http://127.0.0.1:18080/healthz | grep -q ok
           curl -fsS http://127.0.0.1:18080/_rwf/offline/offline.json | jq -e '.routes | length > 0'
+          # Exercise the generated guard and views on the runtime PostgreSQL version.
+          schema=$(curl -fsS http://127.0.0.1:18080/_rwf/offline/offline.json | jq -er '.schema')
+          curl -fsS -H "X-RWF-Sync: $schema" -H 'Content-Type: application/json' -d '{}' \
+            http://127.0.0.1:18080/_rwf/sync/snapshot | jq -e --arg schema "$schema" \
+              '.schema == $schema and any(.changes[]; .tbl == "articles") and all(.changes[]; .tbl != "follows")'
           curl -fsS http://127.0.0.1:18080/_rwf/offline/routes.wasm | cmp - build/journal-app/static/offline/routes.wasm
           curl -fsS http://127.0.0.1:18080/ | grep -q 'The evening balcony'
           curl -fsS http://127.0.0.1:18080/login | grep -q 'action="/login"'

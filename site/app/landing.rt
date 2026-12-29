@@ -288,7 +288,7 @@ fn offline_demo(site: &Site) -> Html {
               {site.tr("Keep your forms, SQL and HTML. In ", "Gardez vos formulaires, votre SQL et votre HTML. Dans ")}
               <code>offline.rt</code>
               {site.tr(", list the routes to compile to WebAssembly. Use ", ", listez les routes à compiler en WebAssembly. Avec ")}
-              <code>sync_slice!</code>
+              <code>CREATE VIEW</code>
               {site.tr(" to select the rows the browser keeps in PGlite.", ", choisissez les lignes que le navigateur conserve dans PGlite.")}
             </p>
             <p>
@@ -301,7 +301,7 @@ fn offline_demo(site: &Site) -> Html {
           <div class="example offline-demo">
             <div class="file-name">
               <a hx-boost="false" href={site.source("offline.rt:4")}>{"offline.rt ↗"}</a>
-              <span>{site.tr("Journal excerpts", "Extraits de Journal")}</span>
+              <a hx-boost="false" href={site.source("migrations/002_eager.sql:5")}>{"002_eager.sql ↗"}</a>
             </div>
             <fieldset class="offline-options">
               <legend class="sr-only">{site.tr("Choose an example", "Choisir un exemple")}</legend>
@@ -319,8 +319,8 @@ fn offline_demo(site: &Site) -> Html {
               </label>
             </fieldset>
             {offline_example(site, "articles", site.tr("Journal syncs all your articles, even older ones. Sign in before going offline, then choose Write to create an article or Edit article to update one.", "Journal synchronise tous vos articles, même les plus anciens. Connectez-vous avant la coupure, puis utilisez Écrire pour créer un article ou Edit article pour le modifier."))}
-            {offline_example(site, "comments", site.tr("The query uses @articles to fetch comments on downloaded articles. Sign in before going offline, then open an article and choose Post comment.", "La requête utilise @articles pour charger les commentaires des articles téléchargés. Connectez-vous avant la coupure, puis ouvrez un article et cliquez sur Post comment."))}
-            {offline_example(site, "favorites", site.tr("Journal syncs favorites for the articles in @articles. Sign in before going offline, then click the heart to add or remove a favorite.", "Journal synchronise les favoris des articles sélectionnés dans @articles. Connectez-vous avant la coupure, puis cliquez sur le cœur pour ajouter ou retirer un favori."))}
+            {offline_example(site, "comments", site.tr("The query uses offline.articles to fetch comments on downloaded articles. Sign in before going offline, then open an article and choose Post comment.", "La requête utilise offline.articles pour charger les commentaires des articles téléchargés. Connectez-vous avant la coupure, puis ouvrez un article et cliquez sur Post comment."))}
+            {offline_example(site, "favorites", site.tr("Journal syncs favorites for the articles in offline.articles. Sign in before going offline, then click the heart to add or remove a favorite.", "Journal synchronise les favoris des articles sélectionnés dans offline.articles. Connectez-vous avant la coupure, puis cliquez sur le cœur pour ajouter ou retirer un favori."))}
           </div>
         </div>
       </section>
@@ -331,7 +331,7 @@ fn offline_example(site: &Site, name: &str, description: &str) -> Html {
     let code = site.data.get("offline").unwrap().get(name).unwrap().text().unwrap();
     html! {
       <div class="offline-example" data-example={name}>
-        <pre tabindex="0" aria-label="offline.rt"><code data-language="rt">{code}</code></pre>
+        <pre tabindex="0" aria-label="offline.rt + 002_eager.sql"><code data-language="rt">{code}</code></pre>
         <div class="schema-check"><p>{description}</p></div>
       </div>
     }
