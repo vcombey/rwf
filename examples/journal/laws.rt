@@ -1,6 +1,8 @@
 #![dialect(Rattle)]
 use crate::components::feed::{self, HomeFeed};
-use crate::components::social::{self, FavoriteAction, FollowAction};
+use crate::components::favorite::{self, FavoriteAction};
+use crate::components::follow::{self, FollowAction};
+use crate::components::pagination;
 use crate::generated::*;
 
 ghost { from Rattle.core.specs.Text.Utf8 use AreScalars, encode_all };
@@ -500,7 +502,7 @@ pub fn page_offset_is_bounded(page: &PageNumber) -> i32
 pub fn pagination_count_is_positive(page: Option<&PageNumber>, more: bool) -> i32
     ensures { pos 1 ≤ℤ result }
 {
-    feed::pagination_count(page, more)
+    pagination::pagination_count(page, more)
 }
 
 #[total]
@@ -514,19 +516,19 @@ pub fn guest_cannot_view_following_feed(filter: Option<FeedFilter>) -> bool
 pub fn guest_cannot_favorite(mine: bool) -> bool
     ensures { result ≡ true }
 {
-    matches!(social::favorite_action(false, mine), FavoriteAction::SignIn)
+    matches!(favorite::favorite_action(false, mine), FavoriteAction::SignIn)
 }
 
 #[total]
 pub fn guest_cannot_follow(owner: bool, following: bool) -> bool
     ensures { result ≡ true }
 {
-    matches!(social::follow_action(false, owner, following), FollowAction::SignIn)
+    matches!(follow::follow_action(false, owner, following), FollowAction::SignIn)
 }
 
 #[total]
 pub fn owner_edits_own_profile(following: bool) -> bool
     ensures { result ≡ true }
 {
-    matches!(social::follow_action(true, true, following), FollowAction::EditProfile)
+    matches!(follow::follow_action(true, true, following), FollowAction::EditProfile)
 }

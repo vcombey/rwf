@@ -1,7 +1,7 @@
 #![dialect(Rattle)]
 use crate::rwf::*;
 use crate::generated::*;
-use crate::components::fields::{submit, textarea};
+use crate::components::textarea::textarea;
 use crate::model::draft;
 
 pub async fn action(_user: SignedIn, slug: ArticleSlug, form: CommentView) -> Action<CommentPageResponse> {
@@ -20,7 +20,11 @@ pub async fn action(_user: SignedIn, slug: ArticleSlug, form: CommentView) -> Ac
       >
         <section class="grid gap-4">
           <Textarea prefix="article" field={form.body} label="Write a comment" rows="3" />
-          <Submit label="Post comment" />
+          <ui-button>
+            <button data-slot="button" data-variant="solid" type="submit" class="justify-self-start">
+              {"Post comment"}
+            </button>
+          </ui-button>
         </section>
       </form>
     }))

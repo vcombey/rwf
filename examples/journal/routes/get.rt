@@ -2,7 +2,7 @@
 use crate::rwf::*;
 use crate::components::feed::{feed, home, HomeFeed, Source};
 use crate::generated::*;
-use crate::components::social::tags;
+use crate::components::tags::tags;
 
 fn has_tag(article: &db::Articles, topic: &str) -> bool {
     article.tags.iter().any(|t| t.as_deref() == Some(topic))

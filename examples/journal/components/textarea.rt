@@ -1,0 +1,13 @@
+#![dialect(Rattle)]
+use crate::rwf::*;
+use crate::generated::*;
+use crate::components::labeled::labeled;
+
+pub fn textarea<F: FormField>(prefix: &str, field: Control<F>, label: &str, rows: &str) -> Html where F::Initial: Encode {
+    let key = field.feedback().name;
+    let value = field.text();
+    let id = format!("{prefix}-{key}");
+    labeled(&id,label,field.feedback(),false,html! {
+      <ui-textarea><textarea name={key} data-slot="textarea" id={id} rows={rows}>{value}</textarea></ui-textarea>
+    })
+}

@@ -1,0 +1,65 @@
+#![dialect(Rattle)]
+use crate::rwf::*;
+use crate::generated::*;
+use crate::components::labeled::labeled;
+
+pub fn account_field<R: Fragment<method::POST>, F: FormField>(prefix: &str, field: Control<F>, label: &str, action: RouteUrl<R>) -> Html where F::Initial: Encode {
+    let key = field.feedback().name;
+    let value = field.text();
+    let id = format!("{prefix}-{key}");
+    let target = format!("#{key}-feedback");
+    let feedback = format!("{key}-feedback");
+    let trigger = match (prefix,key) {
+        ("registration","username") => "input changed delay:400ms",
+        ("registration","email") => "blur",
+        _ => "change",
+    };
+    let kind = match key { "image" => "url", "email" => "email", _ => "text" };
+    let autocomplete = if key == "image" { "url" } else { key };
+    let headers = format!("{{\"RWF-Validate\":\"{key}\"}}");
+    labeled(&id,label,field.feedback(),true,html! {
+      <ui-input>
+        <input
+          type={kind}
+          name={key}
+          value={value}
+          data-slot="input"
+          id={id}
+          autocomplete={autocomplete}
+          aria-describedby={feedback}
+          hx-post={action}
+          hx-trigger={trigger}
+          hx-headers={headers}
+          hx-params={key}
+          hx-select={target}
+          hx-target={target}
+          hx-swap="outerHTML"
+          hx-sync="this:replace"
+        />
+      </ui-input>
+    })
+}
+
+#[total]
+pub fn username_problem(problem: Problem<AccountUsernameError>) -> Message {
+    match problem {
+        Problem::Missing => Message::RequiredField,
+        Problem::Duplicate => Message::DuplicateField,
+        Problem::Malformed => Message::UsernameInvalid,
+        Problem::Constraint(AccountUsernameError::Malformed) => Message::UsernameInvalid,
+        Problem::Constraint(AccountUsernameError::TooShort(_)) => Message::UsernameInvalid,
+        Problem::Constraint(AccountUsernameError::TooLong(n)) => Message::TooLong(n),
+    }
+}
+
+#[total]
+pub fn email_problem(problem: Problem<EmailError>) -> Message {
+    match problem {
+        Problem::Missing => Message::RequiredField,
+        Problem::Duplicate => Message::DuplicateField,
+        Problem::Malformed => Message::EmailInvalid,
+        Problem::Constraint(EmailError::Malformed) => Message::EmailInvalid,
+        Problem::Constraint(EmailError::TooShort(_)) => Message::EmailInvalid,
+        Problem::Constraint(EmailError::TooLong(n)) => Message::TooLong(n),
+    }
+}

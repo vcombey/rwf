@@ -1,0 +1,8 @@
+#![dialect(Rattle)]
+use crate::rwf::*;
+use crate::generated::*;
+use crate::components::textarea::textarea;
+
+pub fn article_body(field: Control<ArticleFormBodyField>) -> Html {
+    textarea("editor", field, "Body", "12")
+}

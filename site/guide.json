@@ -111,8 +111,8 @@
             ],
             "file": "examples/journal/routes/article/[slug]/get.rt",
             "lines": [
-              196,
-              218
+              198,
+              220
             ],
             "detail": [
               "The other tab updates automatically. Open a different article and repeat the test. Its comment list stays unchanged.",
@@ -346,11 +346,11 @@
               "Call a view component",
               "Appeler un composant de vue"
             ],
-            "file": "examples/journal/components/fields.rt",
-            "lines": [57, 90],
+            "file": "examples/journal/components/article_title.rt",
+            "lines": [6, 15],
             "detail": [
-              "In the editor, <code>&lt;ArticleTitle field={form.title} /&gt;</code> calls <code>article_title</code>. Its parameter requires <code>Control&lt;ArticleFormTitleField&gt;</code>. Passing <code>form.body</code> fails at compile time. The shared <code>editor_field</code> helper passes the input and hint to <code>&lt;Labeled&gt;</code> as <code>children</code>. The shorthand <code>{label}</code> means <code>label={label}</code>.",
-              "Dans l’éditeur, <code>&lt;ArticleTitle field={form.title} /&gt;</code> appelle <code>article_title</code>. Son paramètre exige un <code>Control&lt;ArticleFormTitleField&gt;</code>. Si vous passez <code>form.body</code>, la compilation échoue. La fonction commune <code>editor_field</code> transmet le champ et son indication à <code>&lt;Labeled&gt;</code> via <code>children</code>. Le raccourci <code>{label}</code> équivaut à <code>label={label}</code>."
+              "In the editor, <code>&lt;ArticleTitle field={form.title} /&gt;</code> calls <code>article_title</code>. Its parameter requires <code>Control&lt;ArticleFormTitleField&gt;</code>. Passing <code>form.body</code> fails at compile time. The input becomes the <code>children</code> of <code>&lt;Labeled&gt;</code>. The shorthand <code>{id}</code> means <code>id={id}</code>.",
+              "Dans l’éditeur, <code>&lt;ArticleTitle field={form.title} /&gt;</code> appelle <code>article_title</code>. Son paramètre exige un <code>Control&lt;ArticleFormTitleField&gt;</code>. Si vous passez <code>form.body</code>, la compilation échoue. Le composant <code>&lt;Labeled&gt;</code> reçoit le champ dans <code>children</code>. Le raccourci <code>{id}</code> équivaut à <code>id={id}</code>."
             ]
           }
         ],
@@ -455,8 +455,8 @@
             ],
             "file": "examples/journal/routes/article/[slug]/comments/get.rt",
             "lines": [
-              29,
-              43
+              33,
+              47
             ],
             "detail": [
               "The view handles every <code>Reason</code>. It can display the same message for <code>TooShort</code> and <code>Blank</code> while preserving the limit carried by <code>TooLong</code>. HTML and JSON use the same translation.",
@@ -809,8 +809,8 @@
         ],
         "file": "examples/journal/routes/article/[slug]/get.rt",
         "lines": [
-          196,
-          254
+          198,
+          256
         ],
         "detail": [
           "Call <code>auto_refresh(watch!(...))?;</code> as soon as the action has the IDs it needs. Each watched table supplies one <code>&amp;[Change&lt;Row&gt;]</code> to <code>should_refresh</code>. If it returns false, the <code>?</code> stops the action here. On the first visit, a full refresh or a matching change, execution continues normally. The same code runs locally with PGlite.",
@@ -825,8 +825,8 @@
             ],
             "file": "examples/journal/routes/article/[slug]/get.rt",
             "lines": [
-              227,
-              237
+              229,
+              239
             ],
             "detail": [
               "When you open an article, Journal gets the article and author IDs from the full query. When a batch of changes arrives, Journal reads just those IDs first. If someone comments on another article, the predicate skips the full article and comments queries.",
@@ -861,12 +861,12 @@
         ],
         "file": "examples/journal/routes/article/[slug]/comments/get.rt",
         "lines": [
-          10,
-          25
+          11,
+          29
         ],
         "detail": [
-          "The Textarea and Submit component tags name their arguments. The form disables history changes and swaps. On 204 the browser clears the body field. A validation error keeps the text available for correction.",
-          "Les balises de composants Textarea et Submit nomment leurs arguments. Le formulaire désactive la modification de l’historique et le remplacement du contenu. Sur 204 le navigateur vide le champ body. Une erreur de validation conserve le texte à corriger."
+          "The form uses the <code>Textarea</code> component and defines its own submit button. The form disables history changes and swaps. On 204 the browser clears the body field. A validation error keeps the text available for correction.",
+          "Le formulaire utilise le composant <code>Textarea</code> et définit son propre bouton d’envoi. Le formulaire désactive la modification de l’historique et le remplacement du contenu. Sur 204 le navigateur vide le champ body. Une erreur de validation conserve le texte à corriger."
         ],
         "tips": [
           [
@@ -1076,8 +1076,8 @@
         ],
         "file": "examples/journal/routes/article/[slug]/get.rt",
         "lines": [
-          6,
-          43
+          8,
+          45
         ],
         "detail": [
           "EXISTS answers whether the viewer follows this author or has saved the article. A separate count gives the total, independent of the viewer.",
@@ -1132,8 +1132,8 @@
         ],
         "file": "examples/journal/components/feed.rt",
         "lines": [
-          128,
-          142
+          84,
+          98
         ],
         "detail": [
           "The eleventh result determines whether to display a next link. Each pair of URLs targets the page and its feed fragment with the same filters.",
@@ -1204,8 +1204,8 @@
             ],
             "file": "examples/journal/components/feed.rt",
             "lines": [
-              53,
-              58
+              9,
+              14
             ],
             "detail": [
               "OpenAPI limits PageNumber to 99,999. RWF generates ghost fields for the bounds. Rattle uses them to prove that multiplying by ten fits in an i32. The title constructor also proves that the title contains between 1 and 200 Unicode scalar values.",
@@ -1220,8 +1220,8 @@
             ],
             "file": "examples/journal/laws.rt",
             "lines": [
-              13,
-              31
+              15,
+              33
             ],
             "detail": [
               "Generated constructors expose their OpenAPI constraints as postconditions, and <code>native/rules.rt</code> proves HTML anti-XSS escaping, RFC 3986 URL segment round-trip and injectivity, secret field non-disclosure, form submission, HTMX fragment, loading stream, CSRF, OAuth/OIDC claim rules and mail header/TLS guards. <code>laws.rt</code> checks 41 application laws against those contracts. Weakening <code>NewPassword.minLength</code> or removing <code>ArticleSlug.not</code> in <code>openapi.yaml</code> breaks the proof in <code>tests/pagination.sh</code>.",

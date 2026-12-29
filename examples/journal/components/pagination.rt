@@ -1,0 +1,27 @@
+#![dialect(Rattle)]
+use std::marker::Unconditional;
+use crate::rwf::*;
+use crate::generated::*;
+use crate::components::page_link::page_link;
+
+#[total]
+pub fn pagination_count(page: Option<&PageNumber>, more: bool) -> i32
+    ensures { pos 1 ≤ℤ result }
+{
+    let index = match page { Some(n) => n.value(), None => 0 };
+    index + if more { 2 } else { 1 }
+}
+
+pub fn pagination(link: impl Fn(PageNumber) -> (Url, Url) + Unconditional + Drop, number: Option<PageNumber>, more: bool) -> Html {
+    let page = match &number { Some(n) => n.value(), None => 0 };
+    if page == 0 && !more { return html! {}; }
+    let count = pagination_count(number.as_ref(), more);
+    html! {
+      <ui-pagination aria-label="Pagination" page={(page+1).to_string()} page-count={count.to_string()}>
+        <ui-pagination-list data-slot="pagination-list">
+          {page_link(&link,page-1,"Previous")}
+          {if more { page_link(&link,page+1,"Next") } else { html! {} }}
+        </ui-pagination-list>
+      </ui-pagination>
+    }
+}

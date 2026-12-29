@@ -43,12 +43,12 @@
         "id": "view-components",
         "title": ["Read a tag as a function call", "Lire une balise comme un appel de fonction"],
         "lead": [
-          "Open Journal’s editor and compare the title and tag fields. Both have a label, but only one has a hint about commas. In the source, follow <code>article_tags</code> to <code>editor_field</code>.",
-          "Dans l’éditeur de Journal, comparez le titre et les mots-clés. Chacun a son libellé, mais un seul champ donne un conseil sur les virgules. Dans le code, suivez l’appel de <code>editor_field</code> dans <code>article_tags</code>."
+          "Open Journal’s editor and compare the title and tag fields. Both have a label, but only one has a hint about commas. Compare <code>article_title.rt</code> and <code>article_tags.rt</code> in <code>components/</code>.",
+          "Dans l’éditeur de Journal, comparez le titre et les mots-clés. Chacun a son libellé, mais un seul champ donne un conseil sur les virgules. Comparez <code>article_title.rt</code> et <code>article_tags.rt</code> dans <code>components/</code>."
         ],
         "detail": [
-          "The typed component passes its field to <code>editor_field</code>. Inside that function, <code>{label}</code> on <code>&lt;Labeled&gt;</code> means <code>label={label}</code>. The input and its optional hint together supply the <code>children</code> argument. Run <code>rwf fmt</code> on your copy to see how it gives nested components a line of their own unless they occur inside text.",
-          "Le composant typé transmet le champ à <code>editor_field</code>. Dans cette fonction, le raccourci <code>{label}</code> sur <code>&lt;Labeled&gt;</code> signifie <code>label={label}</code>. Le champ et son éventuelle indication forment ensemble l’argument <code>children</code>. Sur votre copie, <code>rwf fmt</code> place chaque composant imbriqué sur sa propre ligne, sauf s’il fait partie d’une phrase."
+          "Both components use <code>&lt;Labeled&gt;</code>. In each one, <code>{id}</code> means <code>id={id}</code>. The input and its optional hint together supply the <code>children</code> argument. Run <code>rwf fmt</code> on your copy to see how it gives nested components a line of their own unless they occur inside text.",
+          "Les deux composants utilisent <code>&lt;Labeled&gt;</code>. Dans les deux cas, le raccourci <code>{id}</code> signifie <code>id={id}</code>. Le champ et son éventuelle indication forment ensemble l’argument <code>children</code>. Sur votre copie, <code>rwf fmt</code> place chaque composant imbriqué sur sa propre ligne, sauf s’il fait partie d’une phrase."
         ]
       }
     ],
@@ -111,8 +111,8 @@
           "Un champ de formulaire peut demander un libellé, un nom et une indication. Si la fonction reçoit trois chaînes, le compilateur risque de laisser passer une inversion. Une balise permet de nommer les arguments à l’appel sans obliger l’auteur à les déclarer deux fois."
         ],
         "detail": [
-          "Both <code>&lt;ArticleTitle field={form.title} /&gt;</code> and a direct call use <code>article_title</code>. Tags match attributes by parameter name, so renaming one affects callers. For <code>&lt;Labeled&gt;</code>, <code>{label}</code> abbreviates <code>label={label}</code> and the nested markup supplies <code>children</code>. The formatter <code>rwf fmt</code> keeps components within a sentence inline and gives other nested components their own line.",
-          "La balise <code>&lt;ArticleTitle field={form.title} /&gt;</code> et l’appel direct utilisent la même fonction <code>article_title</code>. Chaque attribut reprend le nom d’un paramètre. Le renommer oblige donc à revoir les balises. Sur <code>&lt;Labeled&gt;</code>, <code>{label}</code> abrège <code>label={label}</code> et le contenu fournit <code>children</code>. La commande <code>rwf fmt</code> garde les composants dans le fil d’une phrase et place les autres composants imbriqués sur leur propre ligne."
+          "Both <code>&lt;ArticleTitle field={form.title} /&gt;</code> and a direct call use <code>article_title</code>. Tags match attributes by parameter name, so renaming one affects callers. For <code>&lt;Labeled&gt;</code>, <code>{id}</code> abbreviates <code>id={id}</code> and the nested markup supplies <code>children</code>. The formatter <code>rwf fmt</code> keeps components within a sentence inline and gives other nested components their own line.",
+          "La balise <code>&lt;ArticleTitle field={form.title} /&gt;</code> et l’appel direct utilisent la même fonction <code>article_title</code>. Chaque attribut reprend le nom d’un paramètre. Le renommer oblige donc à revoir les balises. Sur <code>&lt;Labeled&gt;</code>, <code>{id}</code> abrège <code>id={id}</code> et le contenu fournit <code>children</code>. La commande <code>rwf fmt</code> garde les composants dans le fil d’une phrase et place les autres composants imbriqués sur leur propre ligne."
         ]
       }
     ],

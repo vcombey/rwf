@@ -29,7 +29,7 @@ reject '.components.securitySchemes.Session.name="wrong_cookie"' 'invalid sessio
 reject '.components.schemas.Missing={"$ref":"#/components/schemas/Absent"}' 'unresolved JSON pointer'
 reject '.components.schemas.Loop={"$ref":"#/components/schemas/Loop"}' 'cyclic OpenAPI reference'
 reject '.components.schemas.Pattern={type:"string",pattern:"(?=unsupported)"}' 'unsupported pattern'
-reject '.["routes/article/[slug]/get.rt"] |= sub("a[.]title AS";"a.missing_column AS")' 'routes/article/[slug]/get.rt:16:13: sql!' source.json
+reject '.["routes/article/[slug]/get.rt"] |= sub("a[.]title AS";"a.missing_column AS")' 'routes/article/[slug]/get.rt:18:13: sql!' source.json
 reject '.["routes/articles/post.rt"] |= sub("RETURNING slug";"RETURNING title AS slug")' 'wrong origin' source.json
 reject '.locales.fr.too_short |= sub("minimum";"other")' 'too_short: inconsistent arguments' messages.input.json
 reject '.locales.en.settings=".unknown"' 'settings: unsupported message' messages.input.json

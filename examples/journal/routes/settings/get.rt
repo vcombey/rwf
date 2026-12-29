@@ -1,7 +1,9 @@
 #![dialect(Rattle)]
 use crate::rwf::*;
 use crate::generated::*;
-use crate::components::fields::{account_field, password, submit, textarea};
+use crate::components::account_field::{account_field, email_problem, username_problem};
+use crate::components::password::{password, password_problem};
+use crate::components::textarea::textarea;
 use crate::model::account;
 
 pub async fn action(user: SignedIn, form: SaveSettingsView) -> Action<SettingsResponse> {
@@ -40,7 +42,11 @@ pub async fn action(user: SignedIn, form: SaveSettingsView) -> Action<SettingsRe
               action={url!(/settings)}
             />
             <Password prefix="settings" field={form.secret_password} {locale} />
-            <Submit label={&msg_save_settings(locale)} />
+            <ui-button>
+              <button data-slot="button" data-variant="solid" type="submit" class="justify-self-start">
+                {msg_save_settings(locale)}
+              </button>
+            </ui-button>
           </section>
         </form>
         <form method="post" action={url!(/logout)} data-rwf-form-error="journal-form-error">
@@ -60,7 +66,7 @@ impl SettingsFormMessages for SettingsForm {
     #[total]
     fn username_message(reason: Reason<AccountUsernameError, Self::Username>) -> Message {
         match reason {
-            Reason::Broken(problem) => crate::components::fields::username_problem(problem),
+            Reason::Broken(problem) => username_problem(problem),
             Reason::Denied(account::UsernameError::Invalid) => Message::UsernameInvalid,
             Reason::Denied(account::UsernameError::Taken) => Message::UsernameTaken,
         }
@@ -69,7 +75,7 @@ impl SettingsFormMessages for SettingsForm {
     #[total]
     fn email_message(reason: Reason<EmailError, Self::Email>) -> Message {
         match reason {
-            Reason::Broken(problem) => crate::components::fields::email_problem(problem),
+            Reason::Broken(problem) => email_problem(problem),
             Reason::Denied(account::EmailError::Invalid) => Message::EmailInvalid,
             Reason::Denied(account::EmailError::Taken) => Message::EmailTaken,
         }
@@ -100,7 +106,7 @@ impl SettingsFormMessages for SettingsForm {
     #[total]
     fn password_message(reason: Reason<NewPasswordError, Self::Password>) -> Message {
         match reason {
-            Reason::Broken(problem) => crate::components::fields::password_problem(problem),
+            Reason::Broken(problem) => password_problem(problem),
             Reason::Denied(never) => match never {},
         }
     }

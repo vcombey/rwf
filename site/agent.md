@@ -144,6 +144,9 @@ rwf check
 rwf dev --port 8000
 ```
 
+Journal keeps each reusable view component in its own file under `components/`.
+Write simple submit buttons directly in each form.
+
 `rwf fmt` puts nested components on their own line unless they appear within text.
 
 For a one-off test in a container, `rwf build --out ../preview` checks the

@@ -1,0 +1,24 @@
+#![dialect(Rattle)]
+use crate::rwf::*;
+use crate::generated::*;
+
+pub fn tags(items: Vec<String>) -> Html {
+    let mut links = html! {};
+    for tag in items {
+        if tag.is_empty() { continue; }
+        let link = html! {
+          <ui-button>
+            <a
+              data-slot="button"
+              class="max-w-full whitespace-normal wrap-anywhere"
+              hx-sync="body:replace"
+              href={url!(/?{tag})}
+            >
+              {tag}
+            </a>
+          </ui-button>
+        };
+        links.append(link);
+    }
+    links
+}

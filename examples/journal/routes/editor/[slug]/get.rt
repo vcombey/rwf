@@ -1,7 +1,10 @@
 #![dialect(Rattle)]
 use crate::rwf::*;
 use crate::generated::*;
-use crate::components::fields::{article_title, article_description, article_body, article_tags, submit};
+use crate::components::article_body::article_body;
+use crate::components::article_description::article_description;
+use crate::components::article_tags::article_tags;
+use crate::components::article_title::article_title;
 
 pub async fn action(user: SignedIn, slug: ArticleSlug, form: UpdateArticleView) -> Action<EditArticleResponse> {
     let a = sql!("
@@ -25,7 +28,11 @@ pub async fn action(user: SignedIn, slug: ArticleSlug, form: UpdateArticleView) 
             <ArticleDescription field={form.description.or(a.description)} />
             <ArticleBody field={form.body.or(a.body)} />
             <ArticleTags field={form.tags.or(Some(a.tags.join(",")))} />
-            <Submit label="Save article" />
+            <ui-button>
+              <button data-slot="button" data-variant="solid" type="submit" class="justify-self-start">
+                {"Save article"}
+              </button>
+            </ui-button>
           </section>
         </form>
       </section>

@@ -1,0 +1,79 @@
+#![dialect(Rattle)]
+use crate::rwf::*;
+use crate::generated::*;
+
+#[derive(Drop)]
+pub enum FollowAction { SignIn, EditProfile, Follow, Unfollow }
+
+#[total]
+pub fn follow_action(signed: bool, owner: bool, following: bool) -> FollowAction
+    ensures guest_signs_in { signed ≡ false → ¬ (result ≡ types.EditProfile) × ¬ (result ≡ types.Follow) × ¬ (result ≡ types.Unfollow) }
+    ensures owner_edits { signed ≡ true → owner ≡ true → result ≡ types.EditProfile }
+{
+    if !signed { FollowAction::SignIn }
+    else if owner { FollowAction::EditProfile }
+    else if following { FollowAction::Unfollow }
+    else { FollowAction::Follow }
+}
+
+pub fn follow(name: &Username, action: FollowAction) -> Html {
+    match action {
+        FollowAction::EditProfile => {
+            html! {
+              <ui-button>
+                <a data-slot="button" hx-sync="body:replace" href={url!(/settings)}>
+                  {"Edit profile"}
+                </a>
+              </ui-button>
+            }
+        }
+        FollowAction::SignIn => {
+            html! {
+              <ui-button>
+                <a data-slot="button" hx-sync="body:replace" href={url!(/login)}>
+                  {"Follow "}
+                  {name}
+                </a>
+              </ui-button>
+            }
+        }
+        FollowAction::Unfollow => {
+            html! {
+              <ui-button>
+                <button
+                  data-slot="button"
+                  data-variant="solid"
+                  type="button"
+                  hx-push-url="false"
+                  hx-target="this"
+                  hx-swap="none"
+                  data-rwf-form-error="journal-form-error"
+                  hx-delete={url!(/profile/{name}/follow)}
+                >
+                  {"Unfollow "}
+                  {name}
+                </button>
+              </ui-button>
+            }
+        }
+        FollowAction::Follow => {
+            html! {
+              <form
+                method="post"
+                action={url!(/profile/{name}/follow)}
+                hx-push-url="false"
+                hx-target="this"
+                hx-swap="none"
+                data-rwf-form-error="journal-form-error"
+              >
+                <ui-button>
+                  <button data-slot="button" type="submit">
+                    {"Follow "}
+                    {name}
+                  </button>
+                </ui-button>
+              </form>
+            }
+        }
+    }
+}

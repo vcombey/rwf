@@ -1,8 +1,9 @@
 #![dialect(Rattle)]
 use crate::rwf::*;
 use crate::generated::*;
+use crate::components::account_field::{account_field, email_problem};
+use crate::components::password::password;
 use crate::model::account;
-use crate::components::fields::*;
 
 pub async fn action(ctx: Context, form: LoginView) -> Action<AccountResponse> {
     let locale = &ctx.locale;
@@ -42,7 +43,11 @@ pub async fn action(ctx: Context, form: LoginView) -> Action<AccountResponse> {
               action={url!(/login)}
             />
             <Password prefix="login" field={form.secret_password} {locale} />
-            <Submit label={&msg_sign_in(locale)} />
+            <ui-button>
+              <button data-slot="button" data-variant="solid" type="submit" class="justify-self-start">
+                {msg_sign_in(locale)}
+              </button>
+            </ui-button>
           </section>
         </form>
       </section>
@@ -56,7 +61,7 @@ impl CredentialsMessages for Credentials {
     #[total]
     fn email_message(reason: Reason<EmailError, Self::Email>) -> Message {
         match reason {
-            Reason::Broken(problem) => crate::components::fields::email_problem(problem),
+            Reason::Broken(problem) => email_problem(problem),
             Reason::Denied(never) => match never {},
         }
     }

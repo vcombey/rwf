@@ -16,8 +16,8 @@
     ],
     "tips": [
       [
-        "To change the prompt, edit the named <code>label</code> argument of <code>Textarea</code>. The button caption belongs to <code>Submit</code>. Both tags call ordinary view functions.",
-        "Pour modifier l’invite, changez l’argument nommé <code>label</code> de <code>Textarea</code>. Le libellé du bouton appartient à <code>Submit</code>. Chacune de ces balises appelle une fonction de vue."
+        "To change the prompt, edit the named <code>label</code> argument of <code>Textarea</code>. Edit “Post comment” directly inside the form’s <code>&lt;button&gt;</code>.",
+        "Pour modifier l’invite, changez l’argument nommé <code>label</code> de <code>Textarea</code>. Modifiez « Post comment » directement dans la balise <code>&lt;button&gt;</code> du formulaire."
       ],
       [
         "If a 204 clears the field but the comment only appears on reload, check the WebSocket and the database triggers before changing the POST action.",
@@ -37,8 +37,8 @@
       "Imaginez que le formulaire soit remplacé par la réponse d’une API. Même un JSON parfaitement valide peut contenir du texte que le navigateur interprétera comme du balisage. La vue de l’article utilise <code>hx-get</code> et <code>hx-select=\"#comment-form\"</code> pour extraire du HTML. RWF vérifie que l’opération déclarée pour cette URL typée peut en fournir. Le formulaire fait un autre usage de la même adresse."
     ],
     "detail": [
-      "The method comes from <code>method=\"post\"</code>. Repeating it inside <code>url!</code> would give the two declarations a chance to disagree. The named arguments on <code>Textarea</code> and <code>Submit</code> describe the controls. The form asks for no history entry and no swap, so a 204 is enough to acknowledge the write. Auto Refresh updates the discussion for every reader, including the writer.",
-      "C’est <code>method=\"post\"</code> qui fixe la méthode. La répéter dans <code>url!</code> donnerait deux indications susceptibles de se contredire. Les arguments nommés de <code>Textarea</code> et de <code>Submit</code> décrivent les contrôles. Le formulaire laisse en place le contenu de la page et ne modifie pas l’historique. Un statut 204 suffit donc à confirmer l’écriture. Auto Refresh actualise la discussion pour tous les lecteurs, y compris celui qui vient d’écrire."
+      "The method comes from <code>method=\"post\"</code>. Repeating it inside <code>url!</code> would give the two declarations a chance to disagree. The form asks for no history entry and no swap, so a 204 is enough to acknowledge the write. Auto Refresh updates the discussion for every reader, including the writer.",
+      "C’est <code>method=\"post\"</code> qui fixe la méthode. La répéter dans <code>url!</code> donnerait deux indications susceptibles de se contredire. Le formulaire laisse en place le contenu de la page et ne modifie pas l’historique. Un statut 204 suffit donc à confirmer l’écriture. Auto Refresh actualise la discussion pour tous les lecteurs, y compris celui qui vient d’écrire."
     ],
     "tips": [
       [

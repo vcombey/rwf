@@ -1,6 +1,7 @@
 fn main() {
     use generated::*;
-    use components::social::*;
+    use components::favorite::{favorite_action, FavoriteAction};
+    use components::follow::{follow_action, FollowAction};
     use components::feed::{home,HomeFeed};
     use rows::Column;
     assert!(matches!(home(None,Some(FeedFilter::following())), HomeFeed::Global(None)));

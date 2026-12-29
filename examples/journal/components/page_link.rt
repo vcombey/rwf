@@ -1,0 +1,27 @@
+#![dialect(Rattle)]
+use std::marker::Unconditional;
+use crate::rwf::*;
+use crate::generated::*;
+
+pub fn page_link(link: &(impl Fn(PageNumber) -> (Url, Url) + Unconditional), page: i32, label: &str) -> Html {
+    let Ok(number) = PageNumber::new(page) else { return html! {}; };
+    let page = number.value();
+    let (href, target) = link(number);
+    html! {
+      <ui-pagination-item>
+        <ui-pagination-link page={(page+1).to_string()}>
+          <a
+            data-slot="pagination-link"
+            hx-sync="body:replace"
+            hx-target="#article-feed"
+            hx-swap="outerHTML"
+            hx-get={target}
+            hx-push-url={href.clone()}
+            href={href}
+          >
+            {label}
+          </a>
+        </ui-pagination-link>
+      </ui-pagination-item>
+    }
+}

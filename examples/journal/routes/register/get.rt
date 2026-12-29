@@ -1,7 +1,8 @@
 #![dialect(Rattle)]
 use crate::rwf::*;
 use crate::generated::*;
-use crate::components::fields::{account_field, password, submit};
+use crate::components::account_field::{account_field, email_problem, username_problem};
+use crate::components::password::{password, password_problem};
 use crate::model::account;
 
 pub async fn action(ctx: Context, form: RegisterView) -> Action<RegisterPageResponse> {
@@ -22,7 +23,11 @@ pub async fn action(ctx: Context, form: RegisterView) -> Action<RegisterPageResp
             action={url!(/register)}
           />
           <Password prefix="registration" field={form.secret_password} {locale} />
-          <Submit label={&msg_create_account(locale)} />
+          <ui-button>
+            <button data-slot="button" data-variant="solid" type="submit" class="justify-self-start">
+              {msg_create_account(locale)}
+            </button>
+          </ui-button>
         </section>
       </form>
     }))
@@ -41,7 +46,7 @@ impl RegistrationMessages for Registration {
     #[total]
     fn username_message(reason: Reason<AccountUsernameError, Self::Username>) -> Message {
         match reason {
-            Reason::Broken(problem) => crate::components::fields::username_problem(problem),
+            Reason::Broken(problem) => username_problem(problem),
             Reason::Denied(account::UsernameError::Invalid) => Message::UsernameInvalid,
             Reason::Denied(account::UsernameError::Taken) => Message::UsernameTaken,
         }
@@ -50,7 +55,7 @@ impl RegistrationMessages for Registration {
     #[total]
     fn email_message(reason: Reason<EmailError, Self::Email>) -> Message {
         match reason {
-            Reason::Broken(problem) => crate::components::fields::email_problem(problem),
+            Reason::Broken(problem) => email_problem(problem),
             Reason::Denied(account::EmailError::Invalid) => Message::EmailInvalid,
             Reason::Denied(account::EmailError::Taken) => Message::EmailTaken,
         }
@@ -59,7 +64,7 @@ impl RegistrationMessages for Registration {
     #[total]
     fn password_message(reason: Reason<NewPasswordError, Self::Password>) -> Message {
         match reason {
-            Reason::Broken(problem) => crate::components::fields::password_problem(problem),
+            Reason::Broken(problem) => password_problem(problem),
             Reason::Denied(never) => match never {},
         }
     }

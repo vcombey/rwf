@@ -1,0 +1,18 @@
+#![dialect(Rattle)]
+use crate::rwf::*;
+use crate::generated::*;
+use crate::components::labeled::labeled;
+
+pub fn article_tags(field: Control<ArticleFormTagsField>) -> Html {
+    let id = "editor-tags";
+    let key = field.feedback().name;
+    let value = field.text();
+    html! {
+      <Labeled {id} label="Tags" field={field.feedback()} preview={false}>
+        <ui-input><input type="text" name={key} value={value} data-slot="input" id={id} /></ui-input>
+        <ui-field-description id="editor-tags-hint" data-slot="field-description">
+          Separate each tag with a comma.
+        </ui-field-description>
+      </Labeled>
+    }
+}

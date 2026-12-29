@@ -1,7 +1,9 @@
 #![dialect(Rattle)]
 use crate::rwf::*;
 use crate::generated::*;
-use crate::components::social::{follow, follow_action, favorite, favorite_action, tags};
+use crate::components::favorite::{favorite, favorite_action};
+use crate::components::follow::{follow, follow_action};
+use crate::components::tags::tags;
 
 #[derive(Drop)]
 pub struct ArticleView {

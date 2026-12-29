@@ -1,0 +1,15 @@
+#![dialect(Rattle)]
+use crate::rwf::*;
+use crate::generated::*;
+use crate::components::labeled::labeled;
+
+pub fn article_description(field: Control<ArticleFormDescriptionField>) -> Html {
+    let id = "editor-description";
+    let key = field.feedback().name;
+    let value = field.text();
+    html! {
+      <Labeled {id} label="Description" field={field.feedback()} preview={false}>
+        <ui-input><input type="text" name={key} value={value} data-slot="input" id={id} /></ui-input>
+      </Labeled>
+    }
+}

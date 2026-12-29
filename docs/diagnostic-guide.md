@@ -23,11 +23,11 @@ rows.truncate(10);
 
 > Si vous inversez ces deux lignes, le lien « Next » disparaît de toutes les pages.
 
-On peut maintenant prédire le résultat d’une modification du [code du fil](../examples/journal/components/feed.rt#L128-L142). La question du rechargement mérite son propre exemple, avec les deux adresses visibles côte à côte.
+On peut maintenant prédire le résultat d’une modification du [code du fil](../examples/journal/components/feed.rt#L84-L98). La question du rechargement mérite son propre exemple, avec les deux adresses visibles côte à côte.
 
 ### HTMX
 
-Le texte décrit `hx-get` et `hx-select`. L’extrait affiché commence dans [le fichier qui produit le formulaire](../examples/journal/routes/article/%5Bslug%5D/comments/get.rt#L10-L25). On y voit le POST, alors que le GET se trouve dans [la vue de l’article](../examples/journal/routes/article/%5Bslug%5D/get.rt#L93-L98). La validation des numéros de ligne réussit malgré ce décalage.
+Le texte décrit `hx-get` et `hx-select`. L’extrait affiché commence dans [le fichier qui produit le formulaire](../examples/journal/routes/article/%5Bslug%5D/comments/get.rt#L11-L29). On y voit le POST, alors que le GET se trouve dans [la vue de l’article](../examples/journal/routes/article/%5Bslug%5D/get.rt#L95-L100). La validation des numéros de ligne réussit malgré ce décalage.
 
 Voici comment j’essaierais de raconter la séquence. Les extraits sont réduits aux attributs utiles.
 
@@ -55,7 +55,7 @@ Voici comment j’essaierais de raconter la séquence. Les extraits sont réduit
 >
 > C’est pour cette raison que vérifier l’adresse seule ne suffit pas. Si le GET renvoyait uniquement du JSON, HTMX n’aurait aucun formulaire HTML à extraire. RWF peut détecter cette incompatibilité à la compilation. En revanche, il faut encore vérifier que le HTML contient bien un élément nommé `comment-form`.
 
-Cette explication réunit [le traitement du POST](../examples/journal/routes/article/%5Bslug%5D/comments/post.rt#L12-L16), [le déclenchement de la mise à jour](../examples/journal/routes/article/%5Bslug%5D/get.rt#L196-L218) et deux décisions de conception, [la méthode déduite de l’usage](adr/0005-infer-url-method.md) et [la vérification du type de réponse](adr/0006-check-html-representations.md). L’essai a été confronté au code. Il reste à l’essayer avec un lecteur devant Journal.
+Cette explication réunit [le traitement du POST](../examples/journal/routes/article/%5Bslug%5D/comments/post.rt#L12-L16), [le déclenchement de la mise à jour](../examples/journal/routes/article/%5Bslug%5D/get.rt#L198-L220) et deux décisions de conception, [la méthode déduite de l’usage](adr/0005-infer-url-method.md) et [la vérification du type de réponse](adr/0006-check-html-representations.md). L’essai a été confronté au code. Il reste à l’essayer avec un lecteur devant Journal.
 
 ## Trois retours d’expérience utiles
 
