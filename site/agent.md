@@ -45,7 +45,9 @@ sources. RWF handles Rattle’s capitalization during the build.
 
 For projects with `offline.rt` (including Journal), install Node.js 20+, psql and recent
 stable Rust with `rustup target add wasm32-unknown-unknown`. Apply every migration in
-order including Journal’s `001_offline.sql`. Check role provisioning with the database
+order including Journal’s `001_offline.sql` and `002_eager.sql`. Journal uses PostgreSQL 15+
+security invoker views in `offline`. Pair each view with a pure synchronous
+`should_refresh` in `eager/<table>.rt` and run `rwf db check`. Check role provisioning with the database
 administrator and run `rwf install-refresh` before serving. Use HTTPS or localhost.
 Keep authentication and private fields out of browser projections. The starter
 has no offline prerequisites.

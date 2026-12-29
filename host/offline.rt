@@ -8,6 +8,10 @@ use crate::{crypto, postgres};
 // Never return the notification payload. It can contain private columns.
 // The marker and all authorized reads share a repeatable-read snapshot.
 async fn snapshot(db: &mut postgres::Database, user: &str, body: &str, delta: bool) -> postgres::Result<String> {
+    let input = crate::json::parse(body)?;
+    let selection = if crate::offline_plan::HAS_VIEWS {
+        Some(crate::eager_sync::Selection::begin(user, &input, delta)?)
+    } else { None };
     db.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY", &[]).await?;
     // The extrema can force a resync, never prove a delta is empty.
     // Even at the same max(id), a lower ID may just have committed.
@@ -16,7 +20,6 @@ async fn snapshot(db: &mut postgres::Database, user: &str, body: &str, delta: bo
     let epoch = marker[0][0].as_deref().unwrap_or("");
     let cursor = marker[0][1].as_deref().unwrap_or("0");
     let floor = marker[0][2].as_deref().unwrap_or("0");
-    let input = crate::json::parse(body)?;
     if delta {
         let since = input.get("cursor").and_then(|v|v.text().ok()).and_then(|s|s.parse::<i64>().ok()).unwrap_or(-1);
         if input.get("epoch").and_then(|v|v.text().ok())!=Some(epoch)
@@ -30,9 +33,14 @@ async fn snapshot(db: &mut postgres::Database, user: &str, body: &str, delta: bo
     db.query("SELECT set_config('rwf.user_id',$1,true)", &[Some(user.to_string())]).await?;
     let guard = db.query(GUARD,&[]).await?;
     if guard[0][0].as_deref()!=Some("t") { return Err("unsafe sync configuration"); }
-    let rows = db.query(QUERY,&[Some(body.to_string())]).await?;
+    let data = if let Some(state) = &selection {
+        state.read(db, body).await?
+    } else {
+        let rows = db.query(QUERY,&[Some(body.to_string())]).await?;
+        rows[0][0].clone().ok_or("missing snapshot")?
+    };
     db.query("COMMIT",&[]).await?;
-    let data = rows[0][0].as_deref().ok_or("missing snapshot")?;
+    if let Some(state) = selection { state.remember(&data); }
     Ok(format!("{{\"schema\":\"{SCHEMA}\",\"epoch\":{},\"cursor\":\"{cursor}\",\"changes\":{data}}}",quote(epoch)))
 }
 

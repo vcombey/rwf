@@ -25,22 +25,21 @@ def query:
   (capture("(?<query>async fn load_article[\\s\\S]*?\"#\\)\\.await\\?;)").query // error("Missing article query")) |
   [scan("async fn|sql!|\\{slug\\}|\\{user\\}|\"article\\.[a-z.]+\"|\\w+|[^\\w\"{]+|.")];
 
-# Show the relevant routes and one SQL slice from Journal for each example.
-def offline($routes; $slice):
+# Show the relevant routes and one SQL view from Journal for each example.
+def offline($routes; $view):
   $files[0]["examples/journal/offline.rt"] as $file |
   ($file | (capture("(?<fn>pub fn routes\\(\\).*?\n})"; "m").fn // error("Missing routes()")) | split("\n")) as $fn |
   ($fn | map(select(test("OfflineRoute::(" + ($routes | join("|")) + "),")))) as $lines |
-  if ($lines | length) != ($routes | length) then error("Missing offline routes for " + $slice) else . end |
-  ($file | capture("(?<sql>sync_slice!\\(eager " + $slice + "\\(.*?\"\\);)"; "m").sql // error("Missing slice " + $slice)) as $sql |
-  [$fn[:2][], "        // …", $lines[], $fn[-2:][], "",
-   ($sql | sub(" -> "; "\n  -> ") | sub(" FROM article_"; "\n  FROM article_")
-         | sub(" WHERE "; "\n  WHERE ") | sub(" IN \\("; " IN (\n    ") | sub("@articles\\)"; "@articles\n  )"))] | join("\n");
+  if ($lines | length) != ($routes | length) then error("Missing offline routes for " + $view) else . end |
+  ($files[0]["examples/journal/migrations/002_eager.sql"] |
+   capture("(?<sql>CREATE VIEW offline\\." + $view + " [^;]+;)").sql // error("Missing view " + $view)) as $sql |
+  [$fn[:2][], "        // …", $lines[], $fn[-2:][], "", $sql] | join("\n");
 
 {locale:$locale, base:$base, repo:$repo, query:query,
  offline:{
-   articles:offline(["Editor","EditArticle","CreateArticle","UpdateArticle"]; "viewer_articles"),
-   comments:offline(["Article","CommentPage","Comment"]; "related_comments"),
-   favorites:offline(["Article","Favorite","Unfavorite"]; "related_favorites")
+   articles:offline(["Editor","EditArticle","CreateArticle","UpdateArticle"]; "articles"),
+   comments:offline(["Article","CommentPage","Comment"]; "article_comments"),
+   favorites:offline(["Article","Favorite","Unfavorite"]; "article_favorites")
  },
  overview:(.[0].overview|{title:(.title|tr),intro:(.intro|tr)}),
  groups:(to_entries | map(.key as $i | .value |

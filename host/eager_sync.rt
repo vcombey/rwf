@@ -1,0 +1,106 @@
+#![dialect(Rust)]
+
+use crate::encoding::{quote, Encode};
+use crate::json::{Decode, Value};
+use crate::rwf::{RefreshEvent, Revisions, SyncContext, WatchSpec};
+use crate::{crypto, live, offline_plan, postgres};
+use std::sync::{Arc, Mutex};
+
+pub struct View {
+    pub name: &'static str,
+    pub parents: &'static [&'static str],
+    pub sources: &'static [&'static str],
+    pub pin_sources: &'static [(&'static str, &'static str)],
+    pub sql: &'static str,
+    pub watch: WatchSpec,
+}
+
+// The browser already returns the revision inventory. Bind its exact contents
+// and pins to a process-local delivery position. Eviction or another worker
+// simply costs a full authorized comparison. Never trust a client log offset.
+static POSITIONS: Mutex<Vec<(String, u64)>> = Mutex::new(Vec::new());
+
+pub struct Selection {
+    context: SyncContext,
+    pins: String,
+    position: Option<u64>,
+    batch: Option<Vec<Arc<RefreshEvent>>>,
+}
+
+fn state_key(user: &str, pins: &str, known: &Revisions) -> String {
+    crypto::digest(&format!("[{},{},{}]", quote(user), pins, known.encode()))
+}
+
+impl Selection {
+    pub fn begin(user: &str, input: &Value, delta: bool) -> postgres::Result<Self> {
+        let known = match input.get("known") {
+            Some(value) => Revisions::decode(value)?,
+            None => Revisions::new(),
+        };
+        let pins = input.get("pins").map(|v| v.encode()).unwrap_or_else(|| "{}".to_string());
+        let previous = if delta {
+            let hash = state_key(user, &pins, &known);
+            POSITIONS.lock().unwrap().iter().rev().find(|(k,_)| k == &hash).map(|(_,seq)| *seq)
+        } else { None };
+        let (position, batch) = live::sync_batch(previous);
+        let context = SyncContext { user: user.to_string(), known: Arc::new(known) };
+        Ok(Self { context, pins, position, batch })
+    }
+
+    pub async fn read(&self, db: &mut postgres::Database, body: &str) -> postgres::Result<String> {
+        let pins = crate::json::parse(&self.pins)?;
+        let mut changed = Vec::new();
+        let mut parts = Vec::new();
+        let mut ready = false;
+        // The compiler orders parents before dependents. A parent's delta
+        // invalidates its dependents even without direct row notifications.
+        for view in offline_plan::views(self.context.clone()) {
+            if let Some(events) = &self.batch {
+                let upstream = view.parents.iter().any(|name| changed.contains(name));
+                let other = events.iter().any(|e| view.sources.contains(&e.table.as_str()));
+                let pinned = view.pin_sources.iter().any(|(param, source)| {
+                    pins.get(param).and_then(|v| v.list().ok()).map_or(false, |v| !v.is_empty())
+                        && events.iter().any(|event| event.table == *source)
+                });
+                if !upstream && !other && !pinned && !view.watch.matches(events) { continue; }
+            }
+            if !ready && !offline_plan::QUERY.is_empty() {
+                db.query(offline_plan::QUERY, &[Some(body.to_string())]).await?;
+                ready = true;
+            }
+            let rows = db.query(view.sql, &[Some(body.to_string())]).await?;
+            if rows[0][0].as_deref() != Some("f") {
+                eprintln!("duplicate primary key in offline.{}", view.name);
+                return Err("duplicate offline primary key");
+            }
+            let data = rows[0][1].as_deref().ok_or("missing view result")?;
+            if data != "[]" {
+                changed.push(view.name);
+                parts.push(data[1..data.len()-1].to_string());
+            }
+        }
+        Ok(format!("[{}]", parts.join(",")))
+    }
+
+    pub fn remember(self, data: &str) {
+        let Some(seq) = self.position else { return; };
+        let Ok(changes) = crate::json::contract(data) else { return; };
+        let Ok(rows) = changes.list() else { return; };
+        let mut known = (*self.context.known).clone();
+        for row in rows {
+            let Some(name) = row.get("tbl").and_then(|v|v.text().ok()) else { return; };
+            let Some(key) = row.get("k").and_then(|v|v.text().ok()) else { return; };
+            let table = known.entry(name.to_string()).or_default();
+            if let Some(rev) = row.get("revision").and_then(|v|v.text().ok()) {
+                table.insert(key.to_string(), rev.to_string());
+            } else {
+                table.remove(key);
+            }
+        }
+        let hash = state_key(&self.context.user, &self.pins, &known);
+        let mut positions = POSITIONS.lock().unwrap();
+        positions.retain(|(k,_)| k != &hash);
+        if positions.len() >= 4096 { positions.remove(0); }
+        positions.push((hash, seq));
+    }
+}

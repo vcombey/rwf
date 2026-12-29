@@ -67,6 +67,7 @@ sed -i '/^pub async fn action</a\    crate::live::count(1);' route_article.rt
 sed -i '/^pub async fn query(/a\    crate::live::count(2);' channel.rt
 sed -i '/let body = F::respond(a.article, |post|/i\    crate::live::count(3);' route_article.rt
 sed -i '/let result = db.query(/i\        count(4);' live.rt
+sed -i '/let rows = db.query(view.sql/i\            crate::live::count_view(view.name);' eager_sync.rt
 cat "$tests/native_live.rt" >>live.rt
 cat "$tests/native_forms.rt" >>forms.rt
 entry 'http::run(live::test()); forms::test();'

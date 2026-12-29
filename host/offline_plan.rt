@@ -4,3 +4,5 @@ pub const SCHEMA: &str = "";
 pub const QUERY: &str = "";
 pub const GUARD: &str = "";
 pub const ROUTES: &[&str] = &[];
+pub const HAS_VIEWS: bool = false;
+pub fn views(_context: crate::rwf::SyncContext) -> Vec<crate::eager_sync::View> { Vec::new() }

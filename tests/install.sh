@@ -27,6 +27,8 @@ rwf db check --app 'hello world'
 rwf new journal --journal
 test -s journal/migrations/000_journal_schema.sql
 test -s journal/migrations/001_offline.sql
+test -s journal/migrations/002_eager.sql
+test -s journal/eager/users.rt
 test -s journal/fixtures.sql
 test ! -e journal/.rwf_session_key
 cd journal/routes
@@ -36,6 +38,8 @@ cache=$XDG_CACHE_HOME
 if [[ $(uname -s) == Darwin ]]; then cache="$HOME/Library/Caches"; fi
 test -f "$cache"/rwf/versions/*/tools/start.sh
 test -f "$cache"/rwf/versions/*/tools/offline/wasm.mjs
+test -f "$cache"/rwf/versions/*/tools/offline/views.mjs
+test -f "$cache"/rwf/versions/*/host/eager_sync.rt
 if corrupt=1 rwf update 2>log; then exit 1; fi
 grep -q 'checksum mismatch' log
 rwf --version

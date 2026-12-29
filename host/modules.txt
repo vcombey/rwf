@@ -24,4 +24,5 @@ mod http_client;
 mod coil_transport;
 pub mod rwf_client;
 mod offline;
+mod eager_sync;
 mod offline_plan;

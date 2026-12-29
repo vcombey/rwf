@@ -1,5 +1,7 @@
 # Enforce PostgreSQL RLS on a dedicated sync role over trigger notifications
 
+[ADR 0014](0014-eager-views-and-refresh-predicates.md) updates the eager selection and invalidation design below.
+
 Every table in the **Sync scope** must have row security enabled and a SELECT policy applicable to the restricted, non-owner role `rwf_sync`. Migrations grant SELECT on exactly the projected columns. RWF checks the PostgreSQL catalog during generation and checks effective column privileges and active row security again at sync time. The server sets the role and the viewer ID locally inside a read-only transaction. Ordinary routes continue to use the application role.
 
 RWF uses the existing trigger log in `rwf_runtime.change_notifications` to detect expired cursors. The first implementation reevaluates each viewer’s selection on HTTP pull and compares projected rows with the client’s known keys and revisions. The notification payload stays on the server.

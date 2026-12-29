@@ -22,13 +22,13 @@ Journal uses experimental offline routes. Native builds need Node.js 20+ and sta
 [offline guide](../../docs/local-first.md) before using a shared device.
 Use localhost or HTTPS for Service Workers.
 
-For a persistent database, follow the [native setup](https://github.com/vcombey/rwf#native-toolchain). Run the setup below once against a dedicated empty database. On later visits, export the same PostgreSQL settings and run just `rwf dev --port 8000`.
+For a persistent PostgreSQL 15+ database, follow the [native setup](https://github.com/vcombey/rwf#native-toolchain). Run the setup below once against a dedicated empty database. On later visits, export the same PostgreSQL settings and run just `rwf dev --port 8000`.
 
 ```sh
 export PGHOST=127.0.0.1 PGPORT=5432 PGUSER=journal PGDATABASE=journal
 rwf db check
 psql -X -v ON_ERROR_STOP=1 -1 \
-  -f migrations/000_journal_schema.sql -f migrations/001_offline.sql -f fixtures.sql
+  -f migrations/000_journal_schema.sql -f migrations/001_offline.sql -f migrations/002_eager.sql -f fixtures.sql
 rwf install-refresh
 rwf dev --port 8000
 ```

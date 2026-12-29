@@ -1,0 +1,7 @@
+#![dialect(Rattle)]
+use crate::generated::db;
+use crate::rwf::*;
+
+pub fn should_refresh(previous: &SyncContext, changes: &[Change<db::ArticleFavorites>]) -> bool {
+    any_change(changes, |row| previous.contains("articles", &[row.article_id.as_str()]))
+}

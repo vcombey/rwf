@@ -13,8 +13,8 @@
       "Retrouver l’article en local"
     ],
     "lead": [
-      "Open <code>offline.rt</code>. Which articles can you read without a connection?",
-      "Ouvrez <code>offline.rt</code>. Quels articles pourrez-vous lire sans réseau ?"
+      "Open <code>migrations/002_eager.sql</code>. Which articles can you read without a connection?",
+      "Ouvrez <code>migrations/002_eager.sql</code>. Quels articles pourrez-vous lire sans réseau ?"
     ],
     "detail": [
       "Journal downloads your articles and the 50 most recent ones. The browser stores a copy in IndexedDB.",
@@ -28,8 +28,8 @@
           "Vérifier les colonnes"
         ],
         "lead": [
-          "Compare the grants below with <code>sync_table!</code>.",
-          "Comparez les droits ci-dessous avec <code>sync_table!</code>."
+          "Compare the grants below with <code>offline.articles</code>.",
+          "Comparez les droits ci-dessous avec <code>offline.articles</code>."
         ],
         "detail": [
           "Run <code>rwf db check</code>. A mismatch between the grants and the selected columns stops the check.",
@@ -88,8 +88,8 @@
       "Limiter la copie locale"
     ],
     "lead": [
-      "Journal declares the routes and data it needs in <code>offline.rt</code>.",
-      "Journal déclare dans <code>offline.rt</code> les routes et données nécessaires."
+      "Journal declares the routes and data it needs in <code>migrations/002_eager.sql</code>.",
+      "Journal déclare dans <code>migrations/002_eager.sql</code> les routes et données nécessaires."
     ],
     "detail": [
       "A WebAssembly module renders the selected routes using PGlite. Anyone with access to the browser profile can inspect its stored rows.",

@@ -95,15 +95,15 @@ evaluate "$(cat <<'JS'
 (() => {
     const demo = document.querySelector('.offline-demo')
     for (const [tab, route, slice] of [
-        ['comments', 'Comment', 'related_comments'],
-        ['favorites', 'Unfavorite', 'related_favorites'],
-        ['articles', 'CreateArticle', 'viewer_articles']
+        ['comments', 'Comment', 'article_comments'],
+        ['favorites', 'Unfavorite', 'article_favorites'],
+        ['articles', 'CreateArticle', 'articles']
     ]) {
         demo.querySelector('input[value=' + tab + ']').click()
         const shown = [...demo.querySelectorAll('pre')].filter(pre => getComputedStyle(pre).visibility === 'visible')
         if (shown.length !== 1 || shown[0].scrollWidth > shown[0].clientWidth
             || !shown[0].textContent.includes('OfflineRoute::' + route + ',')
-            || !shown[0].textContent.includes('sync_slice!(eager ' + slice + '(')) {
+            || !shown[0].textContent.includes('CREATE VIEW offline.' + slice + ' ')) {
             throw Error('Wrong offline example for ' + tab)
         }
     }

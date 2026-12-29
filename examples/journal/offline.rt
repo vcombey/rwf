@@ -21,21 +21,6 @@ pub fn routes() -> Vec<OfflineRoute> {
 }
 
 sync_budget!(pins = 20);
-sync_table!(follows(follower, followed), eager = all);
-sync_table!(users(id, username, bio, image));
-sync_table!(articles(id, slug, author_id, title, description, body, tags, created_at, updated_at));
-sync_table!(article_comments(id, article_id, author_id, body, created_at));
-sync_table!(article_favorites(user_id, article_id));
-
-sync_slice!(eager recent_articles() -> articles: "
-  SELECT id FROM articles ORDER BY created_at DESC, id DESC LIMIT 50
-");
-sync_slice!(eager viewer_articles(v: Visitor) -> articles: "
-  SELECT id FROM articles WHERE author_id = {v.user}
-");
-sync_slice!(eager viewer_profile(v: Visitor) -> users: "
-  SELECT id FROM users WHERE id = {v.user}
-");
 sync_slice!(on_demand visited_article(slug: ArticleSlug) -> articles: "
   SELECT id FROM articles WHERE slug = {slug}
 ");
@@ -47,20 +32,6 @@ sync_slice!(on_demand visited_profile(username: Username) -> articles: "
   WHERE u.username = {username}
   ORDER BY a.created_at DESC, a.id DESC LIMIT 30
 ");
-sync_slice!(eager related_comments() -> article_comments: "
-  SELECT id FROM article_comments WHERE article_id IN (SELECT id FROM @articles)
-");
-sync_slice!(eager related_favorites() -> article_favorites: "
-  SELECT user_id, article_id FROM article_favorites WHERE article_id IN (SELECT id FROM @articles)
-");
-
-follow_fk!(articles.author_id -> users);
-follow_fk!(article_comments.author_id -> users);
-follow_fk!(article_favorites.user_id -> users);
-follow_fk!(follows.follower -> users);
-follow_fk!(follows.followed -> users);
-covered_fk!(article_comments.article_id -> articles);
-covered_fk!(article_favorites.article_id -> articles);
 sync_function!(journal_tags(text));
 sync_function!(journal_slug(text, uuid));
 sync_function!(journal_version(text, text, text, text[]));

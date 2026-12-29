@@ -37,6 +37,9 @@ fi
 if ! psql -tAc "SELECT to_regprocedure('public.journal_slug(text,uuid)')" | grep -q journal_slug; then
     psql -X -v ON_ERROR_STOP=1 -1 -f /opt/rwf/sql/001_offline.sql >/dev/null
 fi
+if ! psql -tAc "SELECT to_regclass('offline.articles')" | grep -q articles; then
+    psql -X -v ON_ERROR_STOP=1 -1 -f /opt/rwf/sql/002_eager.sql >/dev/null
+fi
 psql -X -v ON_ERROR_STOP=1 -1 -f /opt/rwf/sql/refresh.sql -f /opt/rwf/sql/offline.sql >/dev/null
 
 reset_pid=

@@ -1,0 +1,13 @@
+#![dialect(Rattle)]
+use crate::generated::db;
+use crate::rwf::*;
+
+pub fn should_refresh(previous: &SyncContext, changes: &[Change<db::Users>]) -> bool {
+    changes.iter().any(|change| match change {
+        Change::Insert(_) => true,
+        Change::Delete(u) => previous.contains("users", &[u.id.as_str()]),
+        Change::Update { old, new } => {
+            !old.username.same(&new.username) || !old.id.same(&new.id) || previous.contains("users", &[old.id.as_str()])
+        }
+    })
+}

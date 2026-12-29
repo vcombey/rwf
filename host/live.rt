@@ -339,6 +339,21 @@ fn since(cursor: &mut u64) -> Option<Batch> {
     *cursor = log.sequence;
     if count > log.events.len() { None } else { Some(log.events[log.events.len() - count..].to_vec()) }
 }
+// Capture the end of the shared delivery log *before* opening the SQL
+// snapshot. A concurrent commit may be seen twice but can never fall between
+// the SQL snapshot and the saved notification position.
+pub(crate) fn sync_batch(previous: Option<u64>) -> (Option<u64>, Option<Batch>) {
+    if !STARTED.swap(true,Ordering::AcqRel) {
+        drop(crate::channel::handle().spawn(listen()));
+    }
+    if !READY.load(Ordering::Acquire) { return (None, None); }
+    if let Some(mut position) = previous {
+        let batch = since(&mut position);
+        (Some(position), batch)
+    } else {
+        (Some(LOG.lock().unwrap().sequence), None)
+    }
+}
 async fn listen() {
     let h=crate::channel::handle();
     loop {
@@ -347,7 +362,7 @@ async fn listen() {
                 invalidate_log();
                 READY.store(true,Ordering::Release);
                 while let Ok(changes) = db.pending().await {
-                    if CLIENTS.load(Ordering::Relaxed) == 0 { continue; }
+                    if CLIENTS.load(Ordering::Relaxed) == 0 && !crate::offline_plan::HAS_VIEWS { continue; }
                     if changes.len() > LOG_LIMIT {
                         // No current cursor can consume this batch intact.
                         invalidate_log();
