@@ -56,6 +56,12 @@ trap 'rm -r "$work"' EXIT
 # Keep source excerpts for other guide chapters out of the public Journal index.
 jq -r '.. | objects | .file // empty' "$guide" | LC_ALL=C sort -u | read_sources > "$work/guide-sources.json"
 repo="https://github.com/vcombey/rwf/blob/$(git rev-parse HEAD)"
+# Resolve framework entry points against the commit visitors will open.
+hook() {
+    local line
+    line=$(git grep -n -F -m1 "$3" HEAD -- "$2" | cut -d: -f3)
+    printf '  ["%s", "%s/%s#L%s"],\n' "$1" "$repo" "$2" "$line"
+}
 # Link calls to the framework API on GitHub without bundling the runtime.
 {
     printf 'export const framework = "%s/src/rwf.rt"\n' "$repo"
@@ -66,6 +72,16 @@ repo="https://github.com/vcombey/rwf/blob/$(git rev-parse HEAD)"
         print name, NR
     }' src/rwf.rt | jq -Rsc 'split("\n") | map(select(length > 0) | split(" ") | [.[0], (.[1]|tonumber)])'
     echo ')'
+    echo 'export const hooks = new Map(['
+    hook auth.rt:login_url host/host.rt 'generated::login_url()'
+    hook mcp.rt:tools compiler/routes.rt 'crate::mcp::tools()'
+    hook offline.rt:routes tools/offline/catalog.mjs 'pub fn routes\('
+    hook routes/get.rt:preview_message compiler/routes.rt '::preview_message({en}'
+    hook routes/layout.rt:layout compiler/routes.rt '::layout(child'
+    hook routes/loading.rt:loading compiler/loading.rt '::loading({arg})'
+    hook routes/error.rt:error compiler/routes.rt '("error",500)'
+    hook routes/not_found.rt:not_found compiler/routes.rt '("not_found",404)'
+    echo '])'
 } > "$out/assets/framework.mjs"
 bash tools/stage.sh generator "$work/gen"
 bash tools/stage.sh app "$work/app" "$PWD/site/app" "$PWD/site/app"

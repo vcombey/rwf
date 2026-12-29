@@ -87,8 +87,8 @@
             ],
             "file": "examples/journal/routes/articles/post.rt",
             "detail": [
-              "Choose Write. Enter a title, description and body, then publish. PostgreSQL returns the slug used to redirect the browser. The JSON response exposes the same slug.",
-              "Choisissez Écrire. Renseignez le titre, la description et le corps puis publiez. PostgreSQL renvoie le slug utilisé dans la redirection. La réponse JSON contient ce même slug."
+              "Choose Write. Enter a title, description and body, then publish. PostgreSQL returns the slug used to redirect the browser. The JSON response exposes the same slug. In Code, click <code>validate</code> to find the request body in OpenAPI. Click <code>journal_slug</code> in the INSERT to see how PostgreSQL builds the slug.",
+              "Choisissez Écrire. Renseignez le titre, la description et le corps puis publiez. PostgreSQL renvoie le slug utilisé dans la redirection. La réponse JSON contient ce même slug. Dans la page Code, cliquez sur <code>validate</code> pour retrouver le corps de la requête dans OpenAPI. Cliquez sur <code>journal_slug</code> dans la requête INSERT pour voir comment PostgreSQL construit le slug."
             ]
           },
           {
@@ -443,8 +443,8 @@
               11
             ],
             "detail": [
-              "An empty string fails <code>minLength</code>. Three spaces pass that check. The model trims the value and tries to construct a new <code>CommentFormBody</code>. If that fails, it returns <code>Blank</code>.",
-              "Une chaîne vide échoue au contrôle <code>minLength</code>. Trois espaces le passent. Le modèle retire les espaces et essaie de reconstruire un <code>CommentFormBody</code>. En cas d’échec, il renvoie <code>Blank</code>."
+              "An empty string fails <code>minLength</code>. Three spaces pass that check. The model trims the value and tries to construct a new <code>CommentFormBody</code>. If that fails, it returns <code>Blank</code>. In Code, click <code>comment</code> to see where the route passes it to <code>input.fields</code>. Click <code>title</code> to see both routes that use it to create and edit articles.",
+              "Une chaîne vide échoue au contrôle <code>minLength</code>. Trois espaces le passent. Le modèle retire les espaces et essaie de reconstruire un <code>CommentFormBody</code>. En cas d’échec, il renvoie <code>Blank</code>. Dans la page Code, cliquez sur <code>comment</code> pour voir où la route transmet cette fonction à <code>input.fields</code>. Cliquez sur <code>title</code> pour retrouver les deux routes qui valident le titre à la création et à la modification d’un article."
             ]
           },
           {

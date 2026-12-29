@@ -127,6 +127,12 @@ evaluate "$(cat <<'JS'
     const files = await (await fetch(new URL('source.json', find('script[type=module]').src))).json()
     const {sourceIndex} = await import(new URL('source-index.mjs', find('script[type=module]').src))
     const index = sourceIndex(files)
+    const policy = sourceIndex({
+        'openapi.yaml': '',
+        'specs/policy.rt': 'pub fn draft(size: u32) -> u16 { 200 }',
+        'model/draft.rt': 'fn body() { policy::draft(1) }',
+    })
+    assert(policy.get('specs/policy.rt').defs.get('draft').uses[0]?.path === 'model/draft.rt', 'Missing policy library call')
     assert(files['static/app.css'] && files['openapi.yaml'], 'Missing application files')
     assert(!Object.keys(files).some(path => /^(src|host|compiler|starter|native|examples)\//.test(path)), 'Non-Journal source')
     assert(token('sql')?.href.startsWith('https://github.com/vcombey/rwf/blob/'), 'Framework source should open on GitHub')
@@ -136,6 +142,17 @@ evaluate "$(cat <<'JS'
         if (file.defs.has('action') && path.startsWith('routes/')) {
             assert(file.defs.get('action').uses.length, 'Missing operation ' + path)
         }
+        if (path.endsWith('.rt')) file.lines.forEach((line, i) => {
+            const name = line.match(/^\s*(?:pub )?(?:async )?fn (\w+)/)?.[1]
+            if (!name) return
+            const def = file.tokens[i].find(t => t.name === name && t.symbol)
+            if (name === 'validate' || (name.endsWith('_message') && name !== 'preview_message')) {
+                const use = def?.symbol.uses.find(u => u.path === 'openapi.yaml')
+                assert(use, 'Missing OpenAPI reference for ' + path + ':' + name)
+            } else if (['layout','loading','error','not_found','login_url','preview_message','tools','routes'].includes(name)) {
+                assert(def?.href?.match(/github\.com\/vcombey\/rwf\/blob\/[a-f0-9]+\/.+#L\d+$/), 'Missing RWF caller for ' + path)
+            }
+        })
         file.tokens.forEach((row, i) => {
             let end = 0
             for (const t of row) {
@@ -173,6 +190,41 @@ evaluate "$(cat <<'JS'
     assert(/feed\(|<Feed\b/.test(text()) && !menu.matches(':popover-open'), 'Wrong reference')
     await next(() => history.back())
     assert(text().includes('fn feed('), 'Broken browser history')
+    await next(() => { location.hash = 'model/draft.rt' })
+    assert(token('comment'), 'Missing comment validator reference')
+    await next(() => token('comment').click())
+    assert(text().includes('input.fields(draft::comment)'), 'Wrong comment validator reference')
+    await next(() => token('comment').click())
+    assert(text().includes('fn comment('), 'Wrong comment validator definition')
+    for (const name of ['title', 'description', 'body']) {
+        const button = Array.from(document.querySelectorAll('.source-callers')).find(b => b.textContent === name)
+        assert(button, 'Missing validator references for ' + name)
+        button.click()
+        const paths = Array.from(menu.querySelectorAll('a'), a => decodeURI(a.hash.slice(1).split(':')[0]))
+        assert(paths.sort().join() === 'routes/articles/post.rt,routes/editor/[slug]/post.rt', 'Wrong routes for ' + name)
+        await next(() => menu.querySelector('a').click())
+        assert(text().includes('draft::' + name), 'Wrong reference for ' + name)
+        await next(() => token(name).click())
+        assert(text().includes('fn ' + name + '('), 'Wrong definition for ' + name)
+    }
+    await next(() => { location.hash = 'routes/articles/post.rt' })
+    await next(() => token('validate').click())
+    assert(text().includes('requestBodies/ArticleForm'), 'Wrong form for validate')
+    await next(() => find('.selected a.syntax-attribute').click())
+    assert(text().includes('fn validate('), 'Wrong validator')
+    await next(() => token('journal_slug').click())
+    assert(text().includes('journal_slug(title text, article_id uuid)'), 'Wrong SQL overload')
+    assert(index.get('migrations/000_journal_schema.sql').defs.get('journal_slug').uses.length === 0, 'Unused overload linked')
+    assert(index.get('migrations/000_journal_schema.sql').defs.get('journal_tags').uses.length === 3, 'Missing SQL use')
+    assert(index.get('migrations/001_offline.sql').defs.get('journal_version').uses.length === 3, 'Missing version use')
+    await next(() => { location.hash = 'routes/editor/get.rt' })
+    await next(() => token('body_message').click())
+    assert(text().includes('schemas/ArticleFormBody'), 'Confused article and comment fields')
+    await next(() => { location.hash = 'static/journal.mjs' })
+    find('button.source-callers').click()
+    assert(menu.querySelectorAll('a').length === 3, 'Missing Markdown call or event listeners')
+    await next(() => menu.querySelector('a').click())
+    assert(text().trim() === 'renderMarkdown();', 'Wrong Markdown call')
     const input = find('input')
     input.value = 'src/bindings.rt'
     input.dispatchEvent(new Event('input'))
@@ -192,7 +244,7 @@ evaluate "$(cat <<'JS'
     assert(find('.selected .syntax-attribute')?.textContent === '"' && find('.selected .syntax-string')?.textContent === '"Email"', 'Broken JSON key/value highlighting')
     await next(() => history.back())
     await next(() => token('AccountField').click())
-    assert(text().includes('fn account_field'), 'Wildcard import')
+    assert(text().includes('fn account_field'), 'Missing account field component')
     assert(!find('pre form, pre input'), 'Rendered source as markup')
     return {files:index.size, links}
 })()
