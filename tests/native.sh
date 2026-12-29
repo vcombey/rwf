@@ -60,6 +60,13 @@ entry() {
     mv entry.rt main.rt
 }
 printf '\n' >>live.rt
+# Only the disposable live binary gets counters and the real offline plan.
+node "$root/tools/offline/catalog.mjs" "$journal" "$PWD"
+sed -i '/^pub async fn dispatch_bytes(/a\    crate::live::count(0);' host.rt
+sed -i '/^pub async fn action</a\    crate::live::count(1);' route_article.rt
+sed -i '/^pub async fn query(/a\    crate::live::count(2);' channel.rt
+sed -i '/let body = F::respond(a.article, |post|/i\    crate::live::count(3);' route_article.rt
+sed -i '/let result = db.query(/i\        count(4);' live.rt
 cat "$tests/native_live.rt" >>live.rt
 cat "$tests/native_forms.rt" >>forms.rt
 entry 'http::run(live::test()); forms::test();'

@@ -3,7 +3,9 @@
 use crate::encoding::{quote, Encode};
 use crate::host::Map;
 use crate::json::Value;
-use crate::rwf::{Failure, RefreshBatch, Task};
+use crate::rwf::{Failure, RefreshEvent, Task, WatchSpec};
+use std::collections::VecDeque;
+use std::sync::Arc;
 use std::cell::RefCell;
 use std::future::{poll_fn, Future};
 use std::pin::Pin;
@@ -11,14 +13,14 @@ use std::task::{Context, Poll, Waker};
 
 #[derive(Default)]
 pub struct Response {
-    pub watches: Vec<String>,
+    pub watches: Vec<WatchSpec>,
 }
 #[derive(Default)]
 pub struct Action {
     pub response: Response,
     pub fields: Map,
     pub issues: Vec<(String, String, String)>,
-    pub refresh: Option<RefreshBatch>,
+    watched: bool,
     user: String,
     key: String,
     version: String,
@@ -30,7 +32,18 @@ pub struct Action {
     result: Option<Value>,
 }
 
+// Shared workers serve multiple documents. A cache miss (including after a
+// worker restart or server navigation) must run the full GET.
+#[derive(PartialEq)]
+struct Page {
+    document: String,
+    user: String,
+    path: String,
+    query: String,
+}
+
 thread_local! {
+    static PAGES: RefCell<VecDeque<(Page, Vec<WatchSpec>)>> = RefCell::default();
     static ACTION: RefCell<Action> = RefCell::default();
     static REQUEST: RefCell<Option<Pin<Box<dyn Future<Output = ()>>>>> = RefCell::default();
     static INPUT: RefCell<Vec<u8>> = RefCell::default();
@@ -78,6 +91,7 @@ pub async fn query(name: &str, params: &[Option<String>]) -> Task<Vec<Vec<Option
 }
 
 async fn start(data: Value) {
+    current(|a| *a = Action::default());
     let get = |key| data.get(key).and_then(|v| v.text().ok()).unwrap_or("");
     let routes = crate::generated::routes();
     let path = get("path");
@@ -97,7 +111,6 @@ async fn start(data: Value) {
     input.form = !route.media.is_empty();
     input.body = get("body").into();
     current(|a| {
-        *a = Action::default();
         a.user = get("user").into();
         a.key = get("key").into();
         a.version = get("version").into();
@@ -105,14 +118,35 @@ async fn start(data: Value) {
     });
     let csrf = get("csrf").to_string();
     let locale = get("locale").to_string();
-    if let Value::Map(mut fields) = data {
-        if let Some(Value::List(events)) = fields.remove("events") {
-            current(|a| a.refresh = Some(RefreshBatch::Events(events)));
+    let page = Page {
+        document: get("document").into(), user: get("user").into(),
+        path: path.into(), query: input.query.clone(),
+    };
+    let track = route.method == "GET" && !input.fragment && !page.document.is_empty();
+    if track {
+        if let Value::Map(mut fields) = data {
+            if let Some(Value::List(rows)) = fields.remove("events") {
+                let events: Vec<_> = rows.into_iter().map(|row| {
+                    let table = row.get("table").and_then(|v| v.text().ok()).unwrap_or("").to_owned();
+                    Arc::new(RefreshEvent { table, payload: Some(row), bytes: 0 })
+                }).collect();
+                let skip = PAGES.with_borrow(|pages| pages.iter().any(|(key, watches)|
+                    key == &page && !watches.iter().any(|w| w.matches(&events))));
+                if skip { return reply(204, "unchanged", String::new()); }
+            }
         }
+        PAGES.with_borrow_mut(|pages| pages.retain(|(key, _)| key.document != page.document));
     }
     crate::generated::dispatch(input).await;
     current(|a| {
         if a.kind == "html" {
+            a.watched = !a.response.watches.is_empty();
+            if track && a.status == 200 {
+                PAGES.with_borrow_mut(|pages| {
+                    if pages.len() >= 128 { pages.pop_front(); }
+                    pages.push_back((page, std::mem::take(&mut a.response.watches)));
+                });
+            }
             a.body = crate::forms::decorate(&a.body,&csrf);
             if a.body.starts_with("<html") { a.body = crate::forms::layout(&a.body,&locale); }
         }
@@ -139,7 +173,7 @@ pub extern "C" fn step(first: bool) -> *const u8 {
         *s = current(|a| a.sql.take().unwrap_or_else(|| {
             let error = a.issues.first().map(|i| i.2.as_str()).unwrap_or("");
             format!(r#"{{"status":{},"shared":{},"watched":{},"kind":{},"body":{},"error":{}}}"#,
-                a.status,a.shared,!a.response.watches.is_empty(),quote(&a.kind),quote(&a.body),quote(error))
+                a.status,a.shared,a.watched,quote(&a.kind),quote(&a.body),quote(error))
         }));
         s.as_ptr()
     })

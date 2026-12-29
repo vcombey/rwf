@@ -111,8 +111,8 @@
             ],
             "file": "examples/journal/routes/article/[slug]/get.rt",
             "lines": [
-              198,
-              220
+              194,
+              216
             ],
             "detail": [
               "The other tab updates automatically. Open a different article and repeat the test. Its comment list stays unchanged.",
@@ -800,8 +800,8 @@
           "Auto Refresh"
         ],
         "intro": [
-          "When a watched table changes, RWF runs the GET action again from the beginning. Keep the queries and HTML in the action. Its typed predicate decides whether the page needs an update.",
-          "Quand une table surveillée change, RWF reprend l’action GET depuis le début. Gardez les requêtes et le HTML dans l’action. Son prédicat typé décide si la page doit être actualisée."
+          "RWF checks the predicate saved by the last render before calling the GET action. A comment on another article skips the entire action, including its SQL and HTML.",
+          "RWF évalue le prédicat conservé lors du dernier rendu avant d’appeler l’action GET. Un commentaire sur un autre article évite toute l’action, requêtes SQL et rendu HTML compris."
         ],
         "section": [
           "Write a typed refresh predicate in the route",
@@ -809,12 +809,12 @@
         ],
         "file": "examples/journal/routes/article/[slug]/get.rt",
         "lines": [
-          198,
-          256
+          194,
+          245
         ],
         "detail": [
-          "Call <code>auto_refresh(watch!(...))?;</code> as soon as the action has the IDs it needs. Each watched table supplies one <code>&amp;[Change&lt;Row&gt;]</code> to <code>should_refresh</code>. If it returns false, the <code>?</code> stops the action here. On the first visit, a full refresh or a matching change, execution continues normally. The same code runs locally with PGlite.",
-          "Appelez <code>auto_refresh(watch!(...))?;</code> dès que l’action dispose des identifiants nécessaires. Chaque table surveillée fournit un <code>&amp;[Change&lt;Row&gt;]</code> à <code>should_refresh</code>. Si le prédicat renvoie faux, le <code>?</code> arrête l’action ici. À la première visite, lors d’un rafraîchissement complet ou si le changement concerne la page, l’exécution continue normalement. Le même code fonctionne en local avec PGlite."
+          "Register a <code>move</code> closure with <code>auto_refresh(watch!(...));</code>. Capture the keys the predicate needs. Each watched table supplies one <code>&amp;[Change&lt;Row&gt;]</code> to <code>should_refresh</code>. If any predicate returns true, RWF runs the GET once and saves the new predicates. The Wasm worker uses the same checks after a local render.",
+          "Enregistrez une fermeture <code>move</code> avec <code>auto_refresh(watch!(...));</code>. Capturez les clés utiles au prédicat. Chaque table fournit un <code>&amp;[Change&lt;Row&gt;]</code> à <code>should_refresh</code>. Si un prédicat renvoie vrai, RWF exécute le GET une fois et conserve les nouveaux prédicats. Le worker Wasm applique les mêmes tests après un rendu local."
         ],
         "steps": [
           {
@@ -825,12 +825,12 @@
             ],
             "file": "examples/journal/routes/article/[slug]/get.rt",
             "lines": [
-              229,
-              239
+              225,
+              243
             ],
             "detail": [
-              "When you open an article, Journal gets the article and author IDs from the full query. When a batch of changes arrives, Journal reads just those IDs first. If someone comments on another article, the predicate skips the full article and comments queries.",
-              "À l’ouverture de la page, Journal récupère les identifiants de l’article et de son auteur dans la requête complète. À réception d’un lot de changements, Journal lit d’abord ces deux identifiants. Si quelqu’un commente un autre article, le prédicat évite les requêtes qui chargent l’article complet et ses commentaires."
+              "On the first visit, Journal takes the article and author IDs from the article query. The server keeps those keys with the subscription. A reconnect or a missing or unreadable change triggers a full GET.",
+              "À la première visite, Journal tire les identifiants de l’article et de son auteur de la requête qui charge l’article. Le serveur les garde avec l’abonnement. Une reconnexion ou un changement manquant ou illisible déclenche un GET complet."
             ]
           }
         ],

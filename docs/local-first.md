@@ -198,7 +198,7 @@ stateDiagram-v2
 ### 6.2 Parité HTMX, Shared layouts, Auto Refresh et routes serveur-only
 
 - **HTMX & Shared layouts** : le routeur Wasm implémente le même protocole `HX-Request` et `HX-Current-URL` ([ADR 0004](adr/0004-shared-layout-navigation.md)) que le serveur.
-- **Auto Refresh local** : chaque écriture sur PGlite collecte les lignes modifiées dans la transaction locale, évalue les vrais prédicats `should_refresh` dans le module Wasm et diffuse le HTML résultant à [browser/rwf-auto-refresh.mjs](../browser/rwf-auto-refresh.mjs) qui patche le DOM via le même `morphdom` (`rwf:refresh`).
+- **Auto Refresh local**. Après un rendu local, le worker Wasm conserve le prédicat et ses clés par document, utilisateur, chemin et paramètres. Il teste les changements de PGlite avant de lancer le GET. Un refus évite toutes les requêtes de la route. Si le contexte manque (première page servie par le serveur, éviction ou redémarrage du worker), si une ligne surveillée est illisible ou si la réplique est reconstruite, le GET complet rétablit la surveillance. [Le navigateur](../browser/rwf-auto-refresh.mjs) applique le HTML avec `morphdom` et émet `rwf:refresh`.
 - **Navigation hors ligne** — Si une route nécessite le serveur (par exemple `/login`) ou si un article manque dans PGlite, RWF émet `rwf:offline-unavailable` et affiche un message sans remplacer la page ni ajouter d’entrée à l’historique HTMX. Précédent et Suivant peuvent relire les routes locales dans PGlite. En accès direct ou après rechargement, la page de secours propose de revenir en arrière, de rejoindre l’accueil si la route est locale ou de réessayer. Elle réessaie automatiquement à la reconnexion.
 
 ### 6.3 Identité hors-ligne et isolation multi-utilisateurs
@@ -239,3 +239,4 @@ Un seul propriétaire détient l’instance PGlite, l’état de connectivité e
 - [Rôle PostgreSQL, politiques RLS et fonctions partagées](../examples/journal/migrations/001_offline.sql)
 - [Création avec identifiant stable](../examples/journal/routes/articles/post.rt) et [édition conditionnelle](../examples/journal/routes/editor/%5Bslug%5D/post.rt)
 - [Procédure de test sur une base jetable](../examples/journal/README.md#offline-browser-integration) et [scénarios Chromium](../tests/offline-browser.mjs)
+- [Test du prédicat dans Wasm](../tests/offline-refresh.mjs). Après `rwf generate --app examples/journal --out /tmp/journal-modules`, lancez `node tests/offline-refresh.mjs /tmp/journal-modules/routes.wasm` pour compter les lectures SQL de la route et vérifier le rattrapage.

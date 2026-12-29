@@ -221,7 +221,7 @@ try {
   const article = new URL(page.url()).pathname;
   await other.getByText(title,{exact:true}).first().waitFor();
   // Follow the same article without a network connection. Its GET must
-  // re-enter the typed watch and render without any navigation in this tab.
+  // run only after the saved predicate accepts the edit, without navigation.
   await other.locator('a[href="'+article+'"]').first().click();
   await other.waitForURL('**'+article);
   await other.locator('#comment-form').waitFor();

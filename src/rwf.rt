@@ -204,9 +204,13 @@ pub fn any_change<T>(changes: &[Change<T>], f: impl Fn(&T) -> bool) -> bool {
     changes.iter().any(|c| c.any(&f))
 }
 
-pub enum RefreshBatch {
-    Full,
-    Events(Vec<crate::json::Value>),
+use std::sync::Arc;
+
+// A missing payload invalidates the whole watched table (e.g. TRUNCATE).
+pub(crate) struct RefreshEvent {
+    pub table: String,
+    pub payload: Option<crate::json::Value>,
+    pub bytes: usize,
 }
 
 pub trait Table: Sized {
@@ -244,13 +248,11 @@ pub fn row_nullable_text_array(obj: &crate::json::Object, key: &str) -> crate::j
     }
 }
 
-pub fn decode_changes<T: Table>(events: &[crate::json::Value]) -> Option<Vec<Change<T>>> {
+fn decode_changes<T: Table>(events: &[Arc<RefreshEvent>]) -> Option<Vec<Change<T>>> {
     let mut out = Vec::new();
     for event in events {
-        let obj = event.object().ok()?;
-        if obj.get("table").and_then(|v| v.text().ok()) != Some(T::TABLE) {
-            continue;
-        }
+        if event.table != T::TABLE { continue; }
+        let obj = event.payload.as_ref()?.object().ok()?;
         let op = obj.get("op")?.text().ok()?;
         let old = obj.get("old")?;
         let new = obj.get("new")?;
@@ -273,41 +275,38 @@ pub fn decode_changes<T: Table>(events: &[crate::json::Value]) -> Option<Vec<Cha
     Some(out)
 }
 
-pub trait Watch<P> {
-    fn tables() -> Vec<&'static str>;
-    fn check(events: &[crate::json::Value], should_refresh: P) -> bool;
+pub struct WatchSpec {
+    pub(crate) tables: Vec<&'static str>,
+    predicate: Box<dyn Fn(&[Arc<RefreshEvent>]) -> bool + Send + Sync>,
 }
 
-pub struct WatchSpec<W, P> {
-    _tables: [W; 0],
-    predicate: P,
+impl WatchSpec {
+    pub(crate) fn matches(&self, events: &[Arc<RefreshEvent>]) -> bool {
+        let mut bytes = 0;
+        let mut matched = false;
+        for event in events {
+            if event.table.is_empty() { return true; }
+            if self.tables.contains(&event.table.as_str()) {
+                matched = true;
+                bytes += event.bytes;
+                if event.payload.is_none() || bytes > 65536 { return true; }
+            }
+        }
+        matched && (self.predicate)(events)
+    }
 }
 
 macro_rules! watch_tuple {
     ($name:ident, $($ty:ident : $var:ident),+) => {
-        impl<$($ty: Table,)+ P: FnOnce($(&[Change<$ty>]),+) -> bool> Watch<P> for ($($ty,)+) {
-            fn tables() -> Vec<&'static str> {
-                vec![$($ty::TABLE),+]
-            }
-            fn check(events: &[crate::json::Value], should_refresh: P) -> bool {
-                if events.is_empty() { return false; }
-                let names: &[&str] = &[$($ty::TABLE),+];
-                for event in events {
-                    let table = event.get("table").and_then(|v| v.text().ok());
-                    if !table.map(|t| names.iter().any(|&n| n == t)).unwrap_or(false) {
-                        return true;
-                    }
-                }
+        pub fn $name<$($ty: Table + 'static,)+ P>(should_refresh: P) -> WatchSpec
+        where P: Fn($(&[Change<$ty>]),+) -> bool + Send + Sync + 'static {
+            let predicate = move |events: &[Arc<RefreshEvent>]| {
                 $(
                     let Some($var) = decode_changes::<$ty>(events) else { return true; };
                 )+
                 should_refresh($(&$var),+)
-            }
-        }
-        pub fn $name<$($ty: Table,)+ P: FnOnce($(&[Change<$ty>]),+) -> bool>(
-            predicate: P,
-        ) -> WatchSpec<($($ty,)+), P> {
-            WatchSpec { _tables: [], predicate }
+            };
+            WatchSpec { tables: vec![$($ty::TABLE),+], predicate: Box::new(predicate) }
         }
     };
 }
@@ -332,31 +331,10 @@ macro_rules! watch {
     ($t1:ty, $p:expr) => { $crate::rwf::watch_1::<$t1, _>($p) };
 }
 
-pub(crate) fn has_refresh_events() -> bool {
-    crate::channel::current(|a| matches!(&a.refresh, Some(RefreshBatch::Events(_))))
-}
-
-// A refresh re-enters the GET action. The predicate can stop it here,
-// before the remaining queries and HTML, with the usual `?` operator.
-pub fn auto_refresh<W: Watch<P>, P>(spec: WatchSpec<W, P>) -> Task<()> {
-    let tables = <W as Watch<P>>::tables();
-    let decision = crate::channel::current(|a| {
-        for &table in &tables {
-            if !a.response.watches.iter().any(|t| t.as_str() == table) {
-                a.response.watches.push(table.to_string());
-            }
-        }
-        match a.refresh.take() {
-            None | Some(RefreshBatch::Full) => None,
-            Some(RefreshBatch::Events(events)) => Some(events),
-        }
-    });
-    if let Some(events) = decision {
-        if !<W as Watch<P>>::check(&events, spec.predicate) {
-            return Err(Failure::Unchanged);
-        }
-    }
-    Ok(())
+// Register an owned predicate for subsequent batches. The GET itself
+// always runs to completion, including on initial load and recovery.
+pub fn auto_refresh(spec: WatchSpec) {
+    crate::channel::current(|a| a.response.watches.push(spec));
 }
 
 pub use crate::channel::transaction;

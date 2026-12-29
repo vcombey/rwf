@@ -119,6 +119,7 @@ jobs:
           done
           docker run --rm --network "container:$db" --platform linux/amd64 --entrypoint /bin/bash \
             --user "$(id -u):$(id -g)" -v "$PWD:/repo:ro" -v "$(command -v yq):/usr/local/bin/yq:ro" \
+            -v "$(command -v node):/usr/local/bin/node:ro" \
             -v "$RUNNER_TEMP/assets:/assets" -e RWF_ASSET_CACHE=/assets \
             -e PGHOST=127.0.0.1 -e PGUSER=postgres -w /opt/rattle/rattle rwf-security-tests \
             -ec 'sha256sum -c ../binaries.sha256

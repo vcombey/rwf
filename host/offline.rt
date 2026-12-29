@@ -9,6 +9,9 @@ use crate::{crypto, postgres};
 // The marker and all authorized reads share a repeatable-read snapshot.
 async fn snapshot(db: &mut postgres::Database, user: &str, body: &str, delta: bool) -> postgres::Result<String> {
     db.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY", &[]).await?;
+    // The extrema can force a resync, never prove a delta is empty.
+    // Even at the same max(id), a lower ID may just have committed.
+    // Compare the authorized selection to known revisions below.
     let marker = db.query("SELECT pg_postmaster_start_time()::text,coalesce(max(id),0)::text,coalesce(min(id),0)::text FROM rwf_runtime.change_notifications",&[]).await?;
     let epoch = marker[0][0].as_deref().unwrap_or("");
     let cursor = marker[0][1].as_deref().unwrap_or("0");

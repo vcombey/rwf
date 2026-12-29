@@ -45,7 +45,7 @@ A reusable part of a page whose inputs are the parameters of an ordinary functio
 _Avoid_: Web Component
 
 **Auto Refresh**:
-RWF updates an open page over a WebSocket when committed database changes affect its contents.
+RWF checks the **Refresh predicate** saved during rendering before calling the GET action again. It sends changed HTML to the open page over a WebSocket.
 
 **Refresh predicate**:
 A function that receives typed changes for each table a view watches and decides whether to render that view again.

@@ -6,7 +6,8 @@ use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use coil::TcpStream;
 use std::sync::atomic::{AtomicBool,AtomicUsize,Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
+use crate::rwf::{RefreshEvent, WatchSpec};
 use std::time::{Duration, Instant};
 
 struct Page {
@@ -15,7 +16,7 @@ struct Page {
     owner: String,
     start: Instant,
     fragment: bool,
-    tables: Vec<String>,
+    watches: Arc<Vec<WatchSpec>>,
 }
 static PAGES: Mutex<Vec<(String, Page)>> = Mutex::new(Vec::new());
 
@@ -83,7 +84,7 @@ pub fn capture(req: &http::Request, r: &mut Response) {
         owner: who,
         start: Instant::now(),
         fragment: frag,
-        tables: std::mem::take(&mut r.watches),
+        watches: Arc::new(std::mem::take(&mut r.watches)),
     };
     r.body = mark(&r.body, &key, frag);
     r.header("Cache-Control", "private, no-store");
@@ -97,88 +98,58 @@ pub fn capture(req: &http::Request, r: &mut Response) {
 fn parse_notice(notice: &str) -> (&str, Option<i64>) {
     match notice.split_once('\n') {
         Some((table, rest)) => (table, rest.strip_prefix('@').and_then(|s| s.parse::<i64>().ok())),
-        None => (notice, None),
+        None => ("", None), // An unidentifiable notification invalidates all watches.
     }
 }
-enum Triggered {
-    None,
-    Full,
-    Ids(Vec<i64>),
-}
-fn collect_changes(tables: &[String], changes: &[String]) -> Triggered {
+type Batch = Vec<Arc<RefreshEvent>>;
+const LOG_LIMIT: usize = 512;
+
+// Resolve references on the LISTEN connection once, before fan-out. A
+// statement notice, missing row or invalid payload invalidates its table.
+// Preserve notification order, including across out-of-order commits.
+async fn load_batch(db: &mut postgres::Database, notices: &[String]) -> postgres::Result<Batch> {
     let mut ids = Vec::new();
-    let mut matched = false;
-    for notice in changes {
-        let (table, id) = parse_notice(notice);
-        if !tables.iter().any(|t| t.as_str() == table) {
-            continue;
-        }
-        matched = true;
-        match id {
-            Some(change_id) => ids.push(change_id),
-            None => return Triggered::Full,
+    for notice in notices {
+        if let (_, Some(id)) = parse_notice(notice) {
+            ids.push(id.to_string());
         }
     }
-    if !matched {
-        Triggered::None
-    } else {
-        Triggered::Ids(ids)
-    }
-}
-const MAX_BATCH_BYTES: usize = 65536;
-async fn load_batch(ids: &[i64]) -> crate::rwf::RefreshBatch {
-    let mut unique = Vec::new();
-    for &id in ids {
-        if !unique.contains(&id) {
-            unique.push(id);
+    let mut rows = BTreeMap::new();
+    if !ids.is_empty() {
+        let result = db.query(
+            "SELECT id, CASE WHEN octet_length(payload::text) <= 65536 THEN payload::text ELSE NULL END FROM rwf_runtime.change_notifications WHERE id = ANY($1::bigint[])",
+            &[Some(format!("{{{}}}", ids.join(",")))],
+        ).await?;
+        for row in result {
+            let (Some(id), Some(text)) = (&row[0], &row[1]) else { continue; };
+            let Ok(value) = crate::json::parse(text) else { continue; };
+            let Some(table) = value.get("table").and_then(|v| v.text().ok()) else { continue; };
+            rows.insert(id.clone(), Arc::new(RefreshEvent {
+                table: table.to_string(), payload: Some(value), bytes: text.len(),
+            }));
         }
-    }
-    if unique.is_empty() {
-        return crate::rwf::RefreshBatch::Full;
-    }
-    let array = format!(
-        "{{{}}}",
-        unique.iter().map(|id| id.to_string()).collect::<Vec<_>>().join(",")
-    );
-    let Ok(mut db) = crate::channel::lease().await else {
-        return crate::rwf::RefreshBatch::Full;
-    };
-    let rows = db.client.query(
-        "SELECT id, CASE WHEN octet_length(payload::text) <= 65536 THEN payload::text ELSE NULL END FROM rwf_runtime.change_notifications WHERE id = ANY($1::bigint[]) ORDER BY id ASC",
-        &[Some(array)],
-    ).await;
-    db.release().await;
-    let Ok(rows) = rows else {
-        return crate::rwf::RefreshBatch::Full;
-    };
-    if rows.len() != unique.len() {
-        return crate::rwf::RefreshBatch::Full;
     }
     let mut events = Vec::new();
-    let mut total = 0usize;
-    for row in rows {
-        let Some(text) = row.get(1).and_then(|c| c.as_deref()) else {
-            return crate::rwf::RefreshBatch::Full;
-        };
-        total += text.len();
-        if total > MAX_BATCH_BYTES {
-            return crate::rwf::RefreshBatch::Full;
+    for notice in notices {
+        let (table, id) = parse_notice(notice);
+        if let Some(event) = id.and_then(|id| rows.get(&id.to_string())) {
+            if event.table == table {
+                events.push(event.clone());
+                continue;
+            }
         }
-        let Ok(value) = crate::json::parse(text) else {
-            return crate::rwf::RefreshBatch::Full;
-        };
-        events.push(value);
+        events.push(Arc::new(RefreshEvent { table: table.to_string(), payload: None, bytes: 0 }));
     }
-    crate::rwf::RefreshBatch::Events(events)
+    Ok(events)
 }
 async fn replay(
     h: &Map,
     key: &str,
     stamp: &str,
-    changes: Option<&[String]>,
+    changes: Option<&[Arc<RefreshEvent>]>,
 ) -> Result<Option<(String, String)>, &'static str> {
     let who = owner(h);
-    let (url, locale, frag, trigger) = {
+    let (url, locale, frag, watches) = {
         let pages = PAGES.lock().unwrap();
         let Some((_, page)) = pages.iter().find(|(k, _)| k == key) else {
             return Err("expired");
@@ -192,36 +163,25 @@ async fn replay(
         if !crypto::equal(&who, &page.owner) {
             return Err("expired");
         }
-        let trigger = match changes {
-            None => Triggered::Full,
-            Some(notices) => collect_changes(&page.tables, notices),
-        };
-        (
-            page.url.clone(),
-            page.locale.clone(),
-            page.fragment,
-            trigger,
-        )
+        (page.url.clone(), page.locale.clone(), page.fragment, page.watches.clone())
     };
     let token = cookie(h, "rwf_session");
     if !token.is_empty() && session(token).is_none() {
         return Err("auth");
     }
-    let batch = match trigger {
-        Triggered::None => return Ok(None),
-        Triggered::Full => crate::rwf::RefreshBatch::Full,
-        Triggered::Ids(ids) => load_batch(&ids).await,
-    };
+    // Never call application code under the page registry lock.
+    if let Some(events) = changes {
+        if !watches.iter().any(|watch| watch.matches(events)) {
+            return Ok(None);
+        }
+    }
     let mut headers = Map::new();
     headers.insert("cookie".to_string(), get(h, "cookie").to_string());
     headers.insert("accept-language".to_string(), locale);
     if frag {
         headers.insert("hx-request".to_string(), "true".to_string());
     }
-    let r = dispatch_refresh("GET", &url, &headers, Some(batch)).await;
-    if r.unchanged {
-        return Ok(None);
-    }
+    let r = dispatch("GET", &url, &headers, "", &Map::new(), "").await;
     if r.status == 404 {
         return Err("gone");
     }
@@ -234,7 +194,7 @@ async fn replay(
     let hash = crypto::digest(&r.body);
     let mut pages = PAGES.lock().unwrap();
     if let Some((_, p)) = pages.iter_mut().find(|(k, _)| k == key) {
-        p.tables = r.watches;
+        p.watches = Arc::new(r.watches);
     }
     drop(pages);
     if hash == stamp {
@@ -319,7 +279,7 @@ async fn send(
     h: &Map,
     subs: &mut Subs,
     id: &str,
-    changes: Option<&[String]>,
+    changes: Option<&[Arc<RefreshEvent>]>,
     out: &mut impl Write,
 ) -> bool {
     let Some((key, stamp)) = subs.get(id).cloned() else {
@@ -343,37 +303,61 @@ async fn send(
 static CLIENTS: AtomicUsize = AtomicUsize::new(0);
 static STARTED: AtomicBool = AtomicBool::new(false);
 static READY: AtomicBool = AtomicBool::new(false);
-static LOG: Mutex<(u64,Vec<String>)> = Mutex::new((0, Vec::new()));
+// Sequence numbers count notifications in delivery order. PostgreSQL IDs
+// are lookup keys only: an older ID can commit after a newer one.
+struct Log {
+    sequence: u64,
+    events: Batch,
+    bytes: usize,
+}
+static LOG: Mutex<Log> = Mutex::new(Log { sequence: 0, events: Vec::new(), bytes: 0 });
 struct Client;
 impl Drop for Client {
     fn drop(&mut self) { CLIENTS.fetch_sub(1,Ordering::Relaxed); }
 }
-fn publish(changes:Vec<String>) {
-    let mut log=LOG.lock().unwrap();
+fn invalidate_log() {
+    let mut log = LOG.lock().unwrap();
+    log.events.clear();
+    log.bytes = 0;
+    log.sequence += 1;
+}
+fn publish(changes: Batch) {
+    let mut log = LOG.lock().unwrap();
     for change in changes {
-        if log.1.len() >= 512 { log.1.remove(0); }
-        log.1.push(change);
-        log.0 += 1;
+        log.bytes += change.bytes;
+        while log.events.len() >= LOG_LIMIT || log.bytes > 1024 * 1024 {
+            let removed = log.events.remove(0);
+            log.bytes -= removed.bytes;
+        }
+        log.events.push(change);
+        log.sequence += 1;
     }
 }
-fn since(cursor:&mut u64) -> Option<Vec<String>> {
-    let log=LOG.lock().unwrap();
-    let count=(log.0-*cursor) as usize;
-    *cursor=log.0;
-    if count>log.1.len() { None } else { Some(log.1[log.1.len()-count..].to_vec()) }
+fn since(cursor: &mut u64) -> Option<Batch> {
+    let log = LOG.lock().unwrap();
+    let count = (log.sequence - *cursor) as usize;
+    *cursor = log.sequence;
+    if count > log.events.len() { None } else { Some(log.events[log.events.len() - count..].to_vec()) }
 }
 async fn listen() {
     let h=crate::channel::handle();
     loop {
         if let Ok(mut db)=postgres::connect(h.clone()).await {
             if db.query("LISTEN rwf_rattle",&[]).await.is_ok() {
-                {
-                    let mut log=LOG.lock().unwrap();
-                    log.1.clear();
-                    log.0+=1;
-                }
+                invalidate_log();
                 READY.store(true,Ordering::Release);
-                while let Ok(changes)=db.pending().await { publish(changes); }
+                while let Ok(changes) = db.pending().await {
+                    if CLIENTS.load(Ordering::Relaxed) == 0 { continue; }
+                    if changes.len() > LOG_LIMIT {
+                        // No current cursor can consume this batch intact.
+                        invalidate_log();
+                    } else {
+                        // A failed exchange can itself lose notifications.
+                        // Re-LISTEN and force catch-up for every old cursor.
+                        let Ok(batch) = load_batch(&mut db, &changes).await else { break; };
+                        publish(batch);
+                    }
+                }
                 READY.store(false,Ordering::Release);
             }
         }
@@ -457,7 +441,7 @@ pub async fn socket(req: http::Request, stream: TcpStream) {
         runtime.sleep(Duration::from_millis(20)).await;
     }
     if !READY.load(Ordering::Acquire) {return;}
-    let mut cursor=LOG.lock().unwrap().0;
+    let mut cursor=LOG.lock().unwrap().sequence;
     let response=format!("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Protocol: rwf3\r\nSec-WebSocket-Accept: {}\r\n\r\n",crypto::accept(key));
     if !write(&stream,response.as_bytes()).await {return;}
     let mut subs=Subs::new();

@@ -19,12 +19,12 @@
         "id": "article-changes",
         "title": ["Follow the tab that stayed still", "Le travail invisible du troisième onglet"],
         "lead": [
-          "Did Journal have to fetch the entire third page to learn that nothing had changed there? Follow the branch where <code>has_refresh_events()</code> returns true.",
-          "Journal a-t-il dû relire toute la troisième page pour savoir qu’elle n’avait pas changé ? Suivez la branche où <code>has_refresh_events()</code> vaut vrai."
+          "Which keys does the <code>move</code> closure keep for the third tab?",
+          "Quelles clés la fermeture <code>move</code> conserve-t-elle pour le troisième onglet ?"
         ],
         "detail": [
-          "The first visit already needs the article, so Journal takes the article and author IDs from that result. When a batch arrives, a much smaller query gets just those IDs. A comment on the balcony gives <code>should_refresh</code> no reason to redraw the other article. Returning false saves both the full article query and the comments query.",
-          "À la première visite, Journal a besoin de l’article entier. Il en tire les identifiants de l’article et de l’auteur. À l’arrivée d’un lot de changements, une requête plus courte ne lit que ces deux valeurs. Dans l’onglet qui affiche l’autre article, <code>should_refresh</code> renvoie faux. Journal économise alors deux requêtes, celle de l’article complet et celle des commentaires."
+          "Journal keeps the slug, article ID, author ID and, for a signed-in reader, the viewer ID. A comment on the balcony fails the third tab’s predicate before its GET runs.",
+          "Journal conserve le slug, les identifiants de l’article et de son auteur et, pour un lecteur connecté, celui du lecteur. Un commentaire sur le balcon est écarté avant tout appel au GET du troisième onglet."
         ]
       }
     ],
@@ -59,12 +59,12 @@
         "id": "article-changes",
         "title": ["The cost of deciding to do nothing", "Le coût d’une mise à jour évitée"],
         "lead": [
-          "A precise predicate saves little if you have already fetched the entire article. Journal has two ways to get the IDs it needs for the comparison.",
-          "Un filtre précis perd son intérêt si on a déjà chargé tout l’article. Journal dispose de deux façons d’obtenir les identifiants à comparer."
+          "Where does Journal get the keys to check the next change?",
+          "Où Journal trouve-t-il les clés pour examiner le prochain changement ?"
         ],
         "detail": [
-          "On a visit, the full article query also supplies the two IDs. On a batch of changes, the route starts with those IDs alone. If the predicate returns false, it skips the article and comments queries. PostgreSQL records changes in the writing transaction and sends a reference on commit. The server can then send fresh HTML over the WebSocket using the reader’s own context.",
-          "Lors d’une visite, la requête complète fournit aussi les deux identifiants. Pour un lot de changements, la route commence par ces seuls identifiants. Si le prédicat renvoie faux, elle s’épargne la lecture de l’article et de la discussion. PostgreSQL enregistre le changement dans la transaction d’écriture et en signale la référence à la validation. Le serveur peut alors renvoyer du HTML par WebSocket en tenant compte de l’identité du lecteur."
+          "The first GET saves the keys from the article query. At commit PostgreSQL sends a reference. RWF loads it once for all subscribers and checks each predicate before calling the GET. Each successful render replaces the keys, even when the HTML stays the same.",
+          "Le premier GET conserve les clés tirées de la requête de l’article. À la validation, PostgreSQL transmet une référence. RWF la lit une fois pour tous les abonnés et teste chaque prédicat avant d’appeler le GET. Chaque rendu réussi renouvelle les clés, même si le HTML reste identique."
         ]
       }
     ],

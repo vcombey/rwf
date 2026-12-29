@@ -40,8 +40,7 @@ pub struct Response {
     pub body: String,
     pub bytes: Option<Vec<u8>>,
     pub stream: Option<crate::streaming::StreamBody>,
-    pub watches: Vec<String>,
-    pub unchanged: bool,
+    pub watches: Vec<crate::rwf::WatchSpec>,
 }
 impl Response {
     pub fn new(status: u32) -> Self {
@@ -55,7 +54,6 @@ impl Response {
             bytes: None,
             stream: None,
             watches: Vec::new(),
-            unchanged: false,
         }
     }
     pub fn header(&mut self, k: &str, v: &str) {
@@ -370,20 +368,7 @@ pub async fn dispatch(
     dispatch_bytes(method,url,h,body.as_bytes(),fields,expected,None).await
 }
 
-pub async fn dispatch_refresh(
-    method: &str,
-    url: &str,
-    h: &Map,
-    refresh: Option<crate::rwf::RefreshBatch>,
-) -> Response {
-    dispatch_inner(method, url, h, b"", &Map::new(), "", None, refresh).await
-}
-
 pub async fn dispatch_bytes(method:&str,url:&str,h:&Map,bytes:&[u8],fields:&Map,expected:&str,delivery:Option<&mut crate::loading::Stream<'_>>) -> Response {
-    dispatch_inner(method, url, h, bytes, fields, expected, delivery, None).await
-}
-
-async fn dispatch_inner(method:&str,url:&str,h:&Map,bytes:&[u8],fields:&Map,expected:&str,delivery:Option<&mut crate::loading::Stream<'_>>,refresh:Option<crate::rwf::RefreshBatch>) -> Response {
     let method = if method == "HEAD" { "GET" } else { method };
     let (path, query) = url.split_once('?').unwrap_or((url, ""));
     if !path.starts_with('/') || path.starts_with("//") || path.contains('\\') || path.contains('#')
@@ -488,7 +473,6 @@ async fn dispatch_inner(method:&str,url:&str,h:&Map,bytes:&[u8],fields:&Map,expe
                     shared,
                     fields,
                     delivery,
-                    refresh,
                 ).await
             };
         if res.stream.is_some() {
@@ -587,7 +571,6 @@ async fn run(
     shared: usize,
     fields: &Map,
     delivery: Option<&mut crate::loading::Stream<'_>>,
-    refresh: Option<crate::rwf::RefreshBatch>,
 ) -> Response {
     let mutation = !matches!(r.method, "GET" | "QUERY" | "OPTIONS");
     let token = cookie(h, "rwf_session");
@@ -622,7 +605,6 @@ async fn run(
     }
     a.check = mutation && r.session && (r.access != "visitor" || !token.is_empty());
     a.views = fields.clone();
-    a.refresh = refresh;
     let needs_session = anonymous && r.session && !mutation && r.access != "visitor";
     let mut set_cookie = String::new();
     let a = if let Some(stream) = delivery.filter(|_| rwf_rules::can_stream_loading(
@@ -718,7 +700,6 @@ async fn run(
         }
         "json" => res.header("Content-Type", "application/json"),
         "text" => res.header("Content-Type", "text/plain"),
-        "unchanged" => res.unchanged = true,
         _ => {}
     }
     res

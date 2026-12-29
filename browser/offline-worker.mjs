@@ -165,7 +165,8 @@ async function sync(path,trigger='timer',trace_id) {
     if (pending) return;
     const rebuild=DEV && trigger==='reset';
     const pins = rebuild?{}:pin(path || '');
-    let previous = reset || rebuild || state?.schema !== plan.schema ? undefined : state;
+    let recover = reset || rebuild;
+    let previous = recover || state?.schema !== plan.schema ? undefined : state;
     for (;;) {
       stage=previous?'delta':'snapshot';
       const snapshot = await request('/_rwf/sync/' + stage,{
@@ -174,6 +175,7 @@ async function sync(path,trigger='timer',trace_id) {
       });
       if (snapshot.resync_required && previous) {
         trace('sync.reset',{source:'sync',reason:'cursor_expired'});
+        recover = true;
         previous = undefined;
         continue;
       }
@@ -186,7 +188,7 @@ async function sync(path,trigger='timer',trace_id) {
           reason:trigger==='reset'?'manual_reset':reset?'after_replay':previous?'incremental':'bootstrap',
           duration_ms:Math.round(performance.now()-applying),upserts:snapshot.changes.length-removals,removals,tables:counts()});
       }
-      if (reset || rebuild) emit('changed');
+      if (recover || (trigger==='reconnect' && snapshot.changes.length)) emit('changed');
       reset = false;
       break;
     }
@@ -256,6 +258,7 @@ async function local(req) {
     if (error===result) return result;
     throw error;
   }
+  if (result.kind==='unchanged') return result;
   trace('route.render',{source:'local',...action(req),status:result.status,duration_ms:Math.round(performance.now()-started)});
   if (write) {
     pending = true;

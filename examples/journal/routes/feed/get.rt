@@ -31,20 +31,22 @@ fn should_refresh(
 
 pub async fn action(ctx: Visitor, tag: Option<String>, filter: Option<FeedFilter>, page: Option<PageNumber>) -> Action<FeedResponse> {
     let selection = home(ctx.user, filter);
+    let watched_feed = selection.clone();
+    let watched_tag = tag.clone();
     if let HomeFeed::Following(_) = selection {
         auto_refresh(watch!(
             (db::Follows, db::Articles, db::ArticleFavorites, db::Users),
-            |follows, articles, favorites, users| {
-                should_refresh(&selection, &tag, follows, articles, favorites, users)
+            move |follows, articles, favorites, users| {
+                should_refresh(&watched_feed, &watched_tag, follows, articles, favorites, users)
             }
-        ))?;
+        ));
     } else {
         auto_refresh(watch!(
             (db::Articles, db::ArticleFavorites, db::Users),
-            |articles, favorites, users| {
-                should_refresh(&selection, &tag, &[], articles, favorites, users)
+            move |articles, favorites, users| {
+                should_refresh(&watched_feed, &watched_tag, &[], articles, favorites, users)
             }
-        ))?;
+        ));
     }
     let posts = feed(Source::Home(selection, tag), page).await?;
     Ok(FeedResponse::Status200(posts))

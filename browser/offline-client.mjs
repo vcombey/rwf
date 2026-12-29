@@ -5,6 +5,7 @@ const notify = (name,detail) => document.dispatchEvent(new CustomEvent('rwf:'+na
 const cold = !!document.querySelector('[data-rwf-offline-shell]');
 let viewer, routes = [], port, ready = false;
 const calls = new Map();
+const documentId = crypto.randomUUID?.();
 
 function receive({data}) {
   if (inspector && data.event==='trace') {
@@ -75,6 +76,7 @@ function call(type, extra={}) {
         reject(Error(data.error));
       } else resolve(data.value);
     });
+    if (type==='local') extra.req.document = documentId;
     port.postMessage({type,id,...extra});
   });
 }

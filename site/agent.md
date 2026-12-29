@@ -115,10 +115,11 @@ created with `pg_ctl -D "$cluster" -m fast -w stop` after the preview is finishe
 4. Use realistic sample content and make the main action work. For a manually managed database,
    check migrations and fixtures with `rwf db check`, then apply the schema to the disposable database
    **before** checking the app. For Auto Refresh, run `rwf install-refresh` after migrations
-   and when upgrading from `refresh.json`. Call `auto_refresh(watch!(...))?;` in the
-   GET action once you have the keys needed by your typed `should_refresh` predicate.
-   The framework re-enters the action from the beginning. Keep the remaining
-   queries and HTML after the call so an unrelated change skips them. See
+   and when upgrading from `refresh.json`. Call `auto_refresh(watch!(...));` in the
+   GET action. Use a reusable `move` closure to capture just the keys needed by
+   `should_refresh`. Clone keys still needed by the render. The predicate runs
+   before the next GET, outside the action, so use only captured values and
+   typed changes. Missing events and reconnects require a full GET. See
    Journal's `routes/profile/[username]/feed/get.rt`.
    Sessions and CSRF tokens live in stateless
    encrypted `rwf_session` cookies (ChaCha20-Poly1305) with no session table;

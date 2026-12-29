@@ -47,12 +47,8 @@ async fn load_article(user: Option<UserId>, slug: ArticleSlug) -> Task<ArticleVi
 async fn render_article<F: Format<ArticleDetails>>(
     ctx: Context,
     slug: ArticleSlug,
-    loaded: Option<ArticleView>,
+    a: ArticleView,
 ) -> Action<ArticleResponse<F>> {
-    let a = match loaded {
-        Some(article) => article,
-        None => load_article(ctx.user.clone(), slug.clone()).await?,
-    };
     let comments = sql!("
       SELECT
         c.id,
@@ -220,37 +216,30 @@ fn should_refresh(
 }
 
 pub async fn action<F: Format<ArticleDetails>>(ctx: Context, slug: ArticleSlug) -> Action<ArticleResponse<F>> {
+    let a = load_article(ctx.user.clone(), slug.clone()).await?;
     if F::json() {
-        let a = load_article(ctx.user, slug).await?;
         let body = F::respond(a.article, |_| Ok(html! {}))?;
         return Ok(ArticleResponse::Status200(body));
     }
 
-    // Only a batch of changes can skip rendering. On a normal page load,
-    // take the watch keys from the article we already need to display.
-    let (article_id, author_id, loaded) = if has_refresh_events() {
-        let header = sql!("
-          SELECT id, author_id FROM articles WHERE slug = {slug}
-        ").await?;
-        (header.id, header.author_id, None)
-    } else {
-        let a = load_article(ctx.user.clone(), slug.clone()).await?;
-        (a.id.clone(), a.author_id.clone(), Some(a))
-    };
+    let article_id = a.id.clone();
+    let author_id = a.author_id.clone();
+    let watched_slug = slug.clone();
+    let viewer = ctx.user.clone();
     if ctx.user.is_some() {
         auto_refresh(watch!(
             (db::Articles, db::ArticleComments, db::ArticleFavorites, db::Users, db::Follows),
-            |articles, comments, favorites, users, follows| {
-                should_refresh(&slug, &article_id, &author_id, &ctx.user, articles, comments, favorites, users, follows)
+            move |articles, comments, favorites, users, follows| {
+                should_refresh(&watched_slug, &article_id, &author_id, &viewer, articles, comments, favorites, users, follows)
             }
-        ))?;
+        ));
     } else {
         auto_refresh(watch!(
             (db::Articles, db::ArticleComments, db::ArticleFavorites, db::Users),
-            |articles, comments, favorites, users| {
-                should_refresh(&slug, &article_id, &author_id, &None, articles, comments, favorites, users, &[])
+            move |articles, comments, favorites, users| {
+                should_refresh(&watched_slug, &article_id, &author_id, &None, articles, comments, favorites, users, &[])
             }
-        ))?;
+        ));
     }
-    render_article(ctx, slug, loaded).await
+    render_article(ctx, slug, a).await
 }

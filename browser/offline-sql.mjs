@@ -6,7 +6,11 @@ const encoder = new TextEncoder(), decoder = new TextDecoder();
 export async function render(wasm, tx, request) {
   let input = request;
   for (let first = true; ; first = false) {
-    const bytes = encoder.encode(JSON.stringify(input));
+    let bytes = encoder.encode(JSON.stringify(input));
+    // Oversized local batches use the same full GET as a recovery request.
+    if (first && request.events && bytes.length > 65536) {
+      bytes = encoder.encode(JSON.stringify({...request,events:undefined}));
+    }
     const offset = wasm.reserve(bytes.length);
     new Uint8Array(wasm.memory.buffer, offset, bytes.length).set(bytes);
     const ptr = wasm.step(first);

@@ -28,10 +28,10 @@ pub async fn action(ctx: Context, username: Username, page: Option<PageNumber>, 
     let fav = favorites.unwrap_or(false);
     auto_refresh(watch!(
         (db::Articles, db::ArticleFavorites, db::Users),
-        |articles, stars, users| {
+        move |articles, stars, users| {
             should_refresh(&profile.id, fav, articles, stars, users)
         }
-    ))?;
+    ));
     let tab = if fav { Tab::Favorites } else { Tab::Published };
     let posts = feed(Source::Profile(ctx.user, username, tab), page).await?;
     Ok(ProfileFeedResponse::Status200(posts))
